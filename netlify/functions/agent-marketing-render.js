@@ -101,10 +101,11 @@ exports.handler = async (event) => {
   }
 
   if (!am.UUID_RE.test(String(b.projectId || ""))) return reply(400, { error: "Missing projectId" });
-  if (b.advertisingConfirmed !== true) return reply(400, { error: "Please confirm that the market statistics and claims in this Reel are accurate and comply with applicable advertising requirements." });
-  const pr = await supabase("GET", "agent_marketing_projects", null, `?id=eq.${b.projectId}&user_id=eq.${userId}&select=id,formats,music,narrative_approved_at,status&limit=1`);
+  const pr = await supabase("GET", "agent_marketing_projects", null, `?id=eq.${b.projectId}&user_id=eq.${userId}&select=id,template,formats,music,narrative_approved_at,status&limit=1`);
   const project = Array.isArray(pr.data) ? pr.data[0] : null;
   if (!project) return reply(404, { error: "Project not found" });
+  // The confirmation keeps one field for every template; only its wording follows the Reel (a professional introduction or education Reel states no market statistics).
+  if (b.advertisingConfirmed !== true) return reply(400, { error: require("./lib/agent-marketing-series-lib").isSeriesTemplate(project.template) ? "Please confirm that the statements in this Reel are accurate and that you approve it for publication." : "Please confirm that the market statistics and claims in this Reel are accurate and comply with applicable advertising requirements." });
   if (!project.narrative_approved_at) return reply(400, { error: "Approve the narration first." });
   let formats = Array.isArray(b.formats) && b.formats.length ? b.formats : project.formats;
   formats = am.FORMATS.filter((f) => formats.includes(f) && (project.formats || []).includes(f));

@@ -191,7 +191,8 @@ function validateManifest(manifest) {
   // notice
   const noticeNeeded = m.notice_required !== false;
   const built = m.notice && m.notice.disclosure ? metroListDisclosureNotice(m.notice.disclosure) : metroListNotice(m.notice && m.notice.period);
-  if (!noticeNeeded) {
+  const noSourceLine = !noticeNeeded && m.no_source_line === true && m.source_line === undefined;   // a series Reel: nothing to cite, so nothing is drawn
+  if (!noticeNeeded && !noSourceLine) {
     // A web-research Reel (no MetroList report): the bottom bar is the source line, built by code from the checked sources.
     const sl = m.source_line || {};
     const want = sourcesLib.sourceLine(sl.sources, sl.scope_note);
@@ -268,6 +269,8 @@ function validateManifest(manifest) {
     numericLeaf.forEach((p) => { if (!claimed.has(p)) err("claim", where, `The number in "${p}" has no source figure or calculation.`); });
     // numbers inside the words on screen
     for (const s of sceneStrings(sc)) for (const v of numTokens(s.text)) {
+      // A series Reel's opening card carries its own title and template name ("Active Adult 55+ Specialist"): a label, not a statistic.
+      if (noSourceLine && (s.path === "data.market" || s.path === "data.eyebrow")) continue;
       if (verifiedNumbers.has(v) || (v >= 1900 && v <= 2100)) continue;
       err("number", where, `The number ${v} in "${s.path}" has no source figure or calculation.`);
     }

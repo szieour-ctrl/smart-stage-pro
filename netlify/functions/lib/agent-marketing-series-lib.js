@@ -186,6 +186,17 @@ const topicRequired = (schema, angle) => !!(schema.topics.length && (schema.topi
 const firsthandOf = (schema, angle) => (schema.angles[angle] || {}).firsthandPrompt || "";
 
 /** The public title the subscriber can edit, built from the template, angle, audience and topic. */
+/** On-screen opening and closing card text for a series Reel: its own title, never the market-update wording. Built from the subscriber's saved answers. */
+function cardLabels(template, intake) {
+  const s = TEMPLATES[template];
+  if (!s) return null;
+  const i = intake || {};
+  const a = s.angles[i.angle] || {};
+  const title = String(i.publicTitle || "").trim() || suggestTitle(template, { angle: i.angle, audience: i.audience, topic: i.topic });
+  const aud = i.audience && !/^general/i.test(i.audience) ? i.audience : "";
+  return { title: title.slice(0, 60), kind: (i.topic || aud || a.label || "Introduction").slice(0, 40), eyebrow: s.label, tagline: "" };
+}
+
 function suggestTitle(template, clean) {
   const s = TEMPLATES[template];
   if (!s) return "";
@@ -336,4 +347,4 @@ function plannerRecap(intake) {
   return { earlier_episode_title: r.title, earlier_angle: r.angle, earlier_topic: r.topic, earlier_takeaway: r.takeaway, already_covered: (r.episodes || []).map((e) => e.title) };
 }
 
-module.exports = { TEMPLATES, KEYS, LIMITS, UUID_RE, isSeriesTemplate, schemaFor, clientSchema, validateSeriesIntake, visibleQuestions, suggestTitle, hashExtra, templateBrief, systemRules, lineageFor, carriedIntake, recapOf, plannerRecap, cut };
+module.exports = { cardLabels, TEMPLATES, KEYS, LIMITS, UUID_RE, isSeriesTemplate, schemaFor, clientSchema, validateSeriesIntake, visibleQuestions, suggestTitle, hashExtra, templateBrief, systemRules, lineageFor, carriedIntake, recapOf, plannerRecap, cut };

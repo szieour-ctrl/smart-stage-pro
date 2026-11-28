@@ -800,7 +800,7 @@ function normalizePlan(raw, project) {
   // Series templates: a shot runs 8 to 10 seconds at most. The final cut is fitted to the synthesized audio; this is the planning check only.
   if (require("./agent-marketing-series-lib").isSeriesTemplate(project.template)) {
     const long = scenes.filter((sc) => sc.provisionalSeconds > SERIES_SHOT_CAP_SEC + 0.5).map((sc) => sc.index + 1);
-    if (long.length) warnings.push(`Scene ${long.join(", ")} may run longer than ${SERIES_SHOT_CAP_SEC} seconds. A long beat can be split across two shots in the storyboard.`);
+    if (long.length) warnings.push(`Scene ${long.join(", ")} may run longer than ${SERIES_SHOT_CAP_SEC} seconds. Ask for a revision to split a long beat into two scenes with their own pictures.`);
   }
 
   const cta = str(raw.cta_suggestion, 80);

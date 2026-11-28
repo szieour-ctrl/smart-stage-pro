@@ -163,10 +163,11 @@ function plan(narrative, intake, figures, opts) {
     const hits = figuresInExcerpt(s.narrationExcerpt, figures);
     const base = { narrative_role: s.role, branding: first || last ? "full" : "subtle", narration_excerpt: s.narrationExcerpt, camera_motion: s.cameraMotion, visual: s, claims: [] };
     if (first) {
-      out.push({ ...base, composition: "opening_headline_focus", data: { market, kind: eventReel ? "Local Events" : "Market Update", headline: headlineFromHook(openingHook(narrative, s.narrationExcerpt), market), eyebrow: eventReel ? (eventWhen(opts && opts.event) || "Happening Locally") : "Seller Insight" }, reason: "Opening scene: the hook sets the competitive context over a cinematic establishing image." });
+      const sr = opts && opts.series;   // a professional-introduction / educational Reel (Nov 28, 2026): its own cards say so, not "Market Update"
+      out.push({ ...base, composition: "opening_headline_focus", data: sr ? { market: sr.title, kind: sr.kind, headline: headlineFromHook(openingHook(narrative, s.narrationExcerpt), ""), eyebrow: sr.eyebrow } : { market, kind: eventReel ? "Local Events" : "Market Update", headline: headlineFromHook(openingHook(narrative, s.narrationExcerpt), market), eyebrow: eventReel ? (eventWhen(opts && opts.event) || "Happening Locally") : "Seller Insight" }, reason: "Opening scene: the hook sets the competitive context over a cinematic establishing image." });
     } else if (last) {
       const c = closingHeadline(s.narrationExcerpt);
-      out.push({ ...base, composition: "closing_headline_focus", data: { headline: c.headline, support: c.support || capSupport(narrative.cta && narrative.cta.text) || "", tagline: eventReel ? "Local Life · Community" : "Pricing · Condition · Competition" }, reason: "Closing scene: the agent's low-pressure invitation with full branding." });
+      out.push({ ...base, composition: "closing_headline_focus", data: { headline: c.headline, support: c.support || capSupport(narrative.cta && narrative.cta.text) || "", tagline: opts && opts.series ? (opts.series.tagline || "") : eventReel ? "Local Life · Community" : "Pricing · Condition · Competition" }, reason: "Closing scene: the agent's low-pressure invitation with full branding." });
     } else if (hits.length === 1) {
       const f = hits[0], t = (KEY_TEMPLATES[f.key] || {})[f.group];
       const unit = t ? t.unit : /%/.test(f.display) ? "%" : "";

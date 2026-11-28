@@ -153,7 +153,7 @@ async function prepareImages(job, project, narrative, brand, formats, profile) {
   const ownRes = await supabase("GET", "agent_marketing_assets", null, `?project_id=eq.${job.project_id}&user_id=eq.${job.user_id}&status=eq.approved&source=neq.gpt_image_2&select=scene_index,version,asset_key,original_url,ai_generated&order=version.desc`);
   const ownRows = new Map();
   for (const r of (Array.isArray(ownRes.data) ? ownRes.data : [])) if (!ownRows.has(r.scene_index) && (r.asset_key || /^https:\/\//.test(r.original_url || ""))) ownRows.set(r.scene_index, r);
-  const needs = assetsLib.imageNeeds(narrative, new Set(ownRows.keys()));
+  const needs = assetsLib.imageNeeds(narrative, new Set(ownRows.keys()), { series: require("./lib/agent-marketing-series-lib").isSeriesTemplate(project.template) });
   const unsupported = needs.filter((n) => n.kind === "unsupported");
   if (unsupported.length) throw new Error(`Scene ${unsupported[0].scene + 1} uses a visual source (${unsupported[0].source || "none"}) that Agent Marketing rendering does not support yet.`);
   // images the agent APPROVED on the Visuals step are reused for their own format (a 9:16 image for the 9:16 Reel, a 16:9 image for the 16:9 Reel)
@@ -341,9 +341,12 @@ exports.handler = async (event) => {
     const noticeInfo = assetsLib.parseNotice(narrative.notice || topic.reportNotice);
     // Two kinds of Reel: from an uploaded MetroList report (verified figures + the MetroList notice), or from web research (checked,
     // dated sources + an on-screen source line, text cards only for now).
-    const fromReport = Array.isArray(reportFigures) && reportFigures.length > 0;
+    // Nov 28, 2026: a series Reel (a professional introduction or an educational reel) has no MetroList report and no research source. It carries no notice and no source line.
+    // Local Market Insider keeps its evidence requirement below, unchanged.
+    const isSeries = require("./lib/agent-marketing-series-lib").isSeriesTemplate(project.template);
+    const fromReport = !isSeries && Array.isArray(reportFigures) && reportFigures.length > 0;
     if (fromReport && !noticeInfo) return await fail(job, "The report has no dates or printed publication line for the MetroList notice. Upload a MetroList report that shows one."), { statusCode: 200, body: "" };
-    if (!fromReport && !sourcesLib.sourceLine(topic.sources, topic.scopeNote)) return await fail(job, sourcesLib.usableSources(topic.sources).length ? "The source note for this topic is too long to show on screen. Run the research again to get a shorter one." : "This Reel needs either your uploaded report or at least one checked, dated research source."), { statusCode: 200, body: "" };
+    if (!isSeries && !fromReport && !sourcesLib.sourceLine(topic.sources, topic.scopeNote)) return await fail(job, sourcesLib.usableSources(topic.sources).length ? "The source note for this topic is too long to show on screen. Run the research again to get a shorter one." : "This Reel needs either your uploaded report or at least one checked, dated research source."), { statusCode: 200, body: "" };
     const profile = await getProfileRow(job.user_id);
     if (!profile || !profile.licensed_name || !profile.headshot_key) return await fail(job, "Your Agent Profile needs your name and headshot before a Reel can be made."), { statusCode: 200, body: "" };
     const brand = brandFromProfile(profile);
@@ -365,7 +368,8 @@ exports.handler = async (event) => {
     // Claude writes the statement cards' text as the agent's perspective, within the word caps; a card that fails its checks (or any problem here) falls back to capped narration text.
     let cardCopy = {};
     const ccNotes = [];
-    const askCardCopy = () => cardCopyLib.writeCardCopy({ project, narrative, intake: project.intake, reportFigures: fromReport ? reportFigures : [], anthropicKey: process.env.ANTHROPIC_API_KEY, log: (m) => { ccNotes.push(String(m).slice(0, 160)); console.log("[agent-marketing-card-copy]", m); } });
+    // A series Reel's cards use the script's own words (capped); the card writer's prompt is written for local-market videos, so it is not used for them.
+    const askCardCopy = isSeries ? async () => ({}) : () => cardCopyLib.writeCardCopy({ project, narrative, intake: project.intake, reportFigures: fromReport ? reportFigures : [], anthropicKey: process.env.ANTHROPIC_API_KEY, log: (m) => { ccNotes.push(String(m).slice(0, 160)); console.log("[agent-marketing-card-copy]", m); } });
     try {
       cardCopy = await askCardCopy();
       // Oct 29, 2026: a Reel came back with no statement or support lines on its middle cards (the writer's reply was unusable); one more ask before falling back.
@@ -373,14 +377,14 @@ exports.handler = async (event) => {
     }
     catch (e) { ccNotes.push("failed: " + String(e.message).slice(0, 160)); console.error("[agent-marketing-card-copy] failed, using fallback text:", e.message); }
     // Oct 30, 2026: big-number cards without a template line (median sold price, average for-sale price) showed the figure alone; Claude writes the comparison line from the scene's own narration.
-    try {
+    if (!isSeries) try {
       const trails = await cardCopyLib.writeTrails({ project, narrative, intake: project.intake, reportFigures: fromReport ? reportFigures : [], anthropicKey: process.env.ANTHROPIC_API_KEY, log: (m) => { ccNotes.push(String(m).slice(0, 160)); console.log("[agent-marketing-card-copy]", m); } });
       for (const [k, v] of Object.entries(trails)) cardCopy[k] = { ...(cardCopy[k] || {}), ...v };
     } catch (e) { ccNotes.push("trail failed: " + String(e.message).slice(0, 120)); }
     job.usage = { ...(job.usage || {}), card_copy: { accepted: Object.keys(cardCopy).length, notes: ccNotes.slice(0, 8) } };
     await patchJob(job.id, { usage: job.usage });
     await patchJob(job.id, { step: "Checking the facts and layout" });
-    const built = assetsLib.buildManifest({ imageProvenance: assetsLib.imageProvenance(images), disclosureKind: assetsLib.disclosureKind(project), cardCopy, voiceShape: assetsLib.voiceShapeFrom(process.env), projectId: project.id, formats, narrative, intake: project.intake, reportFigures: fromReport ? reportFigures : [], articleTopic: fromReport && topic.origin === "web" ? topic : undefined, notice: fromReport ? noticeInfo : undefined, webTopic: fromReport ? undefined : topic, brand, narrationTagged: narrative.narrationTagged, audio: { narration_key: audio.key, duration_sec: audio.duration_sec, words: audio.words }, imageKeys });
+    const built = assetsLib.buildManifest({ imageProvenance: assetsLib.imageProvenance(images), disclosureKind: assetsLib.disclosureKind(project), cardCopy, voiceShape: assetsLib.voiceShapeFrom(process.env), projectId: project.id, formats, narrative, intake: project.intake, reportFigures: fromReport ? reportFigures : [], articleTopic: fromReport && topic.origin === "web" ? topic : undefined, notice: fromReport ? noticeInfo : undefined, webTopic: fromReport || isSeries ? undefined : topic, seriesCards: isSeries ? require("./lib/agent-marketing-series-lib").cardLabels(project.template, project.intake) : undefined, brand, narrationTagged: narrative.narrationTagged, audio: { narration_key: audio.key, duration_sec: audio.duration_sec, words: audio.words }, imageKeys });
     await patchJob(job.id, { validation: built.validation, manifest: built.manifest });
     if (!built.validation.ok) return await fail(job, "The Reel did not pass its checks: " + built.validation.errors.map((e) => e.message).join(" | ")), { statusCode: 200, body: "" };
 

@@ -35,7 +35,7 @@ function voiceIdFor(voice, env) {
 
 /** What each scene needs, in story order. kind: "generate" (GPT Image 2), "reuse" (another scene's image), "plate" (brand plate drawn in code), "unsupported". */
 // ownScenes: scene indexes where the agent chose their own photo on the Visuals step; that photo is the image for every format.
-function imageNeeds(narrative, ownScenes) {
+function imageNeeds(narrative, ownScenes, opts) {
   const own = ownScenes instanceof Set ? ownScenes : new Set(ownScenes || []);
   return ((narrative && narrative.scenes) || []).map((s, i) => {
     const src = String(s.visualSource || "");
@@ -43,7 +43,8 @@ function imageNeeds(narrative, ownScenes) {
     if (own.has(i)) return { scene: i, kind: "own" };
     if (src === "GPT_IMAGE_2_CONCEPT" && s.aiGenerationPrompt) return { scene: i, kind: "generate", imageKind: "concept", prompt: s.aiGenerationPrompt, framing: s.framing || {} };
     if (src === "AGENT_SCENE" && s.aiGenerationPrompt) return { scene: i, kind: "generate", imageKind: "agent_scene", prompt: s.aiGenerationPrompt, framing: s.framing || {}, pose: s.pose || null };
-    if (src === "BRAND_CARD" || src === "AUTHENTIC_AGENT_ASSET") return { scene: i, kind: "plate" }; // an optional real photo the agent did not add
+    // An optional real photo the agent did not add, or, for a series Reel only (Nov 28, 2026), the agent's profile photo: the opening and closing cards draw the profile headshot themselves, on a branded plate.
+    if (src === "BRAND_CARD" || src === "AUTHENTIC_AGENT_ASSET" || (src === "AGENT_PROFILE" && opts && opts.series)) return { scene: i, kind: "plate" };
     return { scene: i, kind: "unsupported", source: src };
   });
 }
@@ -111,7 +112,7 @@ function sourceCreditFor(input, scenes) {
 function buildManifest(input) {
   const { narrative, formats } = input;
   const figs = director.figuresFrom(input.reportFigures);
-  const pl = director.plan(narrative, input.intake, figs, { cardCopy: input.cardCopy, eventReel: !!(input.webTopic && input.webTopic.event), event: input.webTopic && input.webTopic.event });
+  const pl = director.plan(narrative, input.intake, figs, { cardCopy: input.cardCopy, eventReel: !!(input.webTopic && input.webTopic.event), event: input.webTopic && input.webTopic.event, series: input.seriesCards });
   const excerpts = pl.scenes.map((s) => s.narration_excerpt);
   const tw = timing.sceneWindows(input.audio.words, excerpts, input.audio.duration_sec);
   if (tw.error) return { manifest: null, validation: { ok: false, errors: [{ code: "timing", where: "scenes", message: tw.error }], warnings: [] }, plan: pl };
@@ -141,7 +142,9 @@ function buildManifest(input) {
   const captions = timing.groupCaptionLines(input.audio.words);
   let manifest = {
     version: manifestLib.MANIFEST_VERSION, project_id: input.projectId, formats: formats.slice(), notice_required: true,
-    ...(input.webTopic ? { notice_required: false, notice: {}, source_line: { sources: sourcesLib.usableSources(input.webTopic.sources).map((x) => ({ title: x.title, url: x.url, published: x.published })), scope_note: input.webTopic.scopeNote || "", text: sourcesLib.sourceLine(input.webTopic.sources, input.webTopic.scopeNote), label: sourcesLib.sourceLabel(input.webTopic.sources) }, verified_numbers: sourcesLib.topicNumbers(input.webTopic) } : { notice: input.notice.disclosure ? { disclosure: input.notice.disclosure, text: manifestLib.metroListDisclosureNotice(input.notice.disclosure) } : { period: input.notice.period, text: manifestLib.metroListNotice(input.notice.period) }, verified_numbers: [...new Set([...reportNumbers(figs, input.reportFigures), ...(input.articleTopic ? sourcesLib.topicNumbers(require("./agent-marketing-article-lib").articleFacts(input.articleTopic)) : [])])] }),
+    // A series Reel (professional introduction or education) has no MetroList report and no research source: no notice and no source line. It says so explicitly, so the renderer never draws an empty one.
+    ...(input.seriesCards ? { notice_required: false, notice: {}, no_source_line: true } : {}),
+    ...(input.webTopic ? { notice_required: false, notice: {}, source_line: { sources: sourcesLib.usableSources(input.webTopic.sources).map((x) => ({ title: x.title, url: x.url, published: x.published })), scope_note: input.webTopic.scopeNote || "", text: sourcesLib.sourceLine(input.webTopic.sources, input.webTopic.scopeNote), label: sourcesLib.sourceLabel(input.webTopic.sources) }, verified_numbers: sourcesLib.topicNumbers(input.webTopic) } : input.seriesCards ? { verified_numbers: [] } : { notice: input.notice.disclosure ? { disclosure: input.notice.disclosure, text: manifestLib.metroListDisclosureNotice(input.notice.disclosure) } : { period: input.notice.period, text: manifestLib.metroListNotice(input.notice.period) }, verified_numbers: [...new Set([...reportNumbers(figs, input.reportFigures), ...(input.articleTopic ? sourcesLib.topicNumbers(require("./agent-marketing-article-lib").articleFacts(input.articleTopic)) : [])])] }),
     brand: input.brand,
     figures: figs.filter((f) => used.has(f.ref)).map((f) => ({ ref: f.ref, label: f.label, display: f.display, value: f.value, n: f.n })),
     derived: pl.derived, narration_text: input.narrationTagged,

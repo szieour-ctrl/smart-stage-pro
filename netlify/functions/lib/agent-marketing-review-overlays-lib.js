@@ -17,7 +17,7 @@ Analyze the testimonial and identify:
    EMOTIONAL OVERLAY (1, maximum 12 words): reveal the emotional transformation.
    FINAL TAKEAWAY (1, maximum 10 words): a memorable statement that combines the practical benefit and the emotional outcome.
 Do not simply repeat the testimonial. Translate features into benefits. Translate benefits into emotions. Translate emotions into compelling social reel text that future buyers immediately recognize themselves in. Keep overlays short, conversational and powerful. Use language that appeals to first-time buyers, move-up buyers and homeowners who want confidence, protection, peace of mind and expert guidance.
-The overlays are plain text: no quotation marks, no emoji, no hashtags. Do not state the client's name, gender or any detail the testimonial does not give.
+Every value overlay must be supported by something the testimonial actually says: do not claim savings, discounts, speed, awards or any result it does not state. Each overlay reads as one natural phrase, never a run of unpunctuated words. The overlays are plain text: no quotation marks, no emoji, no hashtags. Do not state the client's name, gender or any detail the testimonial does not give.
 Reply with ONE JSON object and nothing else:
 {"value_provided":["..."],"unspoken_need":{"primary":"...","secondary":"..."},"really_saying":"...","hook":"...","value_overlays":["..."],"emotional":"...","takeaway":"..."}`;
 

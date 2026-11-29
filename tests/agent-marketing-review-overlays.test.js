@@ -71,3 +71,9 @@ test("other templates make no overlay call", async () => {
   reset(); row.template = "meet_your_agent"; const undo = stubBoard();
   try { await runLib.runStoryboard({ id: ID, userId: U, deps: { supabase: fakeSupabase, env: {}, anthropicKey: "k", callFn } }); assert.strictEqual(calls.overlay, 0); } finally { undo(); }
 });
+
+test("the prompt ties every value overlay to what the review says; the storyboard page shows overlay text on picture scenes", () => {
+  assert.ok(ov.SYSTEM.includes("supported by something the testimonial actually says"));
+  const html = require("fs").readFileSync(require("path").join(__dirname, "..", "agent-marketing.html"), "utf8");
+  assert.ok(html.includes('if (s.cardText && vs !== "BRAND_CARD" && !real)'));
+});

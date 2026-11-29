@@ -43,11 +43,15 @@ test("a kept repeat stops counting when either scene gets its own image", () => 
   assert.strictEqual(rpt.stillKept(acks, ids).length, 0);
 });
 
-test("a re-framed scene with a generated image approved in every format is no longer a copy", () => {
-  const approved = F.map((f) => ({ scene_index: 3, format: f, asset_key: "k3" + f }));
-  assert.deepStrictEqual(rpt.repeats(idsOf({ approved })), []);
-  const half = [approved[0]];
-  assert.strictEqual(rpt.repeats(idsOf({ approved: half })).length, 1, "a replacement in one format only leaves the scene re-framed");
+test("a 16:9 repeat is resolved by replacing only the 16:9 image; the approved 9:16 image is untouched", () => {
+  const only169 = [{ scene_index: 3, format: "16x9", asset_key: "k3-wide" }];
+  const r = rpt.repeats(idsOf({ approved: only169 }));
+  assert.deepStrictEqual(r.map((x) => [x.a, x.b, x.formats]), [[2, 3, ["9x16"]]], "9:16 still repeats, 16:9 no longer does");
+  const both = F.map((f) => ({ scene_index: 3, format: f, asset_key: "k" + f }));
+  assert.deepStrictEqual(rpt.repeats(idsOf({ approved: both })), []);
+  // 9:16 alone repeating: keep it for 9:16 and nothing is left to resolve
+  const acks = rpt.keep([], idsOf({ approved: only169 }), 2, 3, null);
+  assert.deepStrictEqual(rpt.unresolved(idsOf({ approved: only169 }), acks, F), []);
 });
 
 test("the same own photo on two neighbouring scenes is a repeat", () => {
@@ -64,11 +68,13 @@ test("final image keys are read per format: one format can repeat while the othe
   assert.deepStrictEqual(rpt.fromKeys(keys, 4, F, [{ a: 2, b: 3, format: "16x9", id: "x" }]), []);
 });
 
-test("the render plan uses the scene's own image once it replaces a re-framed one", () => {
+test("the render plan replaces a re-framed scene only in the formats where an image was approved, and the manifest follows per format", () => {
   const n = { scenes: scenes.map((s, i) => ({ ...s, index: i })) };
-  assert.strictEqual(assetsLib.imageNeeds(n, [], {})[3].kind, "reuse");
-  assert.strictEqual(assetsLib.imageNeeds(n, [], { replaced: new Set([3]) })[3].kind, "generate");
-  assert.strictEqual(assetsLib.imageNeeds(n, [3], { replaced: new Set([3]) })[3].kind, "own");
+  assert.deepStrictEqual(assetsLib.imageNeeds(n, [], {})[3].replacedFormats, []);
+  const need = assetsLib.imageNeeds(n, [], { replaced: new Set(["3_16x9"]) })[3];
+  assert.strictEqual(need.kind, "reuse");
+  assert.deepStrictEqual(need.replacedFormats, ["16x9"]);
+  assert.strictEqual(assetsLib.imageNeeds(n, [3], { replaced: new Set(["3_9x16", "3_16x9"]) })[3].kind, "own");
 });
 
 test("the planner is told to vary neighbouring scenes for series Reels only; other templates' prompt is unchanged", () => {
@@ -79,4 +85,18 @@ test("the planner is told to vary neighbouring scenes for series Reels only; oth
   const series = plan.buildStoryboardSystemPrompt(undefined, { template: "agent_review_highlights" });
   assert.match(series, /S3\. When neighbouring scenes make different points/);
   assert.match(series, /do not plan CONCEPT_REUSE for a scene right after/);
+});
+
+test("manifest: the 16:9 replacement is used in 16:9 while 9:16 keeps its approved image", () => {
+  const fx = require("./fixtures/natomas-approved.json");
+  const timing = require("../netlify/functions/lib/agent-marketing-timing-lib");
+  const words = timing.captionWords(fx.narrative.narrationTagged).map((t, i) => ({ text: t, start: 0.3 + i * 0.4, end: 0.3 + i * 0.4 + 0.34 }));
+  const duration = Math.round((words[words.length - 1].end + 0.5) * 100) / 100;
+  const narrative = { ...fx.narrative, scenes: fx.narrative.scenes.map((s, i) => (i === 2 ? { ...s, visualSource: "CONCEPT_REUSE", reuseOfScene: 1, aiGenerationPrompt: undefined } : s)) };
+  const imageKeys = {}; narrative.scenes.forEach((_, i) => { imageKeys[i] = { "9x16": `i${i}_9`, "16x9": `i${i}_16` }; });
+  const build = (replaced) => assetsLib.buildManifest({ projectId: "p1", formats: F, narrative, intake: fx.intake, reportFigures: fx.reportFigures, notice: { period: assetsLib.parseNoticePeriod(narrative.narrationTagged) }, brand: { primary: "#B08D3F", secondary: "#1D2023", border: "#B08D3F", font: "Montserrat", headshot_key: "h.png", agent: { name: "A", brokerage: "B" } }, audio: { narration_key: "n", duration_sec: duration, words }, imageKeys, narrationTagged: narrative.narrationTagged, replaced }).manifest;
+  const plain = build(undefined).scenes[2].visual.image_keys;
+  assert.deepStrictEqual(plain, { "9x16": "i1_9", "16x9": "i1_16" }, "a re-framed scene shows its source's image in both formats");
+  const mixed = build(new Set(["2_16x9"])).scenes[2].visual.image_keys;
+  assert.deepStrictEqual(mixed, { "9x16": "i1_9", "16x9": "i2_16" });
 });

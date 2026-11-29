@@ -174,7 +174,7 @@ async function prepareImages(job, project, narrative, brand, formats, profile) {
   const todo = [];
   for (const n of needs) for (const f of formats) {
     const slot = `${n.scene}_${f}`;
-    if (n.kind === "reuse" || (images[slot] && images[slot].key)) continue;
+    if ((n.kind === "reuse" && !(n.replacedFormats || []).includes(f)) || (images[slot] && images[slot].key)) continue;
     if (n.kind === "plate") { todo.push({ slot, n, f, plate: true }); continue; }
     if (n.kind === "own") { todo.push({ slot, n, f, own: ownRows.get(n.scene) }); continue; }
     const adopt = existing.find((r) => r.scene_index === n.scene && r.generation.format === f);   // the image the agent approved for THIS format

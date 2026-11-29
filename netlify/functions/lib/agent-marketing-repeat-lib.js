@@ -19,16 +19,16 @@ const FORMATS = ["9x16", "16x9"];
 const FORMAT_NAME = { "9x16": "9:16", "16x9": "16:9" };
 
 /**
- * A re-framed scene the subscriber gave an image of its own (their photo, or a generated image approved in every format being made) is no longer
- * a copy of its source scene: that image is what the scene shows. → Set of scene indexes.
+ * A re-framed scene the subscriber gave an image of its own is no longer a copy of its source in THAT format: the subscriber's own photo (every
+ * format), or a generated image approved for that format. A replacement in one format leaves the other format's approved image alone.
+ * → Set of "<scene>_<format>".
  */
 function replacedScenes({ scenes, approved, own, formats }) {
   const out = new Set();
   const ownOf = (i) => (own instanceof Map ? own.get(i) : own && own[i]) || null;
   (Array.isArray(scenes) ? scenes : []).forEach((s, i) => {
     if (!s || s.visualSource !== "CONCEPT_REUSE") return;
-    const fs = formats || FORMATS;
-    if (ownOf(i) || (fs.length && fs.every((f) => (approved || []).some((r) => r.scene_index === i && r.format === f && r.asset_key)))) out.add(i);
+    for (const f of formats || FORMATS) if (ownOf(i) || (approved || []).some((r) => r.scene_index === i && r.format === f && r.asset_key)) out.add(`${i}_${f}`);
   });
   return out;
 }
@@ -52,7 +52,7 @@ function identities({ scenes, approved, own, formats }) {
       const s = list[i];
       if (!s || depth > list.length) return null;
       const o = ownOf(i);
-      if (s.visualSource === "CONCEPT_REUSE" && Number.isInteger(s.reuseOfScene) && s.reuseOfScene !== i && !replaced.has(i)) return of(s.reuseOfScene, depth + 1);
+      if (s.visualSource === "CONCEPT_REUSE" && Number.isInteger(s.reuseOfScene) && s.reuseOfScene !== i && !replaced.has(`${i}_${f}`)) return of(s.reuseOfScene, depth + 1);
       if (o) return "own:" + (o.key || o.url || `scene${i}`);
       if (s.visualSource === "BRAND_CARD" || s.visualSource === "AUTHENTIC_AGENT_ASSET" || s.visualSource === "AGENT_PROFILE") return null;
       return `scene:${i}:${f}`;

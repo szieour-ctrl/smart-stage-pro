@@ -39,10 +39,10 @@ function imageNeeds(narrative, ownScenes, opts) {
   const own = ownScenes instanceof Set ? ownScenes : new Set(ownScenes || []);
   return ((narrative && narrative.scenes) || []).map((s, i) => {
     const src = String(s.visualSource || "");
-    const replaced = opts && opts.replaced instanceof Set && opts.replaced.has(i);   // Nov 29, 2026: a re-framed scene the subscriber gave its own image
-    if (src === "CONCEPT_REUSE" && Number.isInteger(s.reuseOfScene) && !replaced) return { scene: i, kind: "reuse", owner: s.reuseOfScene };
+    // Nov 29, 2026: a re-framed scene the subscriber gave its own image in some format ("<scene>_<format>"); other formats keep the copy.
+    const replacedFormats = ["9x16", "16x9"].filter((f) => opts && opts.replaced instanceof Set && opts.replaced.has(`${i}_${f}`));
+    if (src === "CONCEPT_REUSE" && Number.isInteger(s.reuseOfScene) && !(own.has(i) && replacedFormats.length)) return { scene: i, kind: "reuse", owner: s.reuseOfScene, replacedFormats };
     if (own.has(i)) return { scene: i, kind: "own" };
-    if (replaced) return { scene: i, kind: "generate", imageKind: "concept", prompt: "", framing: {} };   // its approved image is adopted per format; nothing is generated
     if (src === "GPT_IMAGE_2_CONCEPT" && s.aiGenerationPrompt) return { scene: i, kind: "generate", imageKind: "concept", prompt: s.aiGenerationPrompt, framing: s.framing || {} };
     if (src === "AGENT_SCENE" && s.aiGenerationPrompt) return { scene: i, kind: "generate", imageKind: "agent_scene", prompt: s.aiGenerationPrompt, framing: s.framing || {}, pose: s.pose || null };
     // An optional real photo the agent did not add, or, for a series Reel only (Nov 28, 2026), the agent's profile photo: the opening and closing cards draw the profile headshot themselves, on a branded plate.
@@ -132,12 +132,19 @@ function buildManifest(input) {
   const testRoles = require("./agent-marketing-b1-evidence-lib").enabled();
   const scenes = pl.scenes.map((s, i) => {
     const v = s.visual || {};
-    const owner = v.visualSource === "CONCEPT_REUSE" && Number.isInteger(v.reuseOfScene) && !(input.replaced && input.replaced.has && input.replaced.has(i)) ? v.reuseOfScene : i;
-    const keys = (input.imageKeys && input.imageKeys[owner]) || {};
+    const reuse = v.visualSource === "CONCEPT_REUSE" && Number.isInteger(v.reuseOfScene);
+    const ownerOf = (f) => (reuse && !(input.replaced && input.replaced.has && input.replaced.has(`${i}_${f}`)) ? v.reuseOfScene : i);   // per format
+    const keys = {}; const prov = {};
+    for (const f of ["9x16", "16x9"]) {
+      const o = ownerOf(f), k = input.imageKeys && input.imageKeys[o] && input.imageKeys[o][f];
+      if (k) keys[f] = k;
+      const pv = input.imageProvenance && input.imageProvenance[o] && input.imageProvenance[o][f];
+      if (pv) prov[f] = pv;
+    }
     return {
       n: i + 1, composition: s.composition, narrative_role: s.narrative_role, branding: s.branding, source_role: v.sourceRole === "article" && (testRoles || (i > 0 && i < pl.scenes.length - 1)) ? "article" : "data",
       narration_excerpt: s.narration_excerpt, window: tw.windows[i], ...(cardStart(s, tw.windows[i]) !== undefined ? { card_start_sec: cardStart(s, tw.windows[i]) } : {}),
-      visual: { research_visual_context: [v.purpose, v.visualBrief].filter(Boolean).join(" — "), image_keys: keys, motion: s.camera_motion || "static_hold", source: v.visualSource, ...(input.imageProvenance && input.imageProvenance[owner] ? { image_provenance: input.imageProvenance[owner] } : {}) },
+      visual: { research_visual_context: [v.purpose, v.visualBrief].filter(Boolean).join(" — "), image_keys: keys, motion: s.camera_motion || "static_hold", source: v.visualSource, ...(Object.keys(prov).length ? { image_provenance: prov } : {}) },
       claims: s.claims, data: s.data, reason: s.reason,
     };
   });

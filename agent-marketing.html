@@ -99,6 +99,7 @@ img.ap-zoom{cursor:zoom-in;}
 .tile .del{float:right;color:var(--danger);}
 .attest{display:flex;gap:8px;align-items:flex-start;font-size:0.82rem;margin-top:12px;}
 .btn.sm{padding:7px 12px;font-size:0.78rem;}
+a.btn{display:inline-block;text-decoration:none;line-height:1.2;}
 .slot-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,280px));gap:14px;margin-top:10px;}
 .slot{border:1px solid var(--border);border-radius:6px;padding:12px;background:#fff;}
 .slot h5{font-size:0.8rem;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;gap:8px;}
@@ -1566,7 +1567,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
       im.repeats = r.json.repeats || []; im.repeatsLoaded = true; im.slots = r.json.slots || []; im.poses = r.json.approvedPoses || []; renderCardPick(); im.total = r.json.projectTotal || 0; im.cap = r.json.projectCap || 0; im.per = r.json.creditsPerExtra || 1; im.charging = r.json.charging !== false;
       // Every GET returns freshly signed image links. Keep the first link seen per image so the browser does not
       // re-download (and flash) a picture that has not changed, and skip repainting when nothing visible changed.
-      var view = function (v) { if (v && v.id && v.url) { var c = im.urls[v.id]; if (!c || Date.now() - c.at > 40 * 60 * 1000) c = im.urls[v.id] = { url: v.url, at: Date.now() }; v.url = c.url; } return v; };
+      var view = function (v) { if (v && v.id && v.url) { var c = im.urls[v.id]; if (!c || Date.now() - c.at > 40 * 60 * 1000) c = im.urls[v.id] = { url: v.url, dl: v.downloadUrl, at: Date.now() }; v.url = c.url; v.downloadUrl = c.dl; } return v; };
       im.slots.forEach(function (s) { view(s.latest); view(s.approved); });
       var sig = JSON.stringify([im.repeats, im.total, im.cap, im.charging, Object.keys(im.confirming), Object.keys(im.msgs).map(function (k) { return k + im.msgs[k].text; }), Object.keys(im.kept), Object.keys(im.working), Object.keys(im.desc).map(function (k) { return k + im.desc[k].description; }), im.src, Object.keys(picked), im.slots.map(function (s) { return [s.sceneIndex, s.format, s.latest && [s.latest.id, s.latest.state, s.latest.status, s.latest.error, s.latest.kind], s.approved && s.approved.id, s.used, s.included, s.nextCredits, s.capReached]; })]);
       if (sig !== im.sig) { im.sig = sig; paintImages(); }
@@ -1627,6 +1628,8 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
     var opts = '<option value=""' + (cur === "" ? " selected" : "") + ">Let the planner choose</option>" + im.poses.map(function (x) { return '<option value="' + esc(x.id) + '"' + (cur === x.id ? " selected" : "") + ">" + esc(x.label) + (x.id === s.pose ? " (suggested)" : "") + "</option>"; }).join("") + '<option value="none"' + (cur === "none" ? " selected" : "") + ">No pose (profile photo only)</option>";
     return '<div class="smsg"><label class="lbl" for="pose_' + s.sceneIndex + '" style="margin:6px 0 2px">Pose</label><select id="pose_' + s.sceneIndex + '" data-pose-scene="' + s.sceneIndex + '">' + opts + "</select></div>";
   }
+  // Download button for a finished generated image: the link saves the picture as a file (the server adds the file name).
+  function dlLink(v, cls) { return v && v.downloadUrl ? '<a class="' + cls + '" href="' + esc(v.downloadUrl) + '" download rel="noopener">Download</a>' : ""; }
   // Slot card: a thumbnail (or compact status while the image is being made). Click it to open the full-size window.
   function slotView(s, src) {
     var k = slotKey(s), st = slotState(s, src), shown = st.shown, both = (state.project.formats || []).length > 1;
@@ -1644,8 +1647,8 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
       if (st.draft) html += '<div class="smsg ok"><b>Complete.</b> Click the image to review it' + (st.A ? ". Your approved image stays in use until you accept this one" : "") + ".</div>";
       var row = "";
       html += posePicker(s, src, st);
-      if (st.draft) row += actBtn("accept", "Accept", "gold", s, ' data-asset="' + esc(st.draft.id) + '"') + '<button type="button" class="btn sm ghost"' + open + ">Review / revise</button>" + actBtn("reject", "Discard", "ghost", s, ' data-asset="' + esc(st.draft.id) + '"');
-      else if (st.A) row += '<button type="button" class="btn sm ghost"' + open + ">Revise…</button>" + actBtn("keep", im.kept[st.A.id] ? "Saved ✓" : "Save to My Marketing Photos", "ghost", s, ' data-asset="' + esc(st.A.id) + '"' + (im.kept[st.A.id] ? " disabled" : ""));
+      if (st.draft) row += actBtn("accept", "Accept", "gold", s, ' data-asset="' + esc(st.draft.id) + '"') + '<button type="button" class="btn sm ghost"' + open + ">Review / revise</button>" + dlLink(shown, "btn sm ghost") + actBtn("reject", "Discard", "ghost", s, ' data-asset="' + esc(st.draft.id) + '"');
+      else if (st.A) row += '<button type="button" class="btn sm ghost"' + open + ">Revise…</button>" + dlLink(shown, "btn sm ghost") + actBtn("keep", im.kept[st.A.id] ? "Saved ✓" : "Save to My Marketing Photos", "ghost", s, ' data-asset="' + esc(st.A.id) + '"' + (im.kept[st.A.id] ? " disabled" : ""));
       else row += actBtn("generate", st.charged ? "Create image (" + plural(s.nextCredits) + ")" : "Create image", "gold", s, st.blocked ? " disabled" : "") + '<button type="button" class="btn sm ghost"' + open + ">Add a note…</button>";
       html += '<div class="row">' + row + "</div>";
       if (st.failed && !st.draft) html += '<div class="smsg err">The last try did not finish' + (st.failed.error ? " (" + esc(st.failed.error) + ")" : "") + ". It was not counted or charged.</div>";
@@ -1925,7 +1928,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
     $("imgmDesc").innerHTML = d ? '<div class="confirm" style="background:#eaf3ee">Checked and cleaned up by AI.' + ((d.removed || []).length ? "<br><b>Left out:</b> " + d.removed.map(esc).join(" ") : "") + ((d.warnings || []).length ? "<br><b>Please check:</b> " + d.warnings.map(esc).join(" ") : "") + "</div>" : "";
     var msg = (im.msgs["n" + m.scene] || im.msgs[k]);
     $("imgmMsg").className = "smsg " + (msg && msg.kind || ""); $("imgmMsg").textContent = msg ? msg.text : (st.failed && !st.draft ? "The last try did not finish. It was not counted or charged." : "");
-    var foot = '<button type="button" class="btn ghost" data-close="1">Close</button>';
+    var foot = '<button type="button" class="btn ghost" data-close="1">Close</button>' + (st.shown && !st.generating ? dlLink(st.shown, "btn ghost").replace(">Download<", ">Download image<") : "");
     if (im.confirming[k]) foot += '<span class="hint" style="margin:0 auto 0 8px">This extra try costs <b>' + plural(im.confirming[k]) + "</b>. Continue?</span>" + actBtn("cancel", "Cancel", "ghost", s) + actBtn("confirm", "Yes, create it", "gold", s);
     else if (st.generating) foot += '<span class="hint" style="margin:0 auto 0 8px">Creating… you can close this window.</span>';
     else {

@@ -37,6 +37,15 @@ const s3 = new S3Client({ region: process.env.S3_REGION, credentials: { accessKe
 async function presignGet(key) {
   try { return await getSignedUrl(s3, new GetObjectCommand({ Bucket: process.env.S3_BUCKET_NAME, Key: key }), { expiresIn: 3600 }); } catch (e) { return null; }
 }
+// A link that saves the picture as a file (Nov 29, 2026, Sam): the subscriber can download any generated image, for example to try it elsewhere.
+const downloadName = (a) => {
+  const g = a.generation || {};
+  const ext = (String(a.asset_key || "").match(/\.(png|jpe?g|webp)$/i) || [null, "png"])[1].toLowerCase();
+  return `smart-stage-scene-${(Number(a.scene_index) || 0) + 1}-${String(g.format || "image")}-v${Number(a.version) || 1}.${ext}`;
+};
+async function presignDownload(key, filename) {
+  try { return await getSignedUrl(s3, new GetObjectCommand({ Bucket: process.env.S3_BUCKET_NAME, Key: key, ResponseContentDisposition: `attachment; filename="${filename}"` }), { expiresIn: 3600 }); } catch (e) { return null; }
+}
 const SELECTABLE = ["narrative_approved", "images", "ready_to_render"];
 
 async function loadProject(id, userId) {
@@ -91,9 +100,10 @@ function reviseBase(assets, id, sceneIndex, format) {
 
 async function viewOf(a) {
   const g = a.generation || {};
-  return { id: a.id, sceneIndex: a.scene_index, format: g.format, kind: g.kind || null, state: g.state, status: a.status, version: a.version, error: g.state === "error" ? g.error : null, description: g.scenePrompt || null, note: g.note || null, fullPrompt: g.prompt || null, cropX: typeof g.cropX === "number" ? img.clampCrop(g.cropX) : img.defaultCropX(g.kind), url: g.state === "done" && a.asset_key ? await presignGet(a.asset_key) : null };
+  return { id: a.id, sceneIndex: a.scene_index, format: g.format, kind: g.kind || null, state: g.state, status: a.status, version: a.version, error: g.state === "error" ? g.error : null, description: g.scenePrompt || null, note: g.note || null, fullPrompt: g.prompt || null, cropX: typeof g.cropX === "number" ? img.clampCrop(g.cropX) : img.defaultCropX(g.kind), url: g.state === "done" && a.asset_key ? await presignGet(a.asset_key) : null, downloadUrl: g.state === "done" && a.asset_key ? await presignDownload(a.asset_key, downloadName(a)) : null };
 }
 
+exports.downloadName = downloadName;
 exports.handler = async (event) => {
   if (event.httpMethod === "OPTIONS") return { statusCode: 204, headers: { ...headers, "Access-Control-Allow-Headers": "Content-Type, Authorization", "Access-Control-Allow-Methods": "GET, POST, OPTIONS" }, body: "" };
   const auth = await requireUser(event);

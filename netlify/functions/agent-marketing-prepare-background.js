@@ -23,6 +23,7 @@ const voiceLib = require("./lib/agent-marketing-voice-lib");
 const sourcesLib = require("./lib/agent-marketing-sources-lib");
 const planLib = require("./lib/agent-marketing-plan-lib");
 const cardCopyLib = require("./lib/agent-marketing-cardcopy-lib");
+const rptLib = require("./lib/agent-marketing-repeat-lib");
 
 // Narration model. Eleven v4 (Oct 2026) by default; set AGENT_MARKETING_TTS_MODEL to change it without a code change.
 const TTS_MODEL = process.env.AGENT_MARKETING_TTS_MODEL || "eleven_v4";
@@ -153,12 +154,23 @@ async function prepareImages(job, project, narrative, brand, formats, profile) {
   const ownRes = await supabase("GET", "agent_marketing_assets", null, `?project_id=eq.${job.project_id}&user_id=eq.${job.user_id}&status=eq.approved&source=neq.gpt_image_2&select=scene_index,version,asset_key,original_url,ai_generated&order=version.desc`);
   const ownRows = new Map();
   for (const r of (Array.isArray(ownRes.data) ? ownRes.data : [])) if (!ownRows.has(r.scene_index) && (r.asset_key || /^https:\/\//.test(r.original_url || ""))) ownRows.set(r.scene_index, r);
-  const needs = assetsLib.imageNeeds(narrative, new Set(ownRows.keys()), { series: require("./lib/agent-marketing-series-lib").isSeriesTemplate(project.template) });
-  const unsupported = needs.filter((n) => n.kind === "unsupported");
-  if (unsupported.length) throw new Error(`Scene ${unsupported[0].scene + 1} uses a visual source (${unsupported[0].source || "none"}) that Agent Marketing rendering does not support yet.`);
   // images the agent APPROVED on the Visuals step are reused for their own format (a 9:16 image for the 9:16 Reel, a 16:9 image for the 16:9 Reel)
   const rows = await supabase("GET", "agent_marketing_assets", null, `?project_id=eq.${job.project_id}&user_id=eq.${job.user_id}&source=eq.gpt_image_2&select=scene_index,version,status,asset_key,generation&order=version.desc`);
   const existing = (Array.isArray(rows.data) ? rows.data : []).filter((r) => r.asset_key && r.status === "approved" && r.generation && r.generation.state === "done" && (r.generation.format === "16x9" || r.generation.format === "9x16"));
+  // Nov 29, 2026: the images each format will show, checked for neighbouring scenes that repeat one before anything is generated; checked again on the final selections below.
+  const approvedFmt = existing.map((r) => ({ scene_index: r.scene_index, format: r.generation.format, asset_key: r.asset_key }));
+  const ownMap = new Map([...ownRows].map(([k, r]) => [k, { key: r.asset_key || r.original_url }]));
+  const replaced = rptLib.replacedScenes({ scenes: narrative.scenes, approved: approvedFmt, own: ownMap, formats });
+  const repeatGate = (approved) => {
+    const ids = rptLib.identities({ scenes: narrative.scenes, approved, own: ownMap, formats });
+    const open = rptLib.unresolved(ids, (project.narrative || {}).imageRepeatKeep, formats);
+    if (open.length) throw new Error(`${rptLib.messages(open).join(" ")} Open the storyboard, replace one of the images or choose to keep the repeat, then render again.`);
+  };
+  repeatGate(approvedFmt);
+  Object.defineProperty(job, "__replaced", { value: replaced, enumerable: false, configurable: true });   // not stored with the job; buildManifest reads it
+  const needs = assetsLib.imageNeeds(narrative, new Set(ownRows.keys()), { series: require("./lib/agent-marketing-series-lib").isSeriesTemplate(project.template), replaced });
+  const unsupported = needs.filter((n) => n.kind === "unsupported");
+  if (unsupported.length) throw new Error(`Scene ${unsupported[0].scene + 1} uses a visual source (${unsupported[0].source || "none"}) that Agent Marketing rendering does not support yet.`);
   const todo = [];
   for (const n of needs) for (const f of formats) {
     const slot = `${n.scene}_${f}`;
@@ -218,6 +230,8 @@ async function prepareImages(job, project, narrative, brand, formats, profile) {
   const runners = Array.from({ length: Math.min(3, queue.length) }, async () => { for (let t = queue.shift(); t; t = queue.shift()) await worker(t); });
   await Promise.all(runners);
   for (const t of plates) await worker(t);
+  // final selections, each format on its own: the images that will actually be used (generated this run or approved earlier)
+  repeatGate(Object.entries(images).filter(([, v]) => v && v.key && (v.source === "gpt_image_2" || v.source === "existing_project_image")).map(([slot, v]) => { const [sc, f] = slot.split("_"); return { scene_index: Number(sc), format: f, asset_key: v.key }; }));
   job.assets = { ...(job.assets || {}), images };
   return images;
 }
@@ -397,9 +411,16 @@ exports.handler = async (event) => {
     job.usage = { ...(job.usage || {}), card_copy: { accepted: Object.keys(cardCopy).length, notes: ccNotes.slice(0, 8) } };
     await patchJob(job.id, { usage: job.usage });
     await patchJob(job.id, { step: "Checking the facts and layout" });
-    const built = assetsLib.buildManifest({ imageProvenance: assetsLib.imageProvenance(images), disclosureKind: assetsLib.disclosureKind(project), cardCopy, voiceShape: assetsLib.voiceShapeFrom(process.env), projectId: project.id, formats, narrative, intake: project.intake, reportFigures: fromReport ? reportFigures : [], articleTopic: fromReport && topic.origin === "web" ? topic : undefined, notice: fromReport ? noticeInfo : undefined, webTopic: fromReport || isSeries ? undefined : topic, seriesCards: isSeries ? require("./lib/agent-marketing-series-lib").cardLabels(project.template, project.intake, narrative) : undefined, brand, narrationTagged: narrative.narrationTagged, audio: { narration_key: audio.key, duration_sec: audio.duration_sec, words: audio.words }, imageKeys });
+    const built = assetsLib.buildManifest({ replaced: job.__replaced, imageProvenance: assetsLib.imageProvenance(images), disclosureKind: assetsLib.disclosureKind(project), cardCopy, voiceShape: assetsLib.voiceShapeFrom(process.env), projectId: project.id, formats, narrative, intake: project.intake, reportFigures: fromReport ? reportFigures : [], articleTopic: fromReport && topic.origin === "web" ? topic : undefined, notice: fromReport ? noticeInfo : undefined, webTopic: fromReport || isSeries ? undefined : topic, seriesCards: isSeries ? require("./lib/agent-marketing-series-lib").cardLabels(project.template, project.intake, narrative) : undefined, brand, narrationTagged: narrative.narrationTagged, audio: { narration_key: audio.key, duration_sec: audio.duration_sec, words: audio.words }, imageKeys });
     await patchJob(job.id, { validation: built.validation, manifest: built.manifest });
     if (!built.validation.ok) return await fail(job, "The Reel did not pass its checks: " + built.validation.errors.map((e) => e.message).join(" | ")), { statusCode: 200, body: "" };
+
+    // Nov 29, 2026: the last look, at what the renderer will actually be given. Each format is read from its own image keys, so one format can repeat while the other does not.
+    {
+      const sc = (built.manifest && built.manifest.scenes) || [];
+      const open = rptLib.fromKeys(sc.map((x) => (x.visual && x.visual.image_keys) || {}), sc.length, formats, (project.narrative || {}).imageRepeatKeep);
+      if (open.length) return await fail(job, `${rptLib.messages(open.map((x) => ({ a: x.a, b: x.b, formats: [x.format] }))).join(" ")} Open the storyboard, replace one of the images or choose to keep the repeat, then render again.`), { statusCode: 200, body: "" };
+    }
 
     const withLip = await runLipSync(job, built.manifest, audio, profile);
     if (withLip.manifest !== built.manifest) await patchJob(job.id, { manifest: withLip.manifest });

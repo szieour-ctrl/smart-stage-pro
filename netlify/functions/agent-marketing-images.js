@@ -48,6 +48,18 @@ async function loadProject(id, userId) {
   // With AGENT_MARKETING_B1_EVIDENCE unset the row is unchanged.
   return { row: await require("./lib/agent-marketing-b1-stageb-run-lib").withPlanEvidence(row) };
 }
+const rpt = require("./lib/agent-marketing-repeat-lib");
+// Nov 29, 2026: which image each scene shows in each format, from the approved images and the subscriber's own photos.
+async function repeatState(project, assets, userId) {
+  const ownRes = await supabase("GET", "agent_marketing_assets", null, `?project_id=eq.${project.id}&user_id=eq.${userId}&status=eq.approved&source=neq.gpt_image_2&select=scene_index,version,asset_key,original_url&order=version.desc`);
+  const own = new Map();
+  for (const r of rowsOf(ownRes)) if (!own.has(r.scene_index) && (r.asset_key || r.original_url)) own.set(r.scene_index, { key: r.asset_key || r.original_url });
+  const approved = assets.filter((a) => a.status === "approved" && img.stateOf(a) === "done" && a.asset_key).map((a) => ({ scene_index: a.scene_index, format: img.fmtOf(a), asset_key: a.asset_key }));
+  const formats = img.formatsOf(project);
+  const ids = rpt.identities({ scenes: (project.narrative || {}).scenes, approved, own, formats });
+  const acks = (project.narrative || {}).imageRepeatKeep;
+  return { ids, acks, status: rpt.status(ids, acks), formats };
+}
 const loadAssets = async (projectId, userId) => rowsOf(await supabase("GET", "agent_marketing_assets", null, `?project_id=eq.${projectId}&user_id=eq.${userId}&source=eq.gpt_image_2&select=*&order=created_at.asc&limit=200`));
 
 // A generation that never finished (worker died) is closed out and its charge refunded, so it cannot block the slot.
@@ -109,7 +121,9 @@ exports.handler = async (event) => {
       // Nov 28, 2026: the poses the subscriber approved, and the pose the planner suggested for each supporting shot of the agent (the subscriber can override it).
       const approvedPoses = (await poseLib.approvedPoses(userId, supabase)).map((x) => ({ id: x.id, label: x.label }));
       slots.forEach((sl) => { const sc = (img.allScenes(p.row.narrative).find((x) => x.index === sl.sceneIndex) || {}).scene || {}; sl.pose = sc.pose || null; });
-      return reply(200, { approvedPoses, slots, projectTotal: assets.filter(img.counts).length, projectCap: st.projectCap * img.formatsOf(p.row).length, creditsPerExtra: st.credits, charging: st.charging, formats: img.formatsOf(p.row) });
+      const rs = await repeatState(p.row, assets, userId);
+      const repeatsOut = rs.status.map((x) => ({ a: x.a, b: x.b, formats: x.formats, kept: x.kept, open: x.open, message: rpt.messages([x])[0] }));
+      return reply(200, { repeats: repeatsOut, approvedPoses, slots, projectTotal: assets.filter(img.counts).length, projectCap: st.projectCap * img.formatsOf(p.row).length, creditsPerExtra: st.credits, charging: st.charging, formats: img.formatsOf(p.row) });
     }
 
     if (event.httpMethod !== "POST") return reply(405, { error: "Method not allowed" });
@@ -119,6 +133,27 @@ exports.handler = async (event) => {
     const project = p.row;
     const assets = await loadAssets(project.id, userId);
     await reapStale(assets, userId);
+
+    // "Keep this repeat" (Nov 29, 2026): the subscriber meant two neighbouring scenes to show the same image. Saved per pair and per format; it stops
+    // counting as soon as either image changes. "unkeep" takes it back.
+    if (b.action === "repeat_keep" || b.action === "repeat_unkeep") {
+      const a = Number(b.a), bb = Number(b.b);
+      if (!Number.isInteger(a) || bb !== a + 1) return reply(400, { error: "Choose two neighbouring scenes." });
+      const rs = await repeatState(project, assets, userId);
+      const working = project.narrative || {};
+      let next;
+      if (b.action === "repeat_keep") {
+        next = rpt.keep(working.imageRepeatKeep, rs.ids, a, bb, Array.isArray(b.formats) ? b.formats : null);
+        if (!next) return reply(409, { error: `Scenes ${a + 1} and ${bb + 1} no longer use the same image.` });
+      } else {
+        next = rpt.cleanAcks(working.imageRepeatKeep).filter((x) => !(x.a === a && x.b === bb));
+      }
+      const up = await supabase("PATCH", "agent_marketing_projects", { narrative: { ...working, imageRepeatKeep: next } }, `?id=eq.${project.id}&user_id=eq.${userId}`);
+      if (up.status >= 300) return reply(500, { error: "Could not save that choice" });
+      project.narrative = { ...working, imageRepeatKeep: next };
+      const after = await repeatState(project, assets, userId);
+      return reply(200, { ok: true, repeats: after.status.map((x) => ({ a: x.a, b: x.b, formats: x.formats, kept: x.kept, open: x.open, message: rpt.messages([x])[0] })) });
+    }
 
     if (["accept", "reject", "keep", "crop"].includes(b.action)) {
       const a = assets.find((x) => x.id === b.assetId);

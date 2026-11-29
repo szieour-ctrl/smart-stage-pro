@@ -495,7 +495,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
           <label class="lbl" for="upFixText">What should it say? (optional)</label>
           <textarea id="upFixText" maxlength="600" rows="3" placeholder="For example: this report is for North Natomas, 95835, closed in the last 90 days."></textarea>
           <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
-            <button type="button" class="btn small" id="upFixSend">Send and remove the report</button>
+            <button type="button" class="btn ghost" id="upFixSend">Send and remove the report</button>
             <button type="button" class="btn ghost small" id="upFixCancel">Cancel</button>
           </div>
           <div class="hint">Your note comes to us so we can fix how reports are read. The report itself is never kept. Try another file, or an export filtered to your area, after removing it.</div>
@@ -666,6 +666,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
       <div class="panel-sub" id="imagesSub">Review each image and approve the ones you want. Nothing is used in your Reel until you accept it.</div>
       <div class="note" id="imagesCount"></div>
       <div class="note hidden" id="imagesKeptNote">You edited the script. Your approved images stay with their scene numbers. If an edit changed what a scene says, choose Remove image on that scene and generate a new one.</div>
+      <div id="repeatBox" class="note hidden" aria-live="polite"></div>
       <div id="imageSlots"></div>
       <div id="imagesDone" class="note hidden"></div>
       <div class="reel" id="reelPanel">
@@ -1351,10 +1352,11 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
       var dirRows = (dr.objective ? "<dt>Visual goal</dt><dd>" + esc(dr.objective) + "</dd>" : "") + (dr.direction ? "<dt>Camera and light</dt><dd>" + esc(dr.direction) + "</dd>" : "") + (dr.contrast ? "<dt>Different from the last scene</dt><dd>" + esc(dr.contrast) + "</dd>" : "");
       return '<div class="scene"><h4>Scene ' + (i + 1) + ' · ' + esc(String(s.role || "").replace(/_/g, " ")) + ' <span class="pill ' + (real || vs === "AGENT_PROFILE" ? "real" : "concept") + '">' + label + '</span><span class="pill">about ' + esc(s.provisionalSeconds) + 's</span></h4>' +
         '<div class="q">“' + esc(s.narrationExcerpt) + '”</div><dl>' + rows + dirRows +
-        (fr["9x16"] ? "<dt>Vertical crop</dt><dd>" + esc(fr["9x16"]) + "</dd>" : "") + (fr["16x9"] ? "<dt>Wide frame</dt><dd>" + esc(fr["16x9"]) + "</dd>" : "") + testRows(s) + "</dl>" + (real ? '<div class="pick" id="pick' + i + '"></div>' : "") + "</div>";
+        (fr["9x16"] ? "<dt>Vertical crop</dt><dd>" + esc(fr["9x16"]) + "</dd>" : "") + (fr["16x9"] ? "<dt>Wide frame</dt><dd>" + esc(fr["16x9"]) + "</dd>" : "") + testRows(s) + "</dl>" + repeatNote(i) + (real ? '<div class="pick" id="pick' + i + '"></div>' : "") + "</div>";
     }).join("") || '<div class="hint">' + (state.boardBuilding ? "Building your scene plan… this takes a minute or two." : "No scene plan yet.") + '</div>';
     $("toImagesBtn").disabled = !!state.boardBuilding;
     renderOverlays();
+    fetchRepeats();
     var m = n.missingAgentInputs || [];
     $("missingBox").classList.toggle("hidden", !m.length);
     $("missingBox").innerHTML = "<strong>Still needed from you:</strong><ul class='plain'>" + m.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul>";
@@ -1489,12 +1491,12 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
     try {
       var r = await api("GET", "?projectId=" + encodeURIComponent(state.project.id), null, IMG);
       if (!r.ok) { stopImgPoll(); return say("imagesMsg", r.json.error || "Could not load your images.", "err"); }
-      im.slots = r.json.slots || []; im.poses = r.json.approvedPoses || []; im.total = r.json.projectTotal || 0; im.cap = r.json.projectCap || 0; im.per = r.json.creditsPerExtra || 1; im.charging = r.json.charging !== false;
+      im.repeats = r.json.repeats || []; im.repeatsLoaded = true; im.slots = r.json.slots || []; im.poses = r.json.approvedPoses || []; im.total = r.json.projectTotal || 0; im.cap = r.json.projectCap || 0; im.per = r.json.creditsPerExtra || 1; im.charging = r.json.charging !== false;
       // Every GET returns freshly signed image links. Keep the first link seen per image so the browser does not
       // re-download (and flash) a picture that has not changed, and skip repainting when nothing visible changed.
       var view = function (v) { if (v && v.id && v.url) { var c = im.urls[v.id]; if (!c || Date.now() - c.at > 40 * 60 * 1000) c = im.urls[v.id] = { url: v.url, at: Date.now() }; v.url = c.url; } return v; };
       im.slots.forEach(function (s) { view(s.latest); view(s.approved); });
-      var sig = JSON.stringify([im.total, im.cap, im.charging, Object.keys(im.confirming), Object.keys(im.msgs).map(function (k) { return k + im.msgs[k].text; }), Object.keys(im.kept), Object.keys(im.working), Object.keys(im.desc).map(function (k) { return k + im.desc[k].description; }), im.src, Object.keys(picked), im.slots.map(function (s) { return [s.sceneIndex, s.format, s.latest && [s.latest.id, s.latest.state, s.latest.status, s.latest.error, s.latest.kind], s.approved && s.approved.id, s.used, s.included, s.nextCredits, s.capReached]; })]);
+      var sig = JSON.stringify([im.repeats, im.total, im.cap, im.charging, Object.keys(im.confirming), Object.keys(im.msgs).map(function (k) { return k + im.msgs[k].text; }), Object.keys(im.kept), Object.keys(im.working), Object.keys(im.desc).map(function (k) { return k + im.desc[k].description; }), im.src, Object.keys(picked), im.slots.map(function (s) { return [s.sceneIndex, s.format, s.latest && [s.latest.id, s.latest.state, s.latest.status, s.latest.error, s.latest.kind], s.approved && s.approved.id, s.used, s.included, s.nextCredits, s.capReached]; })]);
       if (sig !== im.sig) { im.sig = sig; paintImages(); }
       manageImgPoll();
     } catch (e) { /* a poll tick can fail quietly; the next one retries */ }
@@ -1597,7 +1599,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
   function sceneBlock(idx, slots) {
     var sc = sceneAt(idx), src = activeSrc(idx);
     var sorted = slots.slice().sort(function (a, b) { return a.format === "9x16" ? -1 : (b.format === "9x16" ? 1 : 0); });
-    var h = '<div class="img-scene"><h4>Scene ' + (idx + 1) + " · " + esc(String(sc.role || "").replace(/_/g, " ")) + ' <span class="pill">Planned: ' + esc(PLANNED_NAME[sc.visualSource] || "a scene") + "</span></h4>" +
+    var h = '<div class="img-scene" id="imgscene' + idx + '"><h4>Scene ' + (idx + 1) + " · " + esc(String(sc.role || "").replace(/_/g, " ")) + ' <span class="pill">Planned: ' + esc(PLANNED_NAME[sc.visualSource] || "a scene") + "</span></h4>" +
       '<div class="q" style="font-style:italic;color:#4a423a;font-size:0.88rem;margin:4px 0 2px">“' + esc(sc.narrationExcerpt) + "”</div>" +
       '<div class="tabs" role="group" aria-label="Image source for scene ' + (idx + 1) + '">' + ["own", "concept", "agent"].map(function (k) { return '<button type="button" class="tab' + (src === k ? " on" : "") + '" data-src="' + k + '" data-scene="' + idx + '">' + SRC_NAME[k] + "</button>"; }).join("") + "</div>";
     if (src === "own") h += '<div class="pick" id="ipick' + idx + '"></div><div class="hint">Your photo is used for this scene in every format. Only use photos you own or have permission to use.</div>';
@@ -1626,12 +1628,76 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
       if (src === "own") return !!picked[idx] || ["concept", "agent"].indexOf(plannedSrc(sceneAt(idx))) < 0;
       return true;
     });
+    paintRepeats();
     $("imagesDone").classList.toggle("hidden", !all);
     if (all) $("imagesDone").textContent = "Every scene has its image. Make your Reel below.";
     paintReelNote();
     if (im.modal) paintModal();
   }
 
+
+  // ── Repeated images (Nov 29, 2026): neighbouring scenes that show the same image, per format ──
+  // Before any image exists the storyboard can already tell when a scene is a re-framed copy of the scene next to it; once images load the server's answer is used.
+  function structuralRepeats() {
+    var sc = (state.project && state.project.narrative && state.project.narrative.scenes) || [], fs = (state.project && state.project.formats) || [];
+    function root(i, n) { var s = sc[i]; return s && s.visualSource === "CONCEPT_REUSE" && Number.isInteger(s.reuseOfScene) && s.reuseOfScene !== i && n < sc.length ? root(s.reuseOfScene, n + 1) : i; }
+    var out = [];
+    for (var i = 0; i + 1 < sc.length; i++) if (sc[i] && sc[i + 1] && sc[i].visualSource !== "BRAND_CARD" && sc[i + 1].visualSource !== "BRAND_CARD" && root(i, 0) === root(i + 1, 0)) out.push({ a: i, b: i + 1, formats: fs.slice(), kept: {}, open: fs.slice(), message: "Scenes " + (i + 1) + " and " + (i + 2) + " use the same image in " + fs.map(function (f) { return f === "9x16" ? "9:16" : "16:9"; }).join(" and ") + "." });
+    return out;
+  }
+  // The storyboard asks the server once for the real answer (kept repeats, replaced images), so a kept choice survives a reload.
+  async function fetchRepeats() {
+    if (im.repeatsLoaded || im.repFetching || !state.project || !state.project.narrative || !(state.project.narrative.scenes || []).length) return;
+    im.repFetching = true;
+    try {
+      var r = await api("GET", "?projectId=" + encodeURIComponent(state.project.id), null, IMG);
+      if (r.ok) { im.repeats = r.json.repeats || []; im.repeatsLoaded = true; renderBoard(); }
+    } catch (e) { /* the storyboard keeps showing what the plan itself says */ }
+    im.repFetching = false;
+  }
+  function repeatList() { return im.repeatsLoaded ? (im.repeats || []) : structuralRepeats(); }
+  function repeatNote(i) {
+    var h = "";
+    repeatList().forEach(function (r) {
+      if (r.b !== i && r.a !== i) return;
+      if (!(r.open && r.open.length) && !Object.keys(r.kept || {}).some(function (f) { return r.kept[f]; })) return;
+      if (r.b !== i) return;   // flag the pair once, on the second scene
+      h += '<div class="note" style="margin-top:8px">' + (r.open && r.open.length ? "<strong>Repeated image.</strong> " + esc(r.message) + " Pick a different image for either scene, or keep the repeat if you meant it. " : "You chose to keep the repeat between Scenes " + (r.a + 1) + " and " + (r.b + 1) + ". ") + repeatButtons(r) + "</div>";
+    });
+    return h;
+  }
+  function repeatButtons(r) {
+    var open = r.open && r.open.length;
+    return open ? '<button type="button" class="btn ghost" data-rep="replace" data-a="' + r.a + '" data-b="' + r.b + '">Replace Scene ' + (r.b + 1) + "'s image</button> " + '<button type="button" class="btn ghost" data-rep="replace" data-a="' + r.a + '" data-b="' + r.a + '">Replace Scene ' + (r.a + 1) + "'s image</button> " + '<button type="button" class="btn ghost" data-rep="keep" data-a="' + r.a + '" data-b="' + r.b + '">Keep the repeat</button>'
+      : '<button type="button" class="btn ghost" data-rep="unkeep" data-a="' + r.a + '" data-b="' + r.b + '">Undo</button>';
+  }
+  function paintRepeats() {
+    var box = $("repeatBox"); if (!box) return;
+    var list = repeatList().filter(function (r) { return (r.open && r.open.length) || Object.keys(r.kept || {}).some(function (f) { return r.kept[f]; }); });
+    box.classList.toggle("hidden", !list.length);
+    box.innerHTML = list.map(function (r) {
+      var open = r.open && r.open.length;
+      return "<div style='margin:4px 0'>" + (open ? "<strong>Repeated image.</strong> " + esc(r.message) + " Each format is checked on its own. " : "Kept on purpose: Scenes " + (r.a + 1) + " and " + (r.b + 1) + ". ") + repeatButtons(r) + "</div>";
+    }).join("");
+  }
+  document.addEventListener("click", async function (ev) {
+    var t = ev.target && ev.target.closest ? ev.target.closest("[data-rep]") : null;
+    if (!t) return;
+    var act = t.getAttribute("data-rep"), a = Number(t.getAttribute("data-a")), b = Number(t.getAttribute("data-b"));
+    if (act === "replace") {
+      im.src[b] = "concept"; im.sig = "";
+      if (!$("toImagesBtn").disabled && $("imageSlots").offsetParent === null) $("toImagesBtn").click();
+      setTimeout(function () { paintImages(); var el = $("imgscene" + b); if (el && el.scrollIntoView) el.scrollIntoView({ block: "center" }); }, 50);
+      return;
+    }
+    t.disabled = true;
+    try {
+      var r = await api("POST", "", { action: act === "keep" ? "repeat_keep" : "repeat_unkeep", projectId: state.project.id, a: a, b: b }, IMG);
+      if (!r.ok) { say("imagesMsg", (r.json && r.json.error) || "That didn't save. Please try again.", "err"); t.disabled = false; return; }
+      im.repeats = r.json.repeats || []; im.repeatsLoaded = true; im.sig = "";
+      await loadImages(); if (state.project && state.project.narrative) renderBoard();
+    } catch (e) { say("imagesMsg", e.message || "That didn't save. Please try again.", "err"); t.disabled = false; }
+  });
 
   // ── Your Reel: order, follow and download the finished video ──
   var RENDER = "/.netlify/functions/agent-marketing-render";

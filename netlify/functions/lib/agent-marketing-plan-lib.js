@@ -1043,7 +1043,7 @@ function segmentNarration(captionText, dur) {
 }
 
 const STORYBOARD_KEEP = /^(?:4a?|8|9[b-f]?|10|11)\. /;
-function buildStoryboardSystemPrompt(env) {
+function buildStoryboardSystemPrompt(env, project) {
   const visual = buildSystemPromptText(env, {}).split("\n").filter((l) => STORYBOARD_KEEP.test(l));
   return [
     "You are the storyboard planner for Smart Stage PRO Plus Agent Marketing. A real estate agent has written and approved the narration of a short Reel. Your job is to plan how the Reel looks, scene by scene.",
@@ -1053,6 +1053,8 @@ function buildStoryboardSystemPrompt(env) {
     "RULES",
     "S1. source_role says which source a scene's own words draw on: \"article\" when the scene states a fact or figure that comes from the approved local article (selected_topic's question, why_it_matters, trend_signals, article_evidence); \"data\" when it states a figure from the agent's report (figures_you_may_state) or states no figure, in which case it takes the role of the material it comments on. Decide from the scene's words alone, at any position in the Reel, the first and last scene included.",
     "S2. Each scene gets the visual_source, image prompt, framing and motion that fit what that scene's words are about. Use the number of generated images you are given as the total, and the other limits in rules 8-11.",
+    // Nov 29, 2026 (Sam): neighbouring scenes that make different points must not show the same image. Series Reels only; the other templates' prompt is unchanged.
+    ...(project && require("./agent-marketing-series-lib").isSeriesTemplate(project.template) ? ["S3. When neighbouring scenes make different points, they must never show the same image: do not plan CONCEPT_REUSE for a scene right after the scene it would re-frame. Give each its own subject or a clearly different framing (a different subject within the scene, camera distance and angle), so the viewer sees something new for the new point. Plan CONCEPT_REUSE only when neighbouring scenes make the same point, or when the scene is not next to the one it re-frames."] : []),
     ...visual,
     "",
     "Return ONLY a JSON object, no commentary, with exactly this key:",
@@ -1084,7 +1086,7 @@ async function generateStoryboard({ project, narrative, anthropicKey, callFn }) 
   if (seg.error) throw fail(seg.error);
   const sink = [], planOpts = { maxTokens: PLAN_MAX_TOKENS };
   let raw;
-  try { raw = extractJsonObject(await call(buildStoryboardSystemPrompt(), buildStoryboardUserMessage(project, seg.segments), anthropicKey, sink, planOpts)); }
+  try { raw = extractJsonObject(await call(buildStoryboardSystemPrompt(undefined, project), buildStoryboardUserMessage(project, seg.segments), anthropicKey, sink, planOpts)); }
   catch (e) { throw fail("We couldn't build the scene plan from your approved script. Your script is unchanged. Please try again.", e); }
   const list = Array.isArray(raw && raw.scenes) ? raw.scenes : null;
   if (!list) throw fail("We couldn't build the scene plan from your approved script. Your script is unchanged. Please try again.");

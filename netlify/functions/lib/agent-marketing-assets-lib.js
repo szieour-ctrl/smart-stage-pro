@@ -39,8 +39,10 @@ function imageNeeds(narrative, ownScenes, opts) {
   const own = ownScenes instanceof Set ? ownScenes : new Set(ownScenes || []);
   return ((narrative && narrative.scenes) || []).map((s, i) => {
     const src = String(s.visualSource || "");
-    if (src === "CONCEPT_REUSE" && Number.isInteger(s.reuseOfScene)) return { scene: i, kind: "reuse", owner: s.reuseOfScene };
+    const replaced = opts && opts.replaced instanceof Set && opts.replaced.has(i);   // Nov 29, 2026: a re-framed scene the subscriber gave its own image
+    if (src === "CONCEPT_REUSE" && Number.isInteger(s.reuseOfScene) && !replaced) return { scene: i, kind: "reuse", owner: s.reuseOfScene };
     if (own.has(i)) return { scene: i, kind: "own" };
+    if (replaced) return { scene: i, kind: "generate", imageKind: "concept", prompt: "", framing: {} };   // its approved image is adopted per format; nothing is generated
     if (src === "GPT_IMAGE_2_CONCEPT" && s.aiGenerationPrompt) return { scene: i, kind: "generate", imageKind: "concept", prompt: s.aiGenerationPrompt, framing: s.framing || {} };
     if (src === "AGENT_SCENE" && s.aiGenerationPrompt) return { scene: i, kind: "generate", imageKind: "agent_scene", prompt: s.aiGenerationPrompt, framing: s.framing || {}, pose: s.pose || null };
     // An optional real photo the agent did not add, or, for a series Reel only (Nov 28, 2026), the agent's profile photo: the opening and closing cards draw the profile headshot themselves, on a branded plate.
@@ -130,7 +132,7 @@ function buildManifest(input) {
   const testRoles = require("./agent-marketing-b1-evidence-lib").enabled();
   const scenes = pl.scenes.map((s, i) => {
     const v = s.visual || {};
-    const owner = v.visualSource === "CONCEPT_REUSE" && Number.isInteger(v.reuseOfScene) ? v.reuseOfScene : i;
+    const owner = v.visualSource === "CONCEPT_REUSE" && Number.isInteger(v.reuseOfScene) && !(input.replaced && input.replaced.has && input.replaced.has(i)) ? v.reuseOfScene : i;
     const keys = (input.imageKeys && input.imageKeys[owner]) || {};
     return {
       n: i + 1, composition: s.composition, narrative_role: s.narrative_role, branding: s.branding, source_role: v.sourceRole === "article" && (testRoles || (i > 0 && i < pl.scenes.length - 1)) ? "article" : "data",

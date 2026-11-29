@@ -890,7 +890,8 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
   function renderSeries() {
     var p = state.project, sc = tplSchema(p.template); say("serMsg", "");
     if (!sc) { $("serForm").innerHTML = ""; say("serMsg", "This template is not available.", "err"); return; }
-    serVals = Object.assign({}, p.intake || {});
+    // A new project starts from ITS OWN answers only: the form left on screen by the previous project must not be read back into it.
+    $("serForm").innerHTML = ""; serVals = Object.assign({}, p.intake || {});
     $("serTitle").textContent = sc.label; $("serSub").textContent = sc.purpose || "";
     var rc = p.intake && p.intake.series_recap, rcEl = $("serRecap");
     if (rc) { rcEl.innerHTML = "<b>Building on:</b> " + esc(rc.title || "your earlier reel") + (rc.takeaway ? " &mdash; " + esc(rc.takeaway) : "") + '<div class="hint">Your earlier answers are filled in. Change anything. This episode starts with a fresh script, storyboard and images.</div>'; rcEl.classList.remove("hidden"); } else rcEl.classList.add("hidden");

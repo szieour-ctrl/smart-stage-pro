@@ -148,3 +148,9 @@ test("the page has the Rewrite overlays button, the draft review, and the scene 
   const html = fs.readFileSync(path.join(__dirname, "..", "agent-marketing.html"), "utf8");
   for (const t of ["Rewrite overlays", "Keep current overlays", "Approve replacements", "overlay_apply", "overlay_keep", "overlay_edit", 'mode: "overlays"']) assert.ok(html.includes(t), t);
 });
+
+test("one corrected retry also covers a length rule (a closing line that ran long)", async () => {
+  reset(); let n = 0;
+  const g = await ov.generate({ narrative: row.narrative_approved, intake: row.intake, count: 3, anthropicKey: "k", callFn: async () => JSON.stringify(n++ === 0 ? { ...DRAFT, emotional: "From overwhelmed and unsure first-timer all the way to calm confident homeowner today" } : DRAFT) });
+  assert.strictEqual(g.calls, 2);
+});

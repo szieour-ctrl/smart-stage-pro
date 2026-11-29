@@ -80,8 +80,8 @@ async function generate({ narrative, intake, count, anthropicKey, callFn }) {
   let v, calls = 1;
   try { v = await ask(""); } catch (e) {
     // One more try when the reply broke a voice or length rule (it is told which); a second failure is reported, never used.
-    if (!(e && e.code === "overlays_failed" && /first person|longer than/.test(e.message))) throw e;
-    calls = 2; v = await ask(`\n\nYour last reply was refused: ${e.message} Rewrite all of it: third person (or "you" to the viewer), no "I", "my", "me", "we" or "our", value overlays of at most eight words.`);
+    if (!(e && e.code === "overlays_failed" && !e.cause)) throw e;   // a rule of ours was broken (not an outage): tell the model which, once
+    calls = 2; v = await ask(`\n\nYour last reply was refused: ${e.message} Rewrite all of it. Limits: hook 5-10 words, each value overlay at most 8 words, emotional overlay at most 12 words, final takeaway at most 10 words. Third person (or "you" to the viewer), no "I", "my", "me", "we" or "our".`);
   }
   return { forKey: overlayKey(narrative, intake), at: new Date().toISOString(), ...v, calls };
 }

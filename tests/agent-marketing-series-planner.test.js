@@ -101,11 +101,13 @@ test("pose resolver: planner suggestion, subscriber override, 'none', and the pr
   assert.match(poseLib.promptWithPose("PROMPT", approved[0]), /Image 1 is the approved headshot[\s\S]*Image 2 is the approved pose reference \(Seated at a desk\)[\s\S]*PROMPT$/);
 });
 
-test("approvedPoses lists only approved, not-left-out pose panels in sheet order, once each; a read failure returns none", async () => {
+test("approvedPoses lists only approved, not-left-out SEATED pose panels (standing poses are never offered), once each; a read failure returns none", async () => {
   const rows = [{ id: "a2", panel_index: 1, s3_key: "k-desk" }, { id: "a0", panel_index: 0, s3_key: "k-stand" }, { id: "dupe", panel_index: 1, s3_key: "k-old" }, { id: "bad", panel_index: 9, s3_key: "k-x" }, { id: "nokey", panel_index: 2, s3_key: null }];
   let qs = "";
   const list = await poseLib.approvedPoses("u1", async (m, t, b, q) => { qs = q; return { data: rows }; });
   assert.match(qs, /stage=eq\.poses.*kind=eq\.crop.*status=eq\.approved/);
-  assert.deepStrictEqual(list.map((p) => [p.id, p.key]), [["seated_desk", "k-desk"], ["standing_presenting", "k-stand"]].sort((a, b) => 0));
+  assert.deepStrictEqual(list.map((p) => [p.id, p.key]), [["seated_desk", "k-desk"]], "the approved standing pose is not offered (Nov 29, 2026)");
+  const both = await poseLib.approvedPoses("u1", async () => ({ data: [{ id: "d", panel_index: 1, s3_key: "k-desk" }, { id: "s", panel_index: 2, s3_key: "k-folder" }, { id: "l", panel_index: 3, s3_key: "k-listen" }] }));
+  assert.deepStrictEqual(both.map((p) => p.id), ["seated_desk", "seated_listening"]);
   assert.deepStrictEqual(await poseLib.approvedPoses("u1", async () => { throw new Error("down"); }), []);
 });

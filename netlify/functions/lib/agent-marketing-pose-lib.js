@@ -16,6 +16,9 @@ const POSES = [
   { id: "seated_listening", label: "Seated, listening", panel: 3, use: "seated and listening, hands at rest, torso angled toward the camera" },
 ];
 const POSE_IDS = POSES.map((p) => p.id);
+// Nov 29, 2026 (Sam): GPT Image 2 does not render the standing poses, so only the seated poses are offered for a Reel (the picker, the planner and the resolver).
+// The Appearance Sheet still makes all four; a standing pose is simply never offered here, and a saved standing choice falls back to the profile photo.
+const OFFERED_IDS = ["seated_desk", "seated_listening"];
 const byId = (id) => POSES.find((p) => p.id === id) || null;
 const byPanel = (n) => POSES.find((p) => p.panel === Number(n)) || null;
 
@@ -31,7 +34,7 @@ async function approvedPoses(userId, supabase) {
     const seen = new Set(), out = [];
     for (const a of rows(r)) {
       const p = byPanel(a.panel_index);
-      if (!p || !a.s3_key || seen.has(p.id)) continue;
+      if (!p || !OFFERED_IDS.includes(p.id) || !a.s3_key || seen.has(p.id)) continue;
       seen.add(p.id);
       out.push({ id: p.id, label: p.label, use: p.use, assetId: a.id, key: a.s3_key });
     }
@@ -74,4 +77,4 @@ function promptWithPose(prompt, pose) {
 }
 
 module.exports = {
-  seatedDesk, isEnabledFor, POSES, POSE_IDS, REFERENCE_ORDER, byId, byPanel, approvedPoses, resolvePose, forPlanner, cleanPoseId, promptWithPose };
+  seatedDesk, OFFERED_IDS, isEnabledFor, POSES, POSE_IDS, REFERENCE_ORDER, byId, byPanel, approvedPoses, resolvePose, forPlanner, cleanPoseId, promptWithPose };

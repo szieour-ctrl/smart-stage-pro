@@ -33,7 +33,7 @@ function fakeSupabase(method, table, body, qs = "") {
   const matches = (r) => {
     for (const [k, v] of q.entries()) {
       if (["select", "order", "limit"].includes(k)) continue;
-      if (k === "or") { const parts = v.slice(1, -1).split(","); if (!parts.some((p) => { const [col, op, val] = p.split("."); return String(r[col]) === val; })) return false; continue; }
+      if (k === "or") { const parts = v.slice(1, -1).split(/,(?![^()]*\))/); if (!parts.some((p) => { const i = p.indexOf("."); return matchOne(r, p.slice(0, i), p.slice(i + 1)); })) return false; continue; }
       const m = k.match(/^(\w+)->>(\w+)$/);   // intake->>market=is.null: a JSON text field
       if (m) { const x = r[m[1]] && r[m[1]][m[2]]; const t = x == null ? null : typeof x === "object" ? JSON.stringify(x) : String(x); if (!matchOne({ [k]: t }, k, v)) return false; continue; }
       if (!matchOne(r, k, v)) return false;

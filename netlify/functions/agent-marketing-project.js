@@ -130,18 +130,34 @@ exports.handler = async (event) => {
         const o = await loadOwned(qs.id, userId);
         return o.error || reply(200, { project: forClient(o.row) });
       }
-      const r = await supabase("GET", "agent_marketing_projects", null, `?user_id=eq.${userId}&select=${PUBLIC_COLS}&order=created_at.desc&limit=60`);
+      const LIST_LIMIT = 60;
+      const r = await supabase("GET", "agent_marketing_projects", null, `?user_id=eq.${userId}&select=${PUBLIC_COLS}&order=created_at.desc&limit=${LIST_LIMIT}`);
       const rows = Array.isArray(r.data) ? r.data : [];
-      // The newest Reel job per project, so each card can say whether the Reel is being made, done or failed (Oct 27).
-      const reel = {};
-      if (rows.length) {
-        const j = await supabase("GET", "agent_marketing_jobs", null, `?user_id=eq.${userId}&project_id=in.(${rows.map((x) => x.id).join(",")})&select=project_id,status,created_at&order=created_at.desc&limit=200`);
-        (Array.isArray(j.data) ? j.data : []).forEach((x) => { if (!reel[x.project_id]) reel[x.project_id] = x.status === "done" ? "done" : x.status === "error" ? "failed" : "making"; });
+      // Nov 29, 2026: a series' counts and episode positions come from its WHOLE family (loaded by the saved root id), never from the visible rows: an older
+      // episode can sit outside the newest-60 list, and a hidden one is not shown. Family members that are not in the list are returned too, so a series is complete.
+      const listLib = require("./lib/agent-marketing-projects-list-lib");
+      const roots = listLib.rootsFor(rows);
+      let family = [];
+      if (roots.length) {
+        const inList = roots.join(",");
+        const fr = await supabase("GET", "agent_marketing_projects", null, `?user_id=eq.${userId}&or=(id.in.(${inList}),series_root_project_id.in.(${inList}))&select=${encodeURIComponent("id,template,status,hidden_at,created_at,updated_at,duration_sec,source_project_id,series_root_project_id,title:intake->>publicTitle")}&order=created_at.asc&limit=400`);
+        family = Array.isArray(fr.data) ? fr.data : [];
       }
-      // A follow-up can start from a project whose latest Reel finished (no General Advertising Library needed). Episodes are counted per series.
-      const rootOf = (x) => x.series_root_project_id || x.id;
-      const inSeries = {}; rows.forEach((x) => { const k = rootOf(x); inSeries[k] = (inSeries[k] || 0) + 1; });
-      return reply(200, { projects: rows.map((x) => ({ ...forClient(x), reel: reel[x.id] || null, followupEligible: reel[x.id] === "done", episodeCount: inSeries[rootOf(x)] || 1 })) });
+      const have = new Set(rows.map((x) => x.id));
+      const outside = family.filter((x) => !have.has(x.id));
+      // The newest Reel job per project, so each card can say whether the Reel is being made, done or failed (Oct 27).
+      const ids = [...have, ...outside.map((x) => x.id)];
+      let jobs = [];
+      for (let i = 0; i < ids.length; i += 60) {
+        const j = await supabase("GET", "agent_marketing_jobs", null, `?user_id=eq.${userId}&project_id=in.(${ids.slice(i, i + 60).join(",")})&select=project_id,status,created_at&order=created_at.desc&limit=400`);
+        jobs = jobs.concat(Array.isArray(j.data) ? j.data : []);
+      }
+      jobs.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+      const reel = listLib.reelStates(jobs);
+      const fam = listLib.familyInfo(family, reel);
+      const mk = (x) => ({ ...forClient(x), ...listLib.decorate(x, fam, reel[x.id]) });
+      const lite = (x) => ({ id: x.id, template: x.template, status: x.status, durationSec: x.duration_sec, title: x.title || null, hidden: !!x.hidden_at, createdAt: x.created_at, updatedAt: x.updated_at, sourceProjectId: x.source_project_id || null, seriesRootProjectId: x.series_root_project_id || null, intake: {}, reelType: (seriesLib.schemaFor(x.template) || {}).label || null, partial: true, ...listLib.decorate({ ...x, intake: { angle: "x" } }, fam, reel[x.id]) });
+      return reply(200, { projects: rows.map(mk).concat(outside.map(lite)), truncated: rows.length >= LIST_LIMIT });
     }
 
     if (event.httpMethod !== "POST") return reply(405, { error: "Method not allowed" });

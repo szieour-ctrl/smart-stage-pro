@@ -244,6 +244,50 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
   .fig-t td{border:0;padding:1px 0;} .fig-t td.cmp{grid-column:1 / -1;font-size:0.84rem;}
   .fig-t tr.sh{display:block;} .fig-t tr.sh td{display:block;}
 }
+
+/* My Projects (Nov 29, 2026): tabs, sections, cards, series. Prefixed pj- so nothing here touches the rest of the page. */
+.pj-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;}
+.pj-tabs{display:flex;gap:8px;margin:14px 0 18px;border-bottom:1px solid #dbd5c7;flex-wrap:wrap;}
+.pj-tab{font:inherit;font-size:0.9rem;border:1px solid transparent;border-radius:7px 7px 0 0;padding:9px 13px;background:transparent;color:var(--ink);cursor:pointer;}
+.pj-tab[aria-selected=true]{background:#eae3d2;border-bottom:3px solid #896b35;font-weight:650;}
+.pj-tab:hover{background:#eee9db;}
+.pj-tab:focus-visible,.pj-btn:focus-visible,.pj-menu>summary:focus-visible,.pj-series>summary:focus-visible,.pj-drafts>summary:focus-visible,.pj-link:focus-visible,.pj-card:focus-visible{outline:2px solid #896b35;outline-offset:3px;}
+.pj-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;}
+.pj-bar p{margin:0;color:#625e51;font-size:0.9rem;}
+.pj-h2{font-family:'Cormorant Garamond',serif;font-size:1.35rem;font-weight:500;margin:24px 0 10px;}
+.pj-card,.pj-series{background:#fffefa;border:1px solid #ded8cb;border-radius:9px;padding:14px 16px;margin:8px 0;}
+.pj-card{display:flex;align-items:center;justify-content:space-between;gap:12px;}
+.pj-card.pj-followup{border-left:4px solid #896b35;}
+.pj-name{font-weight:660;overflow-wrap:anywhere;}
+.pj-meta{font-size:0.82rem;color:#625e51;margin-top:5px;overflow-wrap:anywhere;}
+.pj-state{display:inline-block;color:#2f583e;background:#eaf0e5;border-radius:5px;padding:2px 6px;margin-right:5px;}
+.pj-state.pending{background:#f2ead7;color:#644a1d;}
+.pj-state.bad{background:#f6e0dc;color:#8f2b22;}
+.pj-state.busy{background:#f2ead7;color:#7a5a12;}
+.pj-actions{display:flex;align-items:center;gap:6px;flex-shrink:0;}
+.pj-btn{font:inherit;font-size:0.85rem;border:1px solid #d9d1bf;border-radius:7px;padding:9px 13px;background:#f7f4ec;color:var(--ink);cursor:pointer;}
+.pj-btn:hover{background:#eee9db;}
+.pj-btn.primary{background:#343b2d;color:#fff;border-color:#343b2d;}
+.pj-btn.primary:hover{background:#4c5741;}
+.pj-btn:disabled{opacity:.5;cursor:default;}
+.pj-menu{position:relative;}
+.pj-menu>summary{list-style:none;cursor:pointer;padding:7px 10px;border-radius:5px;}
+.pj-menu>summary::-webkit-details-marker{display:none;}
+.pj-menu>summary:hover{background:#eee9db;}
+.pj-menu>div{position:absolute;z-index:3;right:0;top:100%;min-width:190px;display:grid;gap:5px;background:#fffefa;border:1px solid #ddd;padding:7px;border-radius:8px;box-shadow:0 6px 20px #0002;}
+.pj-series>summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px;}
+.pj-series>summary::-webkit-details-marker{display:none;}
+.pj-series>summary::after{content:'▾';}
+.pj-series[open]>summary::after{content:'▴';}
+.pj-series .pj-card{background:#faf8f2;}
+.pj-series .pj-card:last-child{margin-bottom:0;}
+.pj-series .pj-card.pj-sdraft{border-style:dashed;}
+.pj-link{color:#4b593e;text-underline-offset:3px;}
+.pj-drafts{margin-top:18px;}
+.pj-drafts>summary{padding:8px 0;color:#625e51;cursor:pointer;}
+.pj-tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px;}
+.pj-note{font-size:0.82rem;color:#625e51;margin-top:14px;}
+@media(max-width:560px){.pj-tab{padding:8px;font-size:0.8rem;}.pj-bar,.pj-card{align-items:flex-start;flex-direction:column;}.pj-bar{gap:9px;}.pj-actions{align-self:flex-end;}.pj-card,.pj-series{padding:12px;}.pj-meta{font-size:0.78rem;}}
 </style>
 </head>
 <body>
@@ -317,11 +361,14 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
 
     <!-- Projects -->
     <section class="panel hidden" id="stepProjects">
-      <div class="eyebrow">Your projects</div>
-      <div class="panel-title">Pick up where you left off</div>
-      <div id="projList"></div>
-      <div id="projTools" class="actions"></div>
-      <div class="actions"><button class="btn gold" type="button" id="newBtn">Start a new one</button></div>
+      <h2 class="pj-sr" id="pjHeading" tabindex="-1">My Projects</h2>
+      <div class="pj-tabs" role="tablist" aria-label="Project type">
+        <button class="pj-tab" id="pjTabResearch" role="tab" type="button" aria-controls="pjResearch" aria-selected="false" tabindex="-1">Market Updates &amp; Local Events</button>
+        <button class="pj-tab" id="pjTabBranding" role="tab" type="button" aria-controls="pjBranding" aria-selected="true">Branding Reels</button>
+      </div>
+      <div id="pjBranding" role="tabpanel" aria-labelledby="pjTabBranding"></div>
+      <div id="pjResearch" role="tabpanel" aria-labelledby="pjTabResearch" hidden></div>
+      <div id="projTools" class="pj-tools"></div>
     </section>
 
     <!-- 1. Setup -->
@@ -794,11 +841,11 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
     return { status: res.status, ok: res.ok, json: json };
   }
   function say(id, text, kind) { var el = $(id); el.textContent = text || ""; el.className = "msg" + (kind ? " " + kind : ""); }
-  function show(ids) { ["stepProjects", "stepSetup", "stepSeries", "stepResearch", "stepScript", "stepBoard", "stepImages"].forEach(function (s) { $(s).classList.toggle("hidden", ids.indexOf(s) < 0); }); var st = document.querySelector(".stage"); if (st) st.classList.toggle("wide", ids.indexOf("stepResearch") >= 0); }
+  function show(ids) { var tt = document.querySelector(".app-title"); if (tt) tt.innerHTML = ids.indexOf("stepProjects") >= 0 ? "Agent <em>Marketing</em> · My Projects" : "Agent <em>Marketing</em> · Local Market Insider"; ["stepProjects", "stepSetup", "stepSeries", "stepResearch", "stepScript", "stepBoard", "stepImages"].forEach(function (s) { $(s).classList.toggle("hidden", ids.indexOf(s) < 0); }); var st = document.querySelector(".stage"); if (st) st.classList.toggle("wide", ids.indexOf("stepResearch") >= 0); }
 
   // ── Progress pills ──
-  function stage() {
-    var p = state.project;
+  function stage(pp) {
+    var p = pp || state.project;
     if (!p) return 1;
     if (isSeries(p)) { if (!(p.intake && p.intake.angle && p.intake.audience)) return 2; }
     else if (!p.selectedTopic || p.selectedTopic.reportOutdated || !p.intake || !p.intake.market) return 2;   // a topic chosen before the report confirmation changed is not a selection
@@ -2039,43 +2086,176 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
 
   // ── Projects list ──
   // Each card says where the project stands in plain words. Hiding only tidies the list; nothing is deleted.
-  function statusOf(p) {
-    if (p.reel === "done") return { text: "Reel finished", cls: "ok" };
-    if (p.reel === "failed") return { text: "Reel failed. Open to retry", cls: "bad" };
-    if (p.reel === "making") return { text: "Making your Reel", cls: "busy" };
-    var s = String(p.status || "");
-    if (s === "images") return { text: "Images ready. Make your Reel next", cls: "" };
-    if (s === "narrative_approved") return { text: "Script approved. Images next", cls: "" };
-    if (s === "narrative_ready") return { text: "Script written. Needs your approval", cls: "" };
-    return { text: (p.intake && (p.intake.market || p.intake.angle)) ? "Draft. Not started" : "Empty draft", cls: "dim" };
+  // ── My Projects (Nov 29, 2026): two tabs, In progress / Finished reels / Empty drafts, one primary action per card ──
+  var showHidden = false, pjTab = null, pjLast = { all: [], truncated: false };
+  function pjKind(p) { return p.template === "local_market_insider" ? "research" : "branding"; }
+  function pjLabel(p) { return p.reelType || (p.template === "local_market_insider" ? "Local Market Update" : "Reel"); }
+  // The saved public title comes first. An untitled project is named by its template plus "Draft"; a Local Market Insider project with a market reads as that market's update or event.
+  function pjTitle(p) {
+    if (p.title) return p.title;
+    var m = p.intake && p.intake.market;
+    if (p.template === "local_market_insider") return m ? m + (p.reelType === "Local Event" ? " local event" : " market update") : "Local Market Insider Draft";
+    return pjLabel(p) + " Draft";
   }
-  var showHidden = false;
+  // The template shown beneath the title only when it adds something the title does not say.
+  function pjContext(p) {
+    if (p.template === "local_market_insider") return pjLabel(p) + ((p.intake && p.intake.market) ? " · " + p.intake.market : "");
+    return pjTitle(p) !== pjLabel(p) ? pjLabel(p) : "";
+  }
+  function pjStage(p) {
+    if (!p.partial) return stage(p);
+    return (p.status === "images" || p.status === "ready_to_render") ? 5 : p.status === "narrative_approved" ? 4 : p.status === "narrative_ready" ? 3 : 2;
+  }
+  // One saved state → one status pill and one primary action.
+  function pjState(p) {
+    if (p.reel === "done") return { pill: "Reel finished", cls: "", label: "Open reel" };
+    if (p.reel === "failed") return { pill: "Render failed", cls: "bad", label: "Retry render", primary: true };
+    if (p.reel === "making") return { pill: "Making your reel", cls: "busy", label: "View progress" };
+    var g = pjStage(p);
+    if (g === 5) return { pill: "Images ready", cls: "pending", label: "Choose images" };
+    if (g === 4) return { pill: "Script approved", cls: "pending", label: "Review storyboard" };
+    if (g === 3) return p.status === "narrative_ready" ? { pill: "Script written", cls: "pending", label: "Review script" } : { pill: "Draft", cls: "pending", label: "Write script" };
+    var hasMarket = p.template === "local_market_insider" && p.intake && p.intake.market;
+    return hasMarket ? { pill: "Draft", cls: "pending", label: "Choose a topic" } : { pill: "Draft", cls: "pending", label: "Continue setup", primary: true };
+  }
+  function pjSourceLabel(se) { return "Follow-up to <strong>" + esc(se.sourceTitle || (se.sourceEpisode ? "Episode " + se.sourceEpisode : "an earlier episode")) + "</strong>"; }
+  function pjMenu(p, extra) {
+    var items = (extra || "") + (p.followupEligible && pjKind(p) === "branding" ? '<button class="pj-btn" type="button" data-pj-follow="' + esc(p.id) + '">Create a follow-up reel</button>' : "") + '<button class="pj-btn" type="button" data-pj-hide="' + esc(p.id) + '" data-to="hide">Hide project</button>';
+    return '<details class="pj-menu"><summary aria-label="More actions for ' + esc(pjTitle(p)) + '" aria-haspopup="true">⋯</summary><div>' + items + "</div></details>";
+  }
+  // o.mode: "progress" (series line shown), "episode" (inside an expanded series), "draftrow" (the lightweight line for a draft inside a series), "hidden"
+  function pjCard(p, o) {
+    var st = pjState(p), se = p.series, mode = (o && o.mode) || "progress", id = esc(p.id);
+    if (mode === "draftrow") {
+      return '<div class="pj-card pj-sdraft"><div><div class="pj-name">' + esc(pjTitle(p)) + '</div><div class="pj-meta">Episode ' + se.episode + " · " + esc(st.pill === "Draft" ? "Draft" : st.pill) + (se.sourceId || se.sourceEpisode ? " · " + pjSourceLabel(se) : "") + '</div></div><div class="pj-actions"><a class="pj-link" href="#pj-card-' + id + '" data-pj-goto="' + id + '">Go to draft ↑</a></div></div>';
+    }
+    var meta1 = mode === "episode" ? (se ? "Episode " + se.episode + " · " : "") + esc(p.durationSec) + " sec" + (se && se.sourceId && se.sourceEpisode && se.sourceEpisode !== se.episode - 1 ? " · " + pjSourceLabel(se) : "")
+      : (mode === "episode-solo" ? "" : '<span class="pj-state ' + st.cls + '">' + esc(st.pill) + "</span>") + esc(p.durationSec) + " sec";
+    var ctx = mode === "episode" ? "" : pjContext(p);
+    var line2 = "";
+    if (mode === "progress" && se) line2 = '<div class="pj-meta"><a class="pj-link" href="#pj-series-' + esc(se.rootId) + '" data-pj-series="' + esc(se.rootId) + '">' + esc(se.title || pjLabel(p)) + "</a> · Episode " + se.episode + (se.sourceId || se.sourceEpisode ? " · " + pjSourceLabel(se) : "") + "</div>";
+    var follow = mode === "progress" && se && (se.sourceId || se.sourceEpisode) ? " pj-followup" : "";
+    var btn, menu;
+    if (mode === "hidden") {
+      btn = '<button class="pj-btn primary" type="button" data-pj-hide="' + id + '" data-to="unhide">Restore</button>';
+      menu = '<details class="pj-menu"><summary aria-label="More actions for ' + esc(pjTitle(p)) + '" aria-haspopup="true">⋯</summary><div><button class="pj-btn" type="button" data-pj-open="' + id + '">Open project</button></div></details>';
+      meta1 = '<span class="pj-state pending">Hidden</span>' + esc(st.pill);
+    } else {
+      btn = '<button class="pj-btn' + (st.primary ? " primary" : "") + '" type="button" data-pj-open="' + id + '">' + esc(st.label) + "</button>";
+      menu = pjMenu(p);
+    }
+    return '<div class="pj-card' + follow + '" id="pj-card-' + id + '" tabindex="-1"><div><div class="pj-name">' + esc(pjTitle(p)) + "</div>" + (ctx ? '<div class="pj-meta">' + esc(ctx) + "</div>" : "") + '<div class="pj-meta">' + meta1 + "</div>" + line2 + '</div><div class="pj-actions">' + btn + menu + "</div></div>";
+  }
+  function pjSeriesBlock(root, finishedItems, drafts) {
+    var any = finishedItems[0].series, title = any.title || pjLabel(finishedItems[0]);
+    var counts = any.finished + " finished reel" + (any.finished === 1 ? "" : "s") + (any.drafts ? " · " + any.drafts + " draft" + (any.drafts === 1 ? "" : "s") : "");
+    var eps = finishedItems.slice().sort(function (a, b) { return a.series.episode - b.series.episode; }).map(function (p) { return pjCard(p, { mode: "episode" }); }).join("");
+    var dr = drafts.slice().sort(function (a, b) { return a.series.episode - b.series.episode; }).map(function (p) { return pjCard(p, { mode: "draftrow" }); }).join("");
+    return '<details class="pj-series" id="pj-series-' + esc(root) + '"' + (drafts.length ? " open" : "") + '><summary><div><div class="pj-name">' + esc(title) + '</div><div class="pj-meta">' + esc(counts) + "</div></div></summary>" + eps + dr + "</details>";
+  }
+  function pjPanel(kind, items, hiddenItems) {
+    var research = kind === "research";
+    var bar = '<div class="pj-bar"><p>' + (research ? "Research-led market updates and local events" : "Branding reels and follow-up episodes") + '</p><button class="pj-btn primary" type="button" data-pj-new="' + kind + '">' + (research ? "New market or event reel" : "New branding reel") + "</button></div>";
+    if (showHidden) {
+      return bar + '<h3 class="pj-h2">Hidden</h3>' + (hiddenItems.length ? hiddenItems.map(function (p) { return pjCard(p, { mode: "hidden" }); }).join("") : '<div class="hint">Nothing is hidden.</div>');
+    }
+    var empty = items.filter(function (p) { return p.emptyDraft; });
+    var emptyAll = pjLast.all.filter(function (p) { return !p.hidden && p.emptyDraft; }).length;   // "Hide empty drafts" hides them in both tabs, so it says so
+    var rest = items.filter(function (p) { return !p.emptyDraft; });
+    var progress = rest.filter(function (p) { return p.reel !== "done"; }).sort(function (a, b) { return String(b.updatedAt).localeCompare(String(a.updatedAt)); });
+    var done = rest.filter(function (p) { return p.reel === "done"; });
+    // finished reels of a series (two or more shown members) share one block; a project alone stays a single card
+    var groups = {}, singles = [];
+    done.forEach(function (p) { if (p.series && p.series.shown >= 2) (groups[p.series.rootId] = groups[p.series.rootId] || []).push(p); else singles.push(p); });
+    var entries = singles.map(function (p) { return { at: p.updatedAt, html: pjCard(p, { mode: "episode-solo" }) }; });
+    Object.keys(groups).forEach(function (root) {
+      var drafts = progress.filter(function (p) { return p.series && p.series.rootId === root; });
+      var at = groups[root].reduce(function (m, p) { return String(p.updatedAt) > m ? String(p.updatedAt) : m; }, "");
+      entries.push({ at: at, html: pjSeriesBlock(root, groups[root], drafts) });
+    });
+    entries.sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
+    var html = bar;
+    if (progress.length) html += '<h3 class="pj-h2">In progress</h3>' + progress.map(function (p) { return pjCard(p, { mode: "progress" }); }).join("");
+    if (entries.length) html += '<h3 class="pj-h2">Finished reels</h3>' + entries.map(function (e) { return e.html; }).join("");
+    if (empty.length) html += '<details class="pj-drafts"><summary>Empty drafts · ' + empty.length + "</summary>" + empty.map(function (p) { return '<div class="pj-card"><div class="pj-name">' + esc(pjTitle(p)) + '</div><div class="pj-actions"><button class="pj-btn primary" type="button" data-pj-open="' + esc(p.id) + '">Continue setup</button>' + pjMenu(p) + "</div></div>"; }).join("") + (emptyAll > 1 ? '<button class="pj-btn" type="button" id="hideDrafts">Hide all ' + emptyAll + " empty drafts (both tabs)</button>" : "") + "</details>";
+    if (!progress.length && !entries.length && !empty.length) html += '<div class="hint" style="margin-top:14px">' + (research ? "No market updates or local events yet." : "No branding reels yet.") + "</div>";
+    return html;
+  }
+  function pjSelectTab(kind, focus) {
+    pjTab = kind; try { sessionStorage.setItem("pjTab", kind); } catch (e) { /* ignore */ }
+    [["research", "pjTabResearch", "pjResearch"], ["branding", "pjTabBranding", "pjBranding"]].forEach(function (t) {
+      var on = t[0] === kind, tab = $(t[1]);
+      tab.setAttribute("aria-selected", on ? "true" : "false"); tab.tabIndex = on ? 0 : -1; $(t[2]).hidden = !on;
+      if (on && focus) tab.focus();
+    });
+    pjTools();
+  }
+  function pjTools() {
+    var all = pjLast.all, mine = all.filter(function (p) { return pjKind(p) === pjTab; });
+    var hiddenCount = mine.filter(function (p) { return p.hidden; }).length;
+    var tools = [];
+    if (hiddenCount || showHidden) tools.push('<button class="pj-btn" type="button" id="toggleHidden">' + (showHidden ? "Back to my projects" : "Show hidden (" + hiddenCount + ")") + "</button>");
+    $("projTools").innerHTML = tools.join(" ") + (pjLast.truncated ? '<div class="pj-note" style="flex-basis:100%">Showing your newest projects. A series always lists all of its episodes, so its counts stay complete.</div>' : "");
+  }
+  function pjNew(kind) {
+    setProject(null); try { history.replaceState(null, "", location.pathname); } catch (e) { /* ignore */ }
+    go(1);
+    // Market and event reels open the existing research setup directly; branding reels open the seven-template picker.
+    var radios = $("tplChoices").querySelectorAll('input[name="tpl"]');
+    if (!radios.length) return;
+    var firstBranding = null;
+    Array.prototype.forEach.call(radios, function (r) { var lab = r.closest("label"), local = r.value === "local_market_insider"; if (!local && !firstBranding) firstBranding = r.value; if (lab) lab.classList.toggle("hidden", kind === "research" ? !local : local); });
+    var want = kind === "research" ? "local_market_insider" : firstBranding;
+    Array.prototype.forEach.call(radios, function (r) { r.checked = r.value === want; });
+    $("tplWrap").classList.toggle("hidden", kind === "research");
+    $("tplChoices").dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  function pjCloseMenus(except) { Array.prototype.forEach.call(document.querySelectorAll("#stepProjects .pj-menu[open]"), function (m) { if (m !== except) m.open = false; }); }
+  function pjWire() {
+    var root = $("stepProjects");
+    if (root.getAttribute("data-wired")) return; root.setAttribute("data-wired", "1");
+    var tabs = [$("pjTabResearch"), $("pjTabBranding")];
+    tabs.forEach(function (t, i) {
+      t.addEventListener("click", function () { pjSelectTab(i === 0 ? "research" : "branding"); });
+      t.addEventListener("keydown", function (ev) {
+        if (["ArrowLeft", "ArrowRight", "Home", "End"].indexOf(ev.key) < 0) return;
+        ev.preventDefault(); var to = ev.key === "Home" ? 0 : ev.key === "End" ? 1 : 1 - i; pjSelectTab(to === 0 ? "research" : "branding", true);
+      });
+    });
+    root.addEventListener("click", async function (ev) {
+      var t = ev.target.closest ? ev.target.closest("[data-pj-open],[data-pj-follow],[data-pj-hide],[data-pj-new],[data-pj-goto],[data-pj-series],#hideDrafts,#toggleHidden") : null;
+      if (!t) return;
+      if (t.hasAttribute("data-pj-new")) return pjNew(t.getAttribute("data-pj-new"));
+      if (t.hasAttribute("data-pj-goto")) { ev.preventDefault(); var c = $("pj-card-" + t.getAttribute("data-pj-goto")); if (c) { c.scrollIntoView({ block: "center" }); c.focus(); } return; }
+      if (t.hasAttribute("data-pj-series")) { ev.preventDefault(); var sr = $("pj-series-" + t.getAttribute("data-pj-series")); if (sr) { sr.open = true; sr.scrollIntoView({ block: "center" }); var sm = sr.querySelector("summary"); if (sm) sm.focus(); } return; }
+      if (t.hasAttribute("data-pj-open")) { t.disabled = true; var x = await api("GET", "?id=" + encodeURIComponent(t.getAttribute("data-pj-open"))); if (x.ok) { setProject(x.json.project); go(stage()); } else t.disabled = false; return; }
+      if (t.hasAttribute("data-pj-follow")) { pjCloseMenus(); return createFollowup(t.getAttribute("data-pj-follow"), t); }
+      if (t.hasAttribute("data-pj-hide")) { t.disabled = true; await api("POST", "", { action: t.getAttribute("data-to"), id: t.getAttribute("data-pj-hide") }); return showProjects(); }
+      if (t.id === "hideDrafts") { t.disabled = true; await api("POST", "", { action: "hide_drafts" }); return showProjects(); }
+      if (t.id === "toggleHidden") { showHidden = !showHidden; return showProjects(); }
+    });
+    // menus close on Escape (focus returns to the ⋯ button), on a click elsewhere, and when another one opens
+    root.addEventListener("keydown", function (ev) {
+      if (ev.key !== "Escape") return;
+      var m = ev.target.closest ? ev.target.closest(".pj-menu") : null; if (!m) m = root.querySelector(".pj-menu[open]");
+      if (m && m.open) { m.open = false; var sm = m.querySelector("summary"); if (sm) sm.focus(); }
+    });
+    document.addEventListener("click", function (ev) { if (!ev.target.closest || !ev.target.closest(".pj-menu")) pjCloseMenus(); });
+    root.addEventListener("toggle", function (ev) { if (ev.target.classList && ev.target.classList.contains("pj-menu") && ev.target.open) pjCloseMenus(ev.target); }, true);
+  }
   async function showProjects() {
+    pjWire();
     var r = await api("GET", "");
     var all = (r.ok && r.json.projects) || [];
-    var hiddenCount = all.filter(function (p) { return p.hidden; }).length;
-    var list = all.filter(function (p) { return showHidden ? p.hidden : !p.hidden; });
-    var emptyDrafts = all.filter(function (p) { return !p.hidden && p.status === "draft" && !(p.intake && (p.intake.market || p.intake.angle)); }).length;
-    $("projList").innerHTML = list.length ? list.map(function (p) {
-      var t = p.title || (p.intake && p.intake.market) || "New project", d = new Date(p.createdAt).toLocaleDateString(), st = statusOf(p);
-      return '<div class="proj"><div>' + esc(t) + " · " + esc(p.durationSec) + 's<br><small><strong class="rtype ' + (p.reelType === 'Local Event' ? 'ev' : 'mu') + '">' + esc(p.reelType || 'Local Market Update') + '</strong> · <span class="pst ' + st.cls + '">' + esc(st.text) + "</span> · " + esc(d) + '</small></div><div class="projbtns"><button class="btn ghost" type="button" data-open="' + esc(p.id) + '">Open</button>' + (p.followupEligible && p.template && p.template !== "local_market_insider" ? '<button class="btn ghost" type="button" data-followup="' + esc(p.id) + '">Create a follow-up reel</button>' : "") + '<button class="btn ghost" type="button" data-hide="' + esc(p.id) + '" data-to="' + (p.hidden ? "unhide" : "hide") + '">' + (p.hidden ? "Restore" : "Hide") + "</button></div></div>";
-    }).join("") : '<div class="hint">' + (showHidden ? "Nothing is hidden." : "No projects yet.") + "</div>";
-    var tools = [];
-    if (!showHidden && emptyDrafts > 1) tools.push('<button class="btn ghost" type="button" id="hideDrafts">Hide ' + emptyDrafts + ' empty drafts</button>');
-    if (hiddenCount || showHidden) tools.push('<button class="btn ghost" type="button" id="toggleHidden">' + (showHidden ? "Back to my projects" : "Show hidden (" + hiddenCount + ")") + "</button>");
-    $("projTools").innerHTML = tools.join(" ");
-    Array.prototype.forEach.call($("projList").querySelectorAll("button[data-open]"), function (b) {
-      b.addEventListener("click", async function () { var x = await api("GET", "?id=" + encodeURIComponent(b.getAttribute("data-open"))); if (x.ok) { setProject(x.json.project); go(stage()); } });
+    pjLast = { all: all, truncated: !!(r.ok && r.json.truncated) };
+    var tab = pjTab; try { tab = tab || sessionStorage.getItem("pjTab"); } catch (e) { /* ignore */ }
+    if (tab !== "research" && tab !== "branding") tab = all.some(function (p) { return pjKind(p) === "branding" && !p.hidden; }) || !all.length ? "branding" : "research";
+    ["research", "branding"].forEach(function (k) {
+      var mine = all.filter(function (p) { return pjKind(p) === k; });
+      $(k === "research" ? "pjResearch" : "pjBranding").innerHTML = pjPanel(k, mine.filter(function (p) { return !p.hidden; }), mine.filter(function (p) { return p.hidden; }));
     });
-    Array.prototype.forEach.call($("projList").querySelectorAll("button[data-followup]"), function (b) {
-      b.addEventListener("click", function () { createFollowup(b.getAttribute("data-followup"), b); });
-    });
-    Array.prototype.forEach.call($("projList").querySelectorAll("button[data-hide]"), function (b) {
-      b.addEventListener("click", async function () { b.disabled = true; await api("POST", "", { action: b.getAttribute("data-to"), id: b.getAttribute("data-hide") }); showProjects(); });
-    });
-    var hd = $("hideDrafts"); if (hd) hd.addEventListener("click", async function () { hd.disabled = true; await api("POST", "", { action: "hide_drafts" }); showProjects(); });
-    var th = $("toggleHidden"); if (th) th.addEventListener("click", function () { showHidden = !showHidden; showProjects(); });
     show(["stepProjects"]); $("steps").innerHTML = "";
+    pjSelectTab(tab);
   }
 
 
@@ -2357,7 +2537,6 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
     state.schema = r.json; buildSetup();
     $("app").classList.remove("hidden"); $("myProjectsBtn").classList.remove("hidden");
     $("myProjectsBtn").addEventListener("click", showProjects); wirePhotos(); wireVoice();
-    $("newBtn").addEventListener("click", function () { setProject(null); try { history.replaceState(null, "", location.pathname); } catch (e) { /* ignore */ } go(1); });
     $("createBtn").addEventListener("click", createProject);
     $("serSaveBtn").addEventListener("click", saveSeries);
     $("serPhotosBtn").addEventListener("click", function () { $("myPhotosBtn").click(); });

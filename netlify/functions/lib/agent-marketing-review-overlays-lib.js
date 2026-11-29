@@ -38,11 +38,12 @@ function validate(raw, count) {
   if (!raw || typeof raw !== "object") bad("The text overlays could not be written.");
   const hook = clean(raw.hook), emotional = clean(raw.emotional), takeaway = clean(raw.takeaway);
   const value = (Array.isArray(raw.value_overlays) ? raw.value_overlays : []).map(clean).filter(Boolean);
-  if (!hook || words(hook) < 3 || words(hook) > 12) bad("The opening overlay could not be written.");
-  if (value.length < count) bad("The value overlays could not be written.");
+  if (!hook || words(hook) < 3 || words(hook) > 12) bad(`The opening overlay (Scene 1 headline) could not be written: it needs 3 to 12 words, and it had ${words(hook)}.`);
+  if (value.length < count) bad(`The value overlays could not be written: ${count} review scenes need one each, and ${value.length} came back.`);
   const use = value.slice(0, count);
-  if (use.some((v) => words(v) > 8)) bad("A value overlay was longer than eight words.");
-  if (!emotional || words(emotional) > 12 || !takeaway || words(takeaway) > 10) bad("The closing overlays could not be written.");
+  { const i = use.findIndex((v) => words(v) > 8); if (i >= 0) bad(`Review scene ${i + 1}'s value overlay was longer than eight words (${words(use[i])}).`); }
+  if (!takeaway || words(takeaway) > 10) bad(`The closing headline could not be written: it needs 1 to 10 words, and it had ${words(takeaway)}.`);
+  if (!emotional || words(emotional) > 12) bad(`The closing line could not be written: it needs 1 to 12 words, and it had ${words(emotional)}.`);
   const spoken = [hook, emotional, takeaway, ...use];
   if (spoken.some(voiceProblem)) bad("An overlay was written in the first person.");
   const list = (a) => (Array.isArray(a) ? a.map(clean).filter(Boolean).slice(0, 5) : []);

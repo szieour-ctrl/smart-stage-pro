@@ -44,12 +44,13 @@ function targets(manifest) {
 const roleLabel = (r) => (r === "opening" ? "opening" : "closing");
 
 /**
- * prepareLipSync({ job, manifest, audio, headshotKey, env, deps }) -> { manifest, report, state, calls }
- * deps: { cutExcerpt(narrationUrl, start, end) -> Buffer, put(key, buf, contentType), presign(key, secs) -> url, heygen: { create, get, download },
+ * prepareLipSync({ job, manifest, audio, headshotKey, presenter, env, deps }) -> { manifest, report, state, calls }
+ * presenter (optional): { key, roles: ["opening"|"closing"] } = the cards the subscriber chose to show as the seated picture; those clips are made from that picture, whole and square (the Appearance Sheet pose is square), and the card frames them exactly as it frames the still.
+ * deps: { badgeImage(sourceKey, aspect) -> key of the picture cropped to the clip's shape (optional), cutExcerpt(narrationUrl, start, end) -> Buffer, put(key, buf, contentType), presign(key, secs) -> url, heygen: { create, get, download },
  *         saveState(state), sleep(ms), now() }
  * The returned manifest has scene.lipsync = { clip_key } on every scene whose clip is done; report names each scene's outcome.
  */
-async function prepareLipSync({ job, manifest, audio, headshotKey, env, deps }) {
+async function prepareLipSync({ job, manifest, audio, headshotKey, presenter, env, deps }) {
   const todo = targets(manifest);
   const prior = (job.assets && job.assets.lipsync) || {};
   const state = { requested: true, scenes: { ...(prior.scenes || {}) } };
@@ -79,9 +80,15 @@ async function prepareLipSync({ job, manifest, audio, headshotKey, env, deps }) 
           await deps.put(rec.excerpt_key, mp3, "audio/mpeg");
         }
         rec.attempts = (rec.attempts || 0) + 1;
-        const imageUrl = await deps.presign(headshotKey, 3600), audioUrl = await deps.presign(rec.excerpt_key, 3600);
+        // The picture is cut to the exact shape of the clip first (square or 4:5 for the headshot, square for the seated picture), so HeyGen has nothing to pad.
+        const seated = !!(presenter && presenter.key && (presenter.roles || []).includes(t.role));
+        const aspect = seated ? "1:1" : t.aspect, srcKey = seated ? presenter.key : headshotKey;
+        let useKey = srcKey;
+        if (deps.badgeImage) { try { useKey = (await deps.badgeImage(srcKey, aspect)) || srcKey; } catch (e) { useKey = srcKey; } }
+        rec.source = seated ? "seated" : "headshot"; rec.aspect = aspect;
+        const imageUrl = await deps.presign(useKey, 3600), audioUrl = await deps.presign(rec.excerpt_key, 3600);
         calls++;
-        const made = await deps.heygen.create({ imageUrl, audioUrl, aspect: t.aspect, title: `SSP ${roleLabel(t.role)} ${job.id}`, idempotencyKey: `ssp-${job.id}-scene${t.n}-a${rec.attempts}` });
+        const made = await deps.heygen.create({ imageUrl, audioUrl, aspect, title: `SSP ${roleLabel(t.role)} ${job.id}`, idempotencyKey: `ssp-${job.id}-scene${t.n}-a${rec.attempts}` });
         rec.heygen_video_id = made.videoId; rec.status = "pending"; rec.error = null; rec.requested_sec = Math.round((t.end - t.start) * 100) / 100;
         await save();
       }

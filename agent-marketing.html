@@ -162,6 +162,11 @@ img.ap-zoom{cursor:zoom-in;}
 .reel-formats{display:flex;gap:18px;flex-wrap:wrap;margin-top:14px;font-size:0.88rem;}
 .reel-formats label,.reel-ok{display:flex;gap:8px;align-items:flex-start;cursor:pointer;}
 .reel-ok{margin-top:16px;font-size:0.84rem;}
+.reel-cards{margin-top:16px;font-size:0.84rem;}
+.reel-cards-title{font-weight:600;margin-bottom:6px;}
+.reel-cards-row{display:flex;gap:10px;align-items:center;margin:4px 0;}
+.reel-cards-row span{min-width:96px;}
+.reel-cards-row select{padding:6px 8px;border:1px solid var(--line,#d9d2c5);border-radius:6px;background:#fff;font:inherit;}
 .reel-out{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px;margin-top:16px;}
 .reel-out video{width:100%;max-height:640px;background:#000;border-radius:4px;}
 .reel-out .dl{display:inline-block;margin-top:6px;font-size:0.82rem;color:#ad864b;}
@@ -723,6 +728,12 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
         <div class="reel-formats" id="reelFormats" role="group" aria-label="Reel formats"></div>
         <div class="note hidden" id="reelNote"></div>
         <label class="reel-ok"><input type="checkbox" id="reelLip"> <span>Lip sync (optional, off by default): animate my headshot in the opening and closing so it speaks those lines. Adds a few minutes to your Reel.</span></label>
+        <div class="reel-cards hidden" id="reelCards">
+          <div class="reel-cards-title">Picture on your opening and closing cards</div>
+          <label class="reel-cards-row"><span>Opening card</span><select id="reelCardOpening"><option value="headshot">Headshot in a circle</option><option value="seated">Seated at desk</option></select></label>
+          <label class="reel-cards-row"><span>Closing card</span><select id="reelCardClosing"><option value="headshot">Headshot in a circle</option><option value="seated">Seated at desk</option></select></label>
+          <div class="note" style="margin-top:6px">Seated at desk is the picture from your Appearance Sheet. With lip sync on, it is the picture that speaks.</div>
+        </div>
         <label class="reel-ok"><input type="checkbox" id="reelOk"> <span id="reelOkText">I confirm the market statistics and claims in this Reel are accurate and comply with applicable advertising requirements.</span></label>
         <div class="actions"><button class="btn gold" type="button" id="reelGo">Make my Reel</button><button class="btn ghost hidden" type="button" id="reelRetry">Retry</button><button class="btn ghost hidden" type="button" id="reelRerender">Re-render</button></div>
         <div class="msg" id="reelMsg" role="status"></div>
@@ -1534,11 +1545,25 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
     $("imagesKeptNote").classList.toggle("hidden", !(kn && kn.source === "edited" && im.slots.some(function (x) { return x.approved; })));
     renderReel();
   }
+  // Nov 29, 2026 (Sam): the seated-at-desk picture is offered for the opening and closing cards only when the subscriber has that pose approved on their Appearance Sheet,
+  // and only for the series templates (the others have no opening or closing card of this kind). The headshot circle is the default.
+  function renderCardPick() {
+    var box = $("reelCards"); if (!box) return;
+    var has = (im.poses || []).some(function (p) { return p.id === "seated_desk"; });
+    var series = SERIES_TEMPLATES.indexOf(state.project && state.project.template) >= 0;
+    box.classList.toggle("hidden", !(has && series));
+    if (!(has && series)) { $("reelCardOpening").value = "headshot"; $("reelCardClosing").value = "headshot"; }
+  }
+  function chosenCards() {
+    var box = $("reelCards"); if (!box || box.classList.contains("hidden")) return {};
+    var out = {}; if ($("reelCardOpening").value === "seated") out.opening = "seated"; if ($("reelCardClosing").value === "seated") out.closing = "seated";
+    return out;
+  }
   async function loadImages() {
     try {
       var r = await api("GET", "?projectId=" + encodeURIComponent(state.project.id), null, IMG);
       if (!r.ok) { stopImgPoll(); return say("imagesMsg", r.json.error || "Could not load your images.", "err"); }
-      im.repeats = r.json.repeats || []; im.repeatsLoaded = true; im.slots = r.json.slots || []; im.poses = r.json.approvedPoses || []; im.total = r.json.projectTotal || 0; im.cap = r.json.projectCap || 0; im.per = r.json.creditsPerExtra || 1; im.charging = r.json.charging !== false;
+      im.repeats = r.json.repeats || []; im.repeatsLoaded = true; im.slots = r.json.slots || []; im.poses = r.json.approvedPoses || []; renderCardPick(); im.total = r.json.projectTotal || 0; im.cap = r.json.projectCap || 0; im.per = r.json.creditsPerExtra || 1; im.charging = r.json.charging !== false;
       // Every GET returns freshly signed image links. Keep the first link seen per image so the browser does not
       // re-download (and flash) a picture that has not changed, and skip repainting when nothing visible changed.
       var view = function (v) { if (v && v.id && v.url) { var c = im.urls[v.id]; if (!c || Date.now() - c.at > 40 * 60 * 1000) c = im.urls[v.id] = { url: v.url, at: Date.now() }; v.url = c.url; } return v; };
@@ -1841,7 +1866,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
     if (!$("reelOk").checked) return say("reelMsg", "Please tick the confirmation first.", "err");
     reelBusyUi(true); $("reelRetry").classList.add("hidden"); $("reelOut").classList.add("hidden"); say("reelMsg", "Starting …");
     try {
-      var r = await rapi("POST", "", { projectId: state.project.id, formats: formats, advertisingConfirmed: true, lipSync: !!$("reelLip").checked });
+      var r = await rapi("POST", "", { projectId: state.project.id, formats: formats, advertisingConfirmed: true, lipSync: !!$("reelLip").checked, cards: chosenCards() });
       if (r.status === 409 && r.json.jobId) { reel.job = r.json.jobId; say("reelMsg", "A Reel is already being made for this project; following it …"); return pollReel(); }
       if (!r.ok) { reelBusyUi(false); return say("reelMsg", r.json.error || "Could not start your Reel.", "err"); }
       reel.job = r.json.jobId;

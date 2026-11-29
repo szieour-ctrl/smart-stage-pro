@@ -11,7 +11,7 @@
 const https = require("https");
 const crypto = require("crypto");
 const sharp = require("sharp");
-const { S3Client, PutObjectCommand, GetObjectCommand } = require("@aws-sdk/client-s3");
+const { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand } = require("@aws-sdk/client-s3");
 const { getSignedUrl } = require("@aws-sdk/s3-request-presigner");
 const { supabase, getProfileRow } = require("./lib/marketing-profile-lib");
 const am = require("./lib/agent-marketing-lib");
@@ -141,6 +141,7 @@ async function objectBuffer(Key) {
   for await (const c of r.Body) chunks.push(c);
   return Buffer.concat(chunks);
 }
+const objectExists = async (Key) => { try { await s3.send(new HeadObjectCommand({ Bucket: BUCKET(), Key })); return true; } catch (e) { return false; } };
 async function closingPlate(format, sourceBuf) {
   const [w, h] = format === "9x16" ? [1080, 1920] : [1920, 1080];
   if (sourceBuf) return sharp(sourceBuf).rotate().resize(w, h, { fit: "cover" }).blur(38).modulate({ brightness: 0.5, saturation: 0.85 }).png().toBuffer();
@@ -263,14 +264,18 @@ function railwayExcerpt(narrationUrl, start, end) {
 }
 // Optional Lip sync (off unless the job asked for it). Never stops the Reel: anything that goes wrong leaves the still headshot and is reported.
 async function runLipSync(job, manifest, audio, profile) {
+  const badgeLib = require("./lib/agent-marketing-badge-lib");
   const lip = require("./lib/agent-marketing-lipsync-lib");
   if (!lip.requested(job)) return { manifest, report: null };
   await patchJob(job.id, { step: "Animating your headshot" });
   try {
     const hg = lip.live(process.env) ? require("./lib/heygen-lib").client({ apiKey: process.env.HEYGEN_API_KEY }) : null;
     const r = await lip.prepareLipSync({
-      job, manifest, audio, headshotKey: (manifest.brand && manifest.brand.presenter_key) || profile.headshot_key, env: process.env,
+      job, manifest, audio, headshotKey: profile.headshot_key,
+      presenter: manifest.brand && manifest.brand.presenter_key ? { key: manifest.brand.presenter_key, roles: manifest.brand.presenter_roles || [] } : null,
+      env: process.env,
       deps: {
+        badgeImage: (key, aspect) => badgeLib.ensureBadge({ key, aspect, exists: objectExists, get: objectBuffer, put }),
         cutExcerpt: railwayExcerpt, put, presign, heygen: hg,
         saveState: async (state) => { job.assets = { ...(job.assets || {}), lipsync: state }; await patchJob(job.id, { assets: job.assets }); },
       },
@@ -346,7 +351,7 @@ exports.handler = async (event) => {
       if (project.template === "agent_review_highlights" && project.intake && String(project.intake.reviewText || "").trim()) {
         try {
           const fitLib = require("./lib/agent-marketing-overlay-fit-lib");
-          const fit = await fitLib.check({ ov: narrative.reviewOverlays, labels: require("./lib/agent-marketing-series-lib").cardLabels(project.template, project.intake, narrative), reviewText: project.intake.reviewText, scenes: narrative.scenes, formats: job.formats, presenter: !!(await poseLib.seatedDesk(job.user_id, supabase).catch(() => null)) });
+          const fit = await fitLib.check({ ov: narrative.reviewOverlays, labels: require("./lib/agent-marketing-series-lib").cardLabels(project.template, project.intake, narrative), reviewText: project.intake.reviewText, scenes: narrative.scenes, formats: job.formats });
           if (!fit.ok) return await fail(job, `${fit.problems.join(". ")}. Open the storyboard, shorten the overlay or rewrite it, then render again.`), { statusCode: 200, body: "" };
         } catch (e) { return await fail(job, e && e.code === "fit_unavailable" ? "The text fit check isn't available right now. Please try rendering again in a moment." : "The text overlays could not be checked. Please try again."), { statusCode: 200, body: "" }; }
       }
@@ -378,12 +383,16 @@ exports.handler = async (event) => {
     const profile = await getProfileRow(job.user_id);
     if (!profile || !profile.licensed_name || !profile.headshot_key) return await fail(job, "Your Agent Profile needs your name and headshot before a Reel can be made."), { statusCode: 200, body: "" };
     const brand = brandFromProfile(profile);
-    // Nov 29, 2026 (Sam): a series Reel's opening and closing cards show the subscriber's approved seated-at-desk pose in a larger frame (and the lip-sync clip is made
-    // from that same picture). With no approved seated-at-desk pose, or on any failure reading the sheet, nothing changes: the circular headshot is used.
+    // Nov 29, 2026 (Sam): the subscriber chooses, for each of the opening and closing cards, the headshot circle (the default) or the seated-at-desk picture from their Appearance Sheet.
+    // The choice was made where the Reel is made (job.assets.cards). A card is only switched when the pose is approved; on any failure reading the sheet the headshot stays.
     if (isSeries) {
       try {
-        const seated = (await poseLib.approvedPoses(job.user_id, supabase)).find((x) => x.id === "seated_desk");
-        if (seated && seated.key) { brand.presenter_key = seated.key; job.usage = { ...(job.usage || {}), presenter: { pose: "seated_desk", asset_id: seated.assetId } }; }
+        const cards = (job.assets && job.assets.cards) || {};
+        const roles = ["opening", "closing"].filter((r) => cards[r] === "seated");
+        if (roles.length) {
+          const seated = await poseLib.seatedDesk(job.user_id, supabase);
+          if (seated && seated.key) { brand.presenter_key = seated.key; brand.presenter_roles = roles; job.usage = { ...(job.usage || {}), presenter: { pose: "seated_desk", asset_id: seated.assetId, cards: roles } }; }
+        }
       } catch (e) { /* the sheet could not be read: the headshot stays */ }
     }
     const formats = job.formats;

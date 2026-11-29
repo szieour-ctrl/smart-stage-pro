@@ -246,8 +246,7 @@ exports.handler = async (event) => {
       const useDraft = seeded || draft;
       if (!useDraft || useDraft.status !== "ready") return reply(409, { error: "There is no replacement draft to work on. Choose Rewrite overlays first." });
       const labelsOf = (ov) => seriesLib.cardLabels(project.template, project.intake, { ...approved, reviewOverlays: ov });
-      const presenter = !!(await require("./lib/agent-marketing-pose-lib").seatedDesk(userId, supabase).catch(() => null));
-      const fitOf = async (ov) => { try { return await fitLib.check({ ov, labels: labelsOf(ov), reviewText: project.intake.reviewText, scenes: approved.scenes, presenter }); } catch (e) { if (e && e.code === "fit_unavailable") return null; throw e; } };
+      const fitOf = async (ov) => { try { return await fitLib.check({ ov, labels: labelsOf(ov), reviewText: project.intake.reviewText, scenes: approved.scenes }); } catch (e) { if (e && e.code === "fit_unavailable") return null; throw e; } };
       if (action === "overlay_edit") {
         let text; try { text = ovLib.checkEdit(String(b.field || ""), b.text); } catch (e) { return reply(400, { error: e.message }); }
         if (ovLib.fieldText(useDraft, String(b.field)) === undefined) return reply(400, { error: "That overlay doesn't exist." });

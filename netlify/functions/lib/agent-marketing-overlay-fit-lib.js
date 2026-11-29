@@ -51,10 +51,9 @@ function railwayMeasure(body) {
  * Each slot is one card: the opening headline, each value overlay, and the closing text (its headline and line together).
  * Every format is checked (a reel may be made in both): the check is never skipped for a format. Throws code "fit_unavailable" when the renderer cannot be asked.
  */
-async function check({ ov, labels, reviewText, scenes, measureFn, formats, presenter }) {
+async function check({ ov, labels, reviewText, scenes, measureFn, formats }) {
   const fm = (formats && formats.length ? formats : FORMATS).filter((f) => FORMATS.includes(f));
-  // Nov 29, 2026: with an approved seated-at-desk pose the opening and closing cards use the presenter frame, so they are measured in that geometry.
-  const items = cardItems(ov, labels, reviewText, scenes).map((x) => (presenter && (x.kind === "opening" || x.kind === "closing") ? { ...x, presenter: true } : x));
+  const items = cardItems(ov, labels, reviewText, scenes);
   const res = await (measureFn || railwayMeasure)({ formats: fm, items });
   const rows = Array.isArray(res) ? res : (res && res.results) || [];
   const sl = slots(scenes, reviewText), out = {}, problems = [];

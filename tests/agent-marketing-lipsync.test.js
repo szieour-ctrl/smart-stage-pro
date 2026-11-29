@@ -125,3 +125,20 @@ test("HeyGen client: request shape, idempotency header, and status mapping (no n
   const bad = H.client({ apiKey: "k", request: async () => ({ status: 402, json: { error: { message: "insufficient credit" } } }) });
   await assert.rejects(bad.create({ imageUrl: "i", audioUrl: "a" }), /402: insufficient credit/);
 });
+
+test("per card: a card the subscriber switched to the seated picture is made from that picture, whole and square; the other keeps the headshot", async () => {
+  const { deps, log } = rig();
+  deps.badgeImage = async (key, aspect) => `${key}_badge_${aspect}`;
+  const r = await L.prepareLipSync({ job: job({ requested: true }), manifest: manifest(), audio, headshotKey: "hs", presenter: { key: "pose", roles: ["closing"] }, env: LIVE, deps });
+  const by = Object.fromEntries(log.creates.map((c) => [c.title.includes("opening") ? "opening" : "closing", c]));
+  assert.deepStrictEqual([by.opening.imageUrl, by.opening.aspect], ["https://s3.example/hs_badge_1:1", "1:1"]);
+  assert.deepStrictEqual([by.closing.imageUrl, by.closing.aspect], ["https://s3.example/pose_badge_1:1", "1:1"]);
+  assert.deepStrictEqual(r.report.map((x) => x.status), ["used", "used"]);
+});
+
+test("the picture is cut to the clip's shape first; if that step fails the original picture is still used", async () => {
+  const { deps, log } = rig();
+  deps.badgeImage = async () => { throw new Error("cannot crop"); };
+  await L.prepareLipSync({ job: job({ requested: true }), manifest: manifest(), audio, headshotKey: "hs", env: LIVE, deps });
+  assert.deepStrictEqual(log.creates.map((c) => c.imageUrl), ["https://s3.example/hs", "https://s3.example/hs"]);
+});

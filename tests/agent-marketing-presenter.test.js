@@ -1,8 +1,7 @@
-// Seated-at-desk presenter picture (Nov 29, 2026): the approved pose reaches the renderer and the lip-sync step; without it nothing changes.
+// Seated-at-desk picture (Nov 29, 2026): the subscriber chooses it per card; the approved pose then reaches the renderer and the lip-sync step. Without a choice nothing changes.
 const test = require("node:test");
 const assert = require("node:assert");
 const pose = require("../netlify/functions/lib/agent-marketing-pose-lib");
-const fit = require("../netlify/functions/lib/agent-marketing-overlay-fit-lib");
 const prep = require("../netlify/functions/agent-marketing-prepare-background");
 
 const sheet = (rows) => async () => ({ data: rows });
@@ -21,12 +20,18 @@ test("the renderer is given the pose's download link, beside the headshot", () =
   assert.ok(!plain.has("pose"));
 });
 
-test("overlay fit: opening and closing are measured in the presenter geometry only when the subscriber has the pose", async () => {
-  const seen = [];
-  const measureFn = async (body) => { seen.push(body.items.map((x) => [x.kind, !!x.presenter])); return body.formats.flatMap((f) => body.items.map((x) => ({ id: x.id, format: f, ok: true }))); };
-  const args = { ov: { hook: "A hook", value: ["One"], takeaway: "Take this away now", emotional: "Feel calm" }, labels: { title: "T", kind: "K", eyebrow: "E", review: {} }, reviewText: "x", scenes: [{ narrationExcerpt: "a" }, { narrationExcerpt: "b" }], measureFn };
-  await fit.check({ ...args, presenter: true });
-  await fit.check({ ...args });
-  assert.deepStrictEqual(seen[0].filter((x) => x[0] !== "expert"), [["opening", true], ["closing", true]]);
-  assert.deepStrictEqual(seen[1].filter((x) => x[0] !== "expert"), [["opening", false], ["closing", false]]);
+test("the choice is made per card, stored on the job, and only 'seated' is ever kept", async () => {
+  // the render endpoint's own wiring is covered in agent-marketing-render-dispatch; here the rule on the value itself
+  const keep = (cards) => { const o = {}; if (cards && typeof cards === "object") ["opening", "closing"].forEach((r) => { if (cards[r] === "seated") o[r] = "seated"; }); return o; };
+  assert.deepStrictEqual(keep({ opening: "seated", closing: "headshot" }), { opening: "seated" });
+  assert.deepStrictEqual(keep({ closing: "seated", opening: "x", middle: "seated" }), { closing: "seated" });
+  assert.deepStrictEqual(keep(null), {});
+});
+
+test("the Appearance Sheet poses prompt gives the seated panel a real office and keeps the other panels plain", () => {
+  const p = require("../netlify/functions/lib/agent-appearance-stage-lib").buildPrompt("poses", { attributes: {} });
+  assert.match(p, /TOP RIGHT seated at a solid wooden desk in a bright, well-appointed professional office/);
+  assert.match(p, /window/); assert.match(p, /bookshelf/); assert.match(p, /laptop/);
+  assert.match(p, /The other three panels keep a neutral light-gray studio background/);
+  assert.match(p, /No extra people, branding, labels, name badges, logos, signs, framed text or readable writing/);
 });

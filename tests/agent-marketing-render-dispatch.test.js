@@ -84,3 +84,19 @@ test("a script edited after approval must be approved again, and a series storyb
     assert.strictEqual(r.status, 200, JSON.stringify(r.json));
   });
 });
+
+test("the picture choice per card is saved on the job: only 'seated' is kept, anything else means the headshot circle", async () => {
+  reset();
+  await withEnv({ AGENT_MARKETING_B1_EVIDENCE: "", SUPABASE_URL: "https://dnpaenpwdhjmslymgkse.supabase.co" }, async () => {
+    const r = await call("smartstagepro.com", { projectId: P1, formats: ["9x16"], advertisingConfirmed: true, lipSync: true, cards: { opening: "headshot", closing: "seated", middle: "seated" } });
+    assert.strictEqual(r.status, 200);
+    const job = db.agent_marketing_jobs[db.agent_marketing_jobs.length - 1];
+    assert.deepStrictEqual(job.assets, { lipsync: { requested: true }, cards: { closing: "seated" } });
+  });
+  reset();
+  await withEnv({ AGENT_MARKETING_B1_EVIDENCE: "", SUPABASE_URL: "https://dnpaenpwdhjmslymgkse.supabase.co" }, async () => {
+    await call("smartstagepro.com", { projectId: P1, formats: ["9x16"], advertisingConfirmed: true });
+    const job = db.agent_marketing_jobs[db.agent_marketing_jobs.length - 1];
+    assert.strictEqual(job.assets, undefined, "no request, no choice: the job is exactly as before");
+  });
+});

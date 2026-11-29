@@ -269,7 +269,7 @@ async function runLipSync(job, manifest, audio, profile) {
   try {
     const hg = lip.live(process.env) ? require("./lib/heygen-lib").client({ apiKey: process.env.HEYGEN_API_KEY }) : null;
     const r = await lip.prepareLipSync({
-      job, manifest, audio, headshotKey: profile.headshot_key, env: process.env,
+      job, manifest, audio, headshotKey: (manifest.brand && manifest.brand.presenter_key) || profile.headshot_key, env: process.env,
       deps: {
         cutExcerpt: railwayExcerpt, put, presign, heygen: hg,
         saveState: async (state) => { job.assets = { ...(job.assets || {}), lipsync: state }; await patchJob(job.id, { assets: job.assets }); },
@@ -295,6 +295,7 @@ function dispatchKeys(manifest, headshotKey) {
   const keys = new Set([manifest.audio.narration_key]);
   if (headshotKey) keys.add(headshotKey);
   if (manifest.brand && manifest.brand.logo_key) keys.add(manifest.brand.logo_key);
+  if (manifest.brand && manifest.brand.presenter_key) keys.add(manifest.brand.presenter_key);
   manifest.scenes.forEach((s) => Object.values(s.visual.image_keys || {}).forEach((k) => keys.add(k)));
   manifest.scenes.forEach((s) => { if (s.lipsync && s.lipsync.clip_key) keys.add(s.lipsync.clip_key); });
   return keys;
@@ -345,7 +346,7 @@ exports.handler = async (event) => {
       if (project.template === "agent_review_highlights" && project.intake && String(project.intake.reviewText || "").trim()) {
         try {
           const fitLib = require("./lib/agent-marketing-overlay-fit-lib");
-          const fit = await fitLib.check({ ov: narrative.reviewOverlays, labels: require("./lib/agent-marketing-series-lib").cardLabels(project.template, project.intake, narrative), reviewText: project.intake.reviewText, scenes: narrative.scenes, formats: job.formats });
+          const fit = await fitLib.check({ ov: narrative.reviewOverlays, labels: require("./lib/agent-marketing-series-lib").cardLabels(project.template, project.intake, narrative), reviewText: project.intake.reviewText, scenes: narrative.scenes, formats: job.formats, presenter: !!(await poseLib.seatedDesk(job.user_id, supabase).catch(() => null)) });
           if (!fit.ok) return await fail(job, `${fit.problems.join(". ")}. Open the storyboard, shorten the overlay or rewrite it, then render again.`), { statusCode: 200, body: "" };
         } catch (e) { return await fail(job, e && e.code === "fit_unavailable" ? "The text fit check isn't available right now. Please try rendering again in a moment." : "The text overlays could not be checked. Please try again."), { statusCode: 200, body: "" }; }
       }
@@ -377,6 +378,14 @@ exports.handler = async (event) => {
     const profile = await getProfileRow(job.user_id);
     if (!profile || !profile.licensed_name || !profile.headshot_key) return await fail(job, "Your Agent Profile needs your name and headshot before a Reel can be made."), { statusCode: 200, body: "" };
     const brand = brandFromProfile(profile);
+    // Nov 29, 2026 (Sam): a series Reel's opening and closing cards show the subscriber's approved seated-at-desk pose in a larger frame (and the lip-sync clip is made
+    // from that same picture). With no approved seated-at-desk pose, or on any failure reading the sheet, nothing changes: the circular headshot is used.
+    if (isSeries) {
+      try {
+        const seated = (await poseLib.approvedPoses(job.user_id, supabase)).find((x) => x.id === "seated_desk");
+        if (seated && seated.key) { brand.presenter_key = seated.key; job.usage = { ...(job.usage || {}), presenter: { pose: "seated_desk", asset_id: seated.assetId } }; }
+      } catch (e) { /* the sheet could not be read: the headshot stays */ }
+    }
     const formats = job.formats;
     job.music = project.music || "default";
 

@@ -51,6 +51,9 @@ function resolvePose({ suggested, override, approved }) {
   return { pose: null, source: "none" };
 }
 
+/** The approved seated-at-desk pose (the picture the opening and closing cards show in their larger frame), or null. */
+async function seatedDesk(userId, supabase) { return (await approvedPoses(userId, supabase)).find((x) => x.id === "seated_desk") || null; }
+
 /** Poses apply to the series templates' supporting shots of the agent (Nov 28, 2026); other templates keep the profile photo alone. */
 const isEnabledFor = (project) => require("./agent-marketing-series-lib").isSeriesTemplate(project && project.template);
 
@@ -70,4 +73,5 @@ function promptWithPose(prompt, pose) {
   ].join("\n");
 }
 
-module.exports = { isEnabledFor, POSES, POSE_IDS, REFERENCE_ORDER, byId, byPanel, approvedPoses, resolvePose, forPlanner, cleanPoseId, promptWithPose };
+module.exports = {
+  seatedDesk, isEnabledFor, POSES, POSE_IDS, REFERENCE_ORDER, byId, byPanel, approvedPoses, resolvePose, forPlanner, cleanPoseId, promptWithPose };

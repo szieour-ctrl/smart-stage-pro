@@ -77,6 +77,8 @@ function approvedProject(template, intake, extra) {
   const narrative = planned(base);
   // Local Market Insider's own planner never offers the profile photo as a scene source here: use a brand card in those places
   if (template === "local_market_insider") narrative.scenes.forEach((sc) => { if (sc.visualSource === "AGENT_PROFILE") sc.visualSource = "BRAND_CARD"; });
+  // Agent Review Highlights carries the text overlays written from the review when the script was approved (one call at approval, none at render)
+  if (template === "agent_review_highlights") narrative.reviewOverlays = { forKey: require("../netlify/functions/lib/agent-marketing-review-overlays-lib").overlayKey(narrative, intake), hook: "Buying your first home? Don't do it alone.", value: ["A great home, inside your budget", "Every step explained, no surprises", "Negotiated hard. Answered fast.", "Calm guidance every step", "Someone in your corner"], emotional: "From fear of getting it wrong to confidence", takeaway: "Expert guidance and someone in your corner." };
   return { ...base, narrative_approved: narrative, narrative_approved_at: "2026-11-28T20:00:00Z", ...(extra || {}) };
 }
 // Narration and every image already made (as after the paid steps), so this test exercises preparation, the checks and the handoff only.
@@ -166,20 +168,35 @@ test("Local Market Insider with valid web evidence still prepares, with its sour
   assert.strictEqual(m.scenes[0].data.market, "Roseville");
 });
 
-test("Agent Review Highlights: the cards that carry the client's words name the source and rating; no card re-cases or trims the quote", async () => {
+test("Agent Review Highlights: overlays written from the review; the source and rating show on the first review scene only; no card shows the quote", async () => {
   const intake = { ...seriesIntake("agent_review_highlights"), source: "Zillow", rating: "Source rating", ratingValue: 5, reviewText: SENT[2] + " " + SENT[3] };
   const project = approvedProject("agent_review_highlights", intake);
   const job = await run(project);
   assert.strictEqual(job.status, "rendering", job.error);
-  const m = W.sent.body.manifest;
+  const m = W.sent.body.manifest, ov = project.narrative_approved.reviewOverlays;
   assert.deepStrictEqual(manifestLib.validateManifest(m).errors, []);
   assert.strictEqual(m.scenes[0].data.kind, "Client review");
-  const reviewCards = m.scenes.filter((sc) => sc.data && sc.data.support === "Zillow · five-star review");
-  assert.deepStrictEqual(reviewCards.map((sc) => sc.n), [3, 4], "the two scenes that speak the review");
-  for (const sc of reviewCards) { assert.deepStrictEqual(sc.data.headline, ["What a", "Client Said"]); assert.strictEqual(sc.data.statement, ""); }
+  assert.strictEqual(m.scenes[0].data.headline, ov.hook, "the opening overlay is the saved hook");
+  const rev = m.scenes.filter((sc) => sc.n === 3 || sc.n === 4);   // the two scenes that speak the review (their sentences are SENT[2] and SENT[3])
+  assert.ok(rev.every((sc) => sc.composition === "expert_takeaway"));
+  assert.strictEqual(rev[0].data.support, "Zillow · five-star review");
+  assert.strictEqual(rev[1].data.support, "", "the rating shows once");
+  assert.strictEqual(rev[0].data.headline.join(" ").toLowerCase(), ov.value[0].toLowerCase());
+  assert.strictEqual(rev[1].data.headline.join(" ").toLowerCase(), ov.value[1].toLowerCase());
+  const last = m.scenes[m.scenes.length - 1];
+  assert.strictEqual(last.data.headline.join(" "), ov.takeaway);
+  assert.strictEqual(last.data.support, ov.emotional);
   // the words of the review stay in the narration and captions, word for word
   assert.ok(m.narration_text.includes(SENT[2]) && m.narration_text.includes(SENT[3]));
-  assert.ok(!JSON.stringify(m.scenes.map((sc) => sc.data)).includes("Warm and Patient"), "no fragment of the quote is shown as a headline");
+  assert.ok(!JSON.stringify(m.scenes.map((sc) => sc.data)).includes("Warm and Patient"), "no fragment of the quote is shown");
+});
+
+test("Agent Review Highlights: a script without its saved overlays does not render", async () => {
+  const intake = { ...seriesIntake("agent_review_highlights"), source: "Zillow", rating: "Source rating", ratingValue: 5, reviewText: SENT[2] + " " + SENT[3] };
+  const project = approvedProject("agent_review_highlights", intake);
+  delete project.narrative_approved.reviewOverlays;
+  const job = await run(project);
+  assert.strictEqual(job.status, "error"); assert.match(job.error, /text overlays/); assert.strictEqual(W.sent, null);
 });
 
 test("a review without a rating says 'Client review' with its source, and the rating is never invented", () => {

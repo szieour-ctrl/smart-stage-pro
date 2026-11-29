@@ -96,7 +96,7 @@ async function runPlan({ id, userId, deps }) {
 }
 
 // Fields of a rebuilt storyboard that belong on the working narrative as well as on the approved one.
-const STORYBOARD_FIELDS = ["scenes", "scenesFor", "scenesStale", "hook", "editorialAngle", "claimsToVerify", "storyboard", "notice", "noticeOverlay", "sourceCredit"];
+const STORYBOARD_FIELDS = ["scenes", "scenesFor", "scenesStale", "hook", "editorialAngle", "claimsToVerify", "storyboard", "notice", "noticeOverlay", "sourceCredit", "reviewOverlays"];
 const STORYBOARD_STALE_MS = 6 * 60 * 1000;
 
 /**
@@ -117,20 +117,29 @@ async function runStoryboard({ id, userId, deps }) {
   const approved = project.narrative_approved, working = project.narrative && typeof project.narrative === "object" ? project.narrative : {};
   // An edited script (series reels save as "edited") is planned here too, so the scenes the subscriber approves are the scenes that render; otherwise the render step re-plans them unseen.
   if (!approved || !approved.narrationTagged || (approved.engine !== am.WRITER_ENGINE && approved.source !== "edited")) return { state: "skipped", code: "not_needed" };
-  if (!am.storyboardNeeded(approved)) return { state: "skipped", code: "current" };   // scenes already planned for these exact words
+  const ovLib = require("./agent-marketing-review-overlays-lib");
+  const needBoard = am.storyboardNeeded(approved), needOverlays = ovLib.needed(project.template, approved, project.intake);
+  if (!needBoard && !needOverlays) return { state: "skipped", code: "current" };   // scenes (and a review's text overlays) already made for these exact words
   if (working.storyboardStatus === "building" && now - Number(working.storyboardStartedAt || 0) < STORYBOARD_STALE_MS) return { state: "skipped", code: "in_progress" };
   const patchWorking = (fields) => supabase("PATCH", "agent_marketing_projects", { narrative: { ...working, ...fields }, updated_at: new Date().toISOString() }, `?id=eq.${id}&user_id=eq.${userId}`);
   const anthropicKey = d.anthropicKey !== undefined ? d.anthropicKey : env.ANTHROPIC_API_KEY;
   if (!anthropicKey && !d.callFn) { await patchWorking({ storyboardStatus: "error", storyboardError: "Planning is not configured." }); return { state: "error", code: "not_configured" }; }
   await patchWorking({ storyboardStatus: "building", storyboardStartedAt: now, storyboardError: null });
   try {
-    const rebuilt = await planLib.rebuildApprovedStoryboard({ project, narrative: approved, anthropicKey, ...(d.callFn ? { callFn: d.callFn } : {}) });
+    let rebuilt = needBoard ? await planLib.rebuildApprovedStoryboard({ project, narrative: approved, anthropicKey, ...(d.callFn ? { callFn: d.callFn } : {}) }) : approved;
+    // Agent Review Highlights (Sam, Nov 28, 2026): the text overlays are written here, from the client's review, one call, and saved with the approved script.
+    if (project.template === "agent_review_highlights" && String(project.intake && project.intake.reviewText || "").trim()) {
+      const intake = project.intake, count = ovLib.reviewSceneCount(rebuilt.scenes, intake.reviewText);
+      const ov = await ovLib.generate({ narrative: rebuilt, intake, count, anthropicKey, ...(d.callFn ? { callFn: d.callFn } : {}) });
+      const line = require("./agent-marketing-series-lib").cardLabels(project.template, intake).review.line;
+      rebuilt = { ...rebuilt, reviewOverlays: ov, scenes: ovLib.applyToScenes(rebuilt.scenes, ov, intake.reviewText, line), storyboard: { ...(rebuilt.storyboard || {}), overlayCalls: 1 } };
+    }
     const fromRebuilt = Object.fromEntries(STORYBOARD_FIELDS.filter((k) => k in rebuilt).map((k) => [k, rebuilt[k]]));
     await supabase("PATCH", "agent_marketing_projects", { narrative_approved: rebuilt, narrative: { ...working, ...fromRebuilt, storyboardStatus: "ready", storyboardError: null }, updated_at: new Date().toISOString() }, `?id=eq.${id}&user_id=eq.${userId}`);
     return { state: "ready" };
   } catch (err) {
     console.error(`[agent-marketing-storyboard] project ${id} failed:`, err.message);
-    try { await patchWorking({ storyboardStatus: "error", storyboardError: err.code === "storyboard_failed" ? err.message : "We couldn't build the scene plan from your approved script. Your script is unchanged. Please try again." }); } catch (e) { /* the page times out and offers a retry */ }
+    try { await patchWorking({ storyboardStatus: "error", storyboardError: err.code === "storyboard_failed" || err.code === "overlays_failed" ? err.message : "We couldn't build the scene plan from your approved script. Your script is unchanged. Please try again." }); } catch (e) { /* the page times out and offers a retry */ }
     return { state: "error", code: err.code || "storyboard_error" };
   }
 }

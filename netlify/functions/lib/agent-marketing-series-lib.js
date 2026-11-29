@@ -187,7 +187,7 @@ const firsthandOf = (schema, angle) => (schema.angles[angle] || {}).firsthandPro
 
 /** The public title the subscriber can edit, built from the template, angle, audience and topic. */
 /** On-screen opening and closing card text for a series Reel: its own title, never the market-update wording. Built from the subscriber's saved answers. */
-function cardLabels(template, intake) {
+function cardLabels(template, intake, narrative) {
   const s = TEMPLATES[template];
   if (!s) return null;
   const i = intake || {};
@@ -202,7 +202,8 @@ function cardLabels(template, intake) {
     const src = /^other/i.test(String(i.source || "")) ? "" : String(i.source || "").trim();
     const rated = i.rating === "Source rating" && n >= 1 && n <= 5;
     out.kind = "Client review";
-    out.review = { text: String(i.reviewText), line: rated ? `${src ? src + " · " : ""}${WORDS[n]}-star review` : `${src ? src + " " : ""}Client review`.trim() };
+    out.review = { text: String(i.reviewText), line: rated ? `${src ? src + " · " : ""}${WORDS[n]}-star review` : `${src ? src + " " : ""}Client review`.trim(),
+      stars: rated ? n : 0, overlays: narrative && narrative.reviewOverlays ? narrative.reviewOverlays : null };
   }
   return out;
 }

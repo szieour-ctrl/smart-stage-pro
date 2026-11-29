@@ -326,6 +326,7 @@ exports.handler = async (event) => {
     // approved words stop the job so the storyboard is reviewed again.
     if (require("./lib/agent-marketing-series-lib").isSeriesTemplate(project.template)) {
       if (am.storyboardNeeded(narrative)) return await fail(job, "The scenes for this script haven't been reviewed yet. Open the storyboard, review the scenes, then render again."), { statusCode: 200, body: "" };
+      if (require("./lib/agent-marketing-review-overlays-lib").needed(project.template, narrative, project.intake)) return await fail(job, "The text overlays for this review haven't been prepared yet. Open the storyboard, review it, then render again."), { statusCode: 200, body: "" };
     } else if (require("./lib/agent-marketing-b1-evidence-lib").enabled() && am.storyboardNeeded(narrative)) {
       await patchJob(job.id, { step: "Planning the scenes from your script" });
       let rebuilt;
@@ -388,7 +389,7 @@ exports.handler = async (event) => {
     job.usage = { ...(job.usage || {}), card_copy: { accepted: Object.keys(cardCopy).length, notes: ccNotes.slice(0, 8) } };
     await patchJob(job.id, { usage: job.usage });
     await patchJob(job.id, { step: "Checking the facts and layout" });
-    const built = assetsLib.buildManifest({ imageProvenance: assetsLib.imageProvenance(images), disclosureKind: assetsLib.disclosureKind(project), cardCopy, voiceShape: assetsLib.voiceShapeFrom(process.env), projectId: project.id, formats, narrative, intake: project.intake, reportFigures: fromReport ? reportFigures : [], articleTopic: fromReport && topic.origin === "web" ? topic : undefined, notice: fromReport ? noticeInfo : undefined, webTopic: fromReport || isSeries ? undefined : topic, seriesCards: isSeries ? require("./lib/agent-marketing-series-lib").cardLabels(project.template, project.intake) : undefined, brand, narrationTagged: narrative.narrationTagged, audio: { narration_key: audio.key, duration_sec: audio.duration_sec, words: audio.words }, imageKeys });
+    const built = assetsLib.buildManifest({ imageProvenance: assetsLib.imageProvenance(images), disclosureKind: assetsLib.disclosureKind(project), cardCopy, voiceShape: assetsLib.voiceShapeFrom(process.env), projectId: project.id, formats, narrative, intake: project.intake, reportFigures: fromReport ? reportFigures : [], articleTopic: fromReport && topic.origin === "web" ? topic : undefined, notice: fromReport ? noticeInfo : undefined, webTopic: fromReport || isSeries ? undefined : topic, seriesCards: isSeries ? require("./lib/agent-marketing-series-lib").cardLabels(project.template, project.intake, narrative) : undefined, brand, narrationTagged: narrative.narrationTagged, audio: { narration_key: audio.key, duration_sec: audio.duration_sec, words: audio.words }, imageKeys });
     await patchJob(job.id, { validation: built.validation, manifest: built.manifest });
     if (!built.validation.ok) return await fail(job, "The Reel did not pass its checks: " + built.validation.errors.map((e) => e.message).join(" | ")), { statusCode: 200, body: "" };
 

@@ -185,7 +185,7 @@ function plan(narrative, intake, figures, opts) {
       // The client's words are in the narration and the captions, word for word. The card names the source and rating (built from the subscriber's answers); it never re-cases or trims the quote.
       // Review Highlights (Sam, Nov 28, 2026): each review scene carries its own overlay, written from the client's review (the value the client felt). The source and rating show on the FIRST review scene only.
       const rv = opts.series.review, ov = rv.overlays, k = reviewIdx++;
-      out.push({ ...base, composition: "expert_takeaway", data: ov ? { headline: headlineLines(ov.value[Math.min(k, ov.value.length - 1)]), statement: "", support: k === 0 ? rv.line : "" } : { headline: headlineLines("What a Client Said"), statement: "", support: rv.line }, reason: "A scene that carries the client's review: its overlay says the value the client felt." });
+      out.push({ ...base, composition: "expert_takeaway", data: ov ? { headline: headlineLines(ov.value[Math.min(k, ov.value.length - 1)]), statement: "", support: k === 0 ? rv.line : "", ...(k === 0 && rv.stars ? { stars: rv.stars } : {}) } : { headline: headlineLines("What a Client Said"), statement: "", support: rv.line }, reason: "A scene that carries the client's review: its overlay says the value the client felt." });
     } else if (hits.length === 1) {
       const f = hits[0], t = (KEY_TEMPLATES[f.key] || {})[f.group];
       const unit = t ? t.unit : /%/.test(f.display) ? "%" : "";

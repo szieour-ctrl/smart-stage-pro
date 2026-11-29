@@ -180,7 +180,9 @@ test("Agent Review Highlights: overlays written from the review; the source and 
   const rev = m.scenes.filter((sc) => sc.n === 3 || sc.n === 4);   // the two scenes that speak the review (their sentences are SENT[2] and SENT[3])
   assert.ok(rev.every((sc) => sc.composition === "expert_takeaway"));
   assert.strictEqual(rev[0].data.support, "Zillow · five-star review");
-  assert.strictEqual(rev[1].data.support, "", "the rating shows once");
+  assert.strictEqual(rev[0].data.stars, 5, "the rating is drawn as stars on the first review scene");
+  assert.strictEqual(rev[1].data.stars, undefined, "the rating shows once");
+  assert.strictEqual(rev[1].data.support, "");
   assert.strictEqual(rev[0].data.headline.join(" ").toLowerCase(), ov.value[0].toLowerCase());
   assert.strictEqual(rev[1].data.headline.join(" ").toLowerCase(), ov.value[1].toLowerCase());
   const last = m.scenes[m.scenes.length - 1];

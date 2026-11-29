@@ -9,7 +9,7 @@ const am = require("../netlify/functions/lib/agent-marketing-lib");
 
 const REVIEW = "Sam helped me immensely when buying my first home. He has a great deal of experience, and did everything he could to make sure I could find a great house in my price range. He also had awesome advice and made sure the paperwork process was straightforward. He negotiated to get me an awesome deal, and went above and beyond to be super responsive throughout the process.";
 const GOOD = { value_provided: ["Home within budget", "Clear advice", "Simple paperwork", "Negotiation", "Fast replies"], unspoken_need: { primary: "Not being alone", secondary: "Control" }, really_saying: "I was afraid to get this wrong.",
-  hook: "Buying your first home? Don't do it alone.", value_overlays: ["A great home, inside your budget", "Every step explained. No surprises.", "Negotiated hard. Answered fast.", "extra one"], emotional: "From \"what if I get this wrong?\" to total confidence", takeaway: "Expert guidance, a better deal, someone in your corner." };
+  hook: "Buying your first home? Don't do it alone.", value_overlays: ["A great home, inside your budget", "Every step explained. No surprises.", "Negotiated hard. Answered fast.", "extra one"], emotional: "From uncertain first-timer to confident buyer", takeaway: "Guidance through a first home purchase" };
 
 test("validate: the hook, the value overlays (8 words), the closing overlays; quotation marks are removed; extras are dropped", () => {
   const v = ov.validate(GOOD, 3);

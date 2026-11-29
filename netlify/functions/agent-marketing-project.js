@@ -207,13 +207,50 @@ exports.handler = async (event) => {
       return reply(200, { ok: true, hidden: Array.isArray(saved.data) ? saved.data.length : null });
     }
 
-    if (!["save_intake", "save_narrative", "approve_narrative", "plan", "polish_narrative"].includes(action)) return reply(400, { error: "Unknown action" });
+    if (!["save_intake", "save_narrative", "approve_narrative", "plan", "polish_narrative", "overlay_edit", "overlay_keep", "overlay_apply"].includes(action)) return reply(400, { error: "Unknown action" });
     const o = await loadOwned(b.id, userId);
     if (o.error) return o.error;
     const project = o.row;
     if (am.NOT_EDITABLE_AFTER.includes(project.status)) return reply(409, { error: "This piece is already rendering or finished. Start a new one to change it." });
     // The report behind the selected topic was re-confirmed with a different scope: nothing moves forward under the old one.
     if (project.selected_topic && project.selected_topic.reportOutdated) return reply(409, { error: "You changed the report's confirmation after this topic was chosen. Find topics again and choose one that matches it.", code: "report_changed" });
+
+    // Agent Review Highlights, "Rewrite overlays" (Sam, Nov 28, 2026): the subscriber shortens a replacement, keeps the current overlays, or approves the replacements.
+    // Only the overlays move: the approved narration, scene order, images, the client's exact review, the source and the rating are never touched here, and nothing here makes an AI call.
+    if (action === "overlay_edit" || action === "overlay_keep" || action === "overlay_apply") {
+      const ovLib = require("./lib/agent-marketing-review-overlays-lib"), fitLib = require("./lib/agent-marketing-overlay-fit-lib");
+      const approved = project.narrative_approved, working = project.narrative || {}, draft = working.overlayDraft;
+      if (project.template !== "agent_review_highlights" || !approved || !approved.reviewOverlays) return reply(409, { error: "There are no overlays to change yet." });
+      if (action === "overlay_keep") {
+        const saved = await patch(project.id, userId, { narrative: { ...working, overlayDraft: null } });
+        return saved ? reply(200, { project: forClient(saved) }) : reply(500, { error: "Could not keep the current overlays" });
+      }
+      // Shortening works on the replacement draft; when there is none (an approved overlay that doesn't fit) the draft starts as a copy of the approved overlays, with no AI call.
+      const seeded = action === "overlay_edit" && !draft ? { status: "ready", forKey: approved.reviewOverlays.forKey, at: new Date().toISOString(), hook: approved.reviewOverlays.hook, value: approved.reviewOverlays.value, emotional: approved.reviewOverlays.emotional, takeaway: approved.reviewOverlays.takeaway, analysis: approved.reviewOverlays.analysis || {} } : null;
+      const useDraft = seeded || draft;
+      if (!useDraft || useDraft.status !== "ready") return reply(409, { error: "There is no replacement draft to work on. Choose Rewrite overlays first." });
+      const labelsOf = (ov) => seriesLib.cardLabels(project.template, project.intake, { ...approved, reviewOverlays: ov });
+      const fitOf = async (ov) => { try { return await fitLib.check({ ov, labels: labelsOf(ov), reviewText: project.intake.reviewText, scenes: approved.scenes }); } catch (e) { if (e && e.code === "fit_unavailable") return null; throw e; } };
+      if (action === "overlay_edit") {
+        let text; try { text = ovLib.checkEdit(String(b.field || ""), b.text); } catch (e) { return reply(400, { error: e.message }); }
+        if (ovLib.fieldText(useDraft, String(b.field)) === undefined) return reply(400, { error: "That overlay doesn't exist." });
+        const next = ovLib.setField(useDraft, String(b.field), text);
+        const fit = await fitOf(next);
+        const saved = await patch(project.id, userId, { narrative: { ...working, overlayDraft: { ...next, status: "ready", fit, fitChecked: !!fit, editedAt: new Date().toISOString() } } });
+        return saved ? reply(200, { project: forClient(saved) }) : reply(500, { error: "Could not save the change" });
+      }
+      // overlay_apply: measured again here, so only words that fit every export format can replace an approved overlay.
+      const fit = await fitOf(useDraft);
+      if (!fit) return reply(503, { error: "The fit check isn't available right now, so nothing was changed. Please try again in a moment." });
+      const slots = fitLib.slots(approved.scenes, project.intake.reviewText);
+      const m = ovLib.mergeApproved(approved.reviewOverlays, useDraft, fit, slots);
+      const line = labelsOf(m.overlays).review.line;
+      const merged = { ...m.overlays, fit: await fitOf(m.overlays) };
+      const scenes = ovLib.applyToScenes(approved.scenes, merged, project.intake.reviewText, line);
+      const nextApproved = { ...approved, reviewOverlays: merged, scenes };
+      const saved = await patch(project.id, userId, { narrative_approved: nextApproved, narrative: { ...working, reviewOverlays: merged, scenes: ovLib.applyToScenes(working.scenes || approved.scenes, merged, project.intake.reviewText, line), overlayDraft: null } });
+      return saved ? reply(200, { project: forClient(saved), applied: m.applied, kept: m.kept, problems: fit.problems }) : reply(500, { error: "Could not approve the replacements" });
+    }
 
     if (action === "save_intake") {
       // Local Market Insider starts from one of the five researched topics; its figures and sources are on the project, never from the browser.

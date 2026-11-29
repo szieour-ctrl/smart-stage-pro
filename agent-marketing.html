@@ -653,6 +653,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
       <div class="panel-title">Your script is approved</div>
       <div class="panel-sub">Your Reel works without any photos: concept images, your profile photos and brand cards fill every scene. Where a scene offers an optional real photo, you can add one.</div>
       <div id="boardWarn" class="note hidden"></div>
+      <div id="overlayBox" class="note hidden"></div>
       <div id="scenes"></div>
       <div id="missingBox" class="note hidden"></div>
       <div class="actions"><button class="btn gold" type="button" id="toImagesBtn">Continue to visuals</button></div>
@@ -1257,6 +1258,78 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
       (d.overlay ? "<dt>Overlay</dt><dd>" + esc(d.overlay) + "</dd>" : "") +
       (s.sourceRole ? "<dt>Source role</dt><dd>" + esc(s.sourceRole) + "</dd>" : "");
   }
+
+  // ── Review Highlights: text overlays (Nov 28, 2026) ──
+  // "Rewrite overlays" writes a replacement draft for review. The approved narration, scenes, images, review excerpt, source and rating never change here, and the render
+  // uses only the approved overlays. A replacement is approved scene by scene: one that does not fit (measured at the approved size in every format) keeps the current overlay.
+  var OVERLAY_FIELDS = [["hook", "Opening headline"], ["value", "Review scene"], ["takeaway", "Closing headline"], ["emotional", "Closing line"]];
+  var overlayTimer = null;
+  function overlayRows(cur, d) {
+    var sceneN = {}, scenes = (state.project.narrative || {}).scenes || [], rv = 0;
+    scenes.forEach(function (sc, i) { if (i === 0) sceneN.hook = i + 1; else if (i === scenes.length - 1) { sceneN.takeaway = i + 1; sceneN.emotional = i + 1; } else if (sc.cardText && cur.value && rv < cur.value.length && sc.cardText.indexOf(cur.value[rv]) === 0) { sceneN["value:" + rv] = i + 1; rv++; } });
+    var fields = [["hook", "Opening headline"]].concat((cur.value || []).map(function (v, k) { return ["value:" + k, "Review scene"]; })).concat([["takeaway", "Closing headline"], ["emotional", "Closing line"]]);
+    return fields.map(function (f) {
+      var key = f[0], now = key.indexOf("value:") === 0 ? (cur.value || [])[Number(key.slice(6))] : cur[key];
+      var next = d ? (key.indexOf("value:") === 0 ? (d.value || [])[Number(key.slice(6))] : d[key]) : null;
+      var sc = sceneN[key] ? "Scene " + sceneN[key] + " · " : "";
+      return '<div class="ovrow" data-field="' + esc(key) + '"><div><strong>' + sc + esc(f[1]) + "</strong></div><div>Current: " + esc(now) + "</div>" +
+        (d ? '<div>Replacement: <input type="text" class="ovedit" value="' + esc(next) + '" maxlength="120" style="width:70%"> <button class="btn ovsave" type="button">Check this wording</button></div>' : "") + "</div>";
+    }).join("");
+  }
+  function renderOverlays() {
+    var box = $("overlayBox"), p = state.project, n = (p && p.narrative) || {};
+    if (!p || p.template !== "agent_review_highlights" || !n.reviewOverlays || state.boardBuilding) { box.classList.add("hidden"); return; }
+    var d = n.overlayDraft, cur = n.reviewOverlays, html = "<strong>Text overlays</strong> The words shown on screen for your client's review. The narration, scenes, pictures, review excerpt, source and rating stay exactly as approved.";
+    var curProblems = (cur.fit && cur.fit.problems) || [];
+    if (curProblems.length) html += '<div class="msg err">' + curProblems.map(esc).join("<br>") + "<br>Shorten it below (Rewrite overlays opens the editor), or rewrite it. This Reel can't be made until every overlay fits.</div>";
+    if (d && d.status === "building") html += "<div>Writing replacement overlays…</div>";
+    else if (d && d.status === "error") html += '<div class="msg err">' + esc(d.error || "The replacement overlays could not be written.") + " Your current overlays are unchanged.</div>";
+    else if (d && d.status === "ready") {
+      var probs = (d.fit && d.fit.problems) || [];
+      html += overlayRows(cur, d);
+      if (probs.length) html += '<div class="msg err">' + probs.map(esc).join("<br>") + "<br>Shorten it, or keep the current overlay for that scene. The full text is never cut or shrunk.</div>";
+      else if (d.fit) html += '<div class="msg ok">Every replacement fits both 9:16 and 16:9.</div>';
+      else html += '<div class="msg err">The fit check isn\'t available right now. Try again in a moment.</div>';
+      html += '<div class="actions"><button class="btn" type="button" id="ovKeep">Keep current overlays</button> <button class="btn gold" type="button" id="ovApply"' + (d.fit ? "" : " disabled") + ">Approve replacements</button></div>";
+    } else html += overlayRows(cur, null);
+    if (!d || d.status !== "ready") html += '<div class="actions"><button class="btn" type="button" id="ovRewrite"' + (d && d.status === "building" ? " disabled" : "") + ">Rewrite overlays</button>" + (curProblems.length ? ' <button class="btn" type="button" id="ovEditCur">Shorten an overlay</button>' : "") + "</div>";
+    html += '<div id="ovMsg" class="msg"></div>';
+    box.innerHTML = html; box.classList.remove("hidden");
+    var b;
+    if ((b = $("ovRewrite"))) b.addEventListener("click", rewriteOverlays);
+    if ((b = $("ovKeep"))) b.addEventListener("click", function () { overlayAction({ action: "overlay_keep" }, "Kept your current overlays."); });
+    if ((b = $("ovApply"))) b.addEventListener("click", function () { overlayAction({ action: "overlay_apply" }, null); });
+    if ((b = $("ovEditCur"))) b.addEventListener("click", function () { overlayAction({ action: "overlay_edit", field: "hook", text: cur.hook }, "Editing your overlays."); });
+    Array.prototype.forEach.call(box.querySelectorAll(".ovsave"), function (btn) {
+      btn.addEventListener("click", function () { var row = btn.closest(".ovrow"); overlayAction({ action: "overlay_edit", field: row.getAttribute("data-field"), text: row.querySelector(".ovedit").value }, "Checked."); });
+    });
+  }
+  async function overlayAction(body, okText) {
+    var m = $("ovMsg"); if (m) say("ovMsg", "Working…");
+    try {
+      var r = await api("POST", "", Object.assign({ id: state.project.id }, body));
+      if (!r.ok) { say("ovMsg", (r.json && r.json.error) || "That didn't work. Please try again.", "err"); return; }
+      setProject(r.json.project); renderBoard();
+      if (body.action === "overlay_apply") {
+        var j = r.json, kept = (j.kept || []).length;
+        say("ovMsg", kept ? "Approved the replacements that fit. " + kept + " scene" + (kept === 1 ? " keeps" : "s keep") + " the current overlay." : "Approved. The storyboard now shows the new overlays.", kept ? "err" : "ok");
+      } else if (okText) say("ovMsg", okText, "ok");
+    } catch (e) { say("ovMsg", e.message || "That didn't work. Please try again.", "err"); }
+  }
+  async function rewriteOverlays() {
+    say("ovMsg", "Writing replacement overlays…");
+    var id = state.project.id, n0 = state.project.narrative || {};
+    state.project.narrative = Object.assign({}, n0, { overlayDraft: { status: "building" } }); renderOverlays();
+    try { await api("POST", "", { projectId: id, mode: "overlays" }, STAGEB_BG); } catch (e) { /* the poll below reports it */ }
+    var tries = 0; clearInterval(overlayTimer);
+    overlayTimer = setInterval(async function () {
+      if (++tries > 45) { clearInterval(overlayTimer); say("ovMsg", "Writing the replacements is taking longer than expected. Reload this page to see them.", "err"); return; }
+      try {
+        var r = await api("GET", "?id=" + encodeURIComponent(id)), p = r.json && (r.json.project || r.json), d = p && p.narrative && p.narrative.overlayDraft;
+        if (d && d.status !== "building") { clearInterval(overlayTimer); setProject(p); renderBoard(); }
+      } catch (e) { /* try again */ }
+    }, 4000);
+  }
   function renderBoard() {
     var n = (state.project && (state.project.narrative)) || {}, scenes = n.scenes || [];
     $("boardWarn").classList.toggle("hidden", !n.scenesStale && !(isWriterScript(n) && !scenes.length));
@@ -1281,6 +1354,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
         (fr["9x16"] ? "<dt>Vertical crop</dt><dd>" + esc(fr["9x16"]) + "</dd>" : "") + (fr["16x9"] ? "<dt>Wide frame</dt><dd>" + esc(fr["16x9"]) + "</dd>" : "") + testRows(s) + "</dl>" + (real ? '<div class="pick" id="pick' + i + '"></div>' : "") + "</div>";
     }).join("") || '<div class="hint">' + (state.boardBuilding ? "Building your scene plan… this takes a minute or two." : "No scene plan yet.") + '</div>';
     $("toImagesBtn").disabled = !!state.boardBuilding;
+    renderOverlays();
     var m = n.missingAgentInputs || [];
     $("missingBox").classList.toggle("hidden", !m.length);
     $("missingBox").innerHTML = "<strong>Still needed from you:</strong><ul class='plain'>" + m.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul>";

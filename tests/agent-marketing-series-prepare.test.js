@@ -28,7 +28,13 @@ https.request = (opts, cb) => {
   let data = "";
   req.write = (c) => { data += c; }; req.setTimeout = () => {}; req.destroy = () => {};
   req.end = () => {
-    if (/railway/i.test(String(opts.hostname))) {
+    if (/railway/i.test(String(opts.hostname)) && opts.path === "/agent-marketing-measure") {
+      // The renderer's fit check (Nov 28, 2026): everything fits unless a test says otherwise (W.measure(body) → rows).
+      const b = JSON.parse(data), rows = W.measure ? W.measure(b) : b.items.flatMap((it) => b.formats.map((f) => ({ id: it.id, format: f, ok: true })));
+      W.measured = (W.measured || []).concat([b]);
+      const res = new (require("events"))(); res.statusCode = 200; res.setEncoding = () => {};
+      cb(res); res.emit("data", Buffer.from(JSON.stringify({ results: rows }))); res.emit("end");
+    } else if (/railway/i.test(String(opts.hostname))) {
       W.sent = { path: opts.path, body: JSON.parse(data) };
       const res = new (require("events"))(); res.statusCode = 202; res.setEncoding = () => {};
       cb(res); res.emit("data", JSON.stringify({ ok: true })); res.emit("end");
@@ -199,6 +205,29 @@ test("Agent Review Highlights: a script without its saved overlays does not rend
   delete project.narrative_approved.reviewOverlays;
   const job = await run(project);
   assert.strictEqual(job.status, "error"); assert.match(job.error, /text overlays/); assert.strictEqual(W.sent, null);
+});
+
+test("Agent Review Highlights: overlays are measured in the formats of this render at the approved size; one that doesn't fit stops the job and names the scene", async () => {
+  const intake = { ...seriesIntake("agent_review_highlights"), source: "Zillow", rating: "Source rating", ratingValue: 5, reviewText: SENT[2] + " " + SENT[3] };
+  const project = approvedProject("agent_review_highlights", intake);
+  W.measure = (b) => b.items.flatMap((it) => b.formats.map((f) => ({ id: it.id, format: f, ok: !(it.id === "value0" && f === "9x16"), reason: "more than 4 lines" })));
+  try {
+    const job = await run(project);
+    assert.strictEqual(job.status, "error"); assert.match(job.error, /Scene 3 headline is too long for 9:16/);
+    assert.ok(!/16:9/.test(job.error), "only the format that fails is named");
+    assert.strictEqual(W.sent, null, "nothing was made or sent to the renderer");
+  } finally { W.measure = null; }
+});
+
+test("Agent Review Highlights: the render asks about the formats it will make, and its overlay cards are marked as approved text (never shrunk or dropped)", async () => {
+  const intake = { ...seriesIntake("agent_review_highlights"), source: "Zillow", rating: "Source rating", ratingValue: 5, reviewText: SENT[2] + " " + SENT[3] };
+  const project = approvedProject("agent_review_highlights", intake);
+  W.measured = [];
+  const job = await run(project);
+  assert.strictEqual(job.status, "rendering", job.error);
+  assert.ok(W.measured.length >= 1 && W.measured.every((b) => b.formats.every((f) => ["9x16", "16x9"].includes(f))));
+  const m = W.sent.body.manifest;
+  assert.ok(m.scenes.filter((sc) => sc.composition === "opening_headline_focus" || sc.composition === "closing_headline_focus" || sc.n === 3 || sc.n === 4).every((sc) => sc.data.approvedText === true));
 });
 
 test("a review without a rating says 'Client review' with its source, and the rating is never invented", () => {

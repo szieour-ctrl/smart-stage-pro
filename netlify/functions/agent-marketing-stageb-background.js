@@ -32,9 +32,17 @@ exports.handler = async (event, context, deps) => {
   if (run.admit(userId, env)) return { statusCode: 404, body: "" };   // checked before reading the body: refused users learn nothing more
   let body = {}; try { body = JSON.parse(event.body || "{}"); } catch (e) { return { statusCode: 400, body: "" }; }
   if (!am.UUID_RE.test(String(body.projectId || ""))) return { statusCode: 400, body: "" };
-  const script = body.mode === "script", board = body.mode === "storyboard";
-  if (body.mode !== undefined && !script && !board) return { statusCode: 400, body: "" };
+  const script = body.mode === "script", board = body.mode === "storyboard", rewrite = body.mode === "overlays";
+  if (body.mode !== undefined && !script && !board && !rewrite) return { statusCode: 400, body: "" };
   // Nov 15, 2026: { projectId, mode: "storyboard" } plans the scenes of an APPROVED complete-source Writer script from its exact words (runStoryboard). The same user-token dispatch as "script".
+  // Nov 28, 2026 (Sam): { projectId, mode: "overlays" } is "Rewrite overlays": a new overlay draft for the subscriber to review. Nothing approved changes.
+  if (rewrite) {
+    try {
+      const r = await require("./lib/agent-marketing-plan-run-lib").runOverlayRewrite({ id: body.projectId, userId, deps: { supabase: d.supabase, env, anthropicKey: d.anthropicKey, callFn: d.callFn, now: d.now, measureFn: d.measureFn } });
+      console.log(`agent-marketing-stageb-background overlays ${body.projectId.slice(0, 8)} ${r.state}${r.code ? ` ${r.code}` : ""}`);
+      return { statusCode: 200, body: JSON.stringify(r) };
+    } catch (e) { console.error("agent-marketing-stageb-background overlays error:", e.code || e.message); return { statusCode: 500, body: "" }; }
+  }
   if (board) {
     try {
       const r = await require("./lib/agent-marketing-plan-run-lib").runStoryboard({ id: body.projectId, userId, deps: { supabase: d.supabase, env, anthropicKey: d.anthropicKey, callFn: d.callFn, now: d.now } });

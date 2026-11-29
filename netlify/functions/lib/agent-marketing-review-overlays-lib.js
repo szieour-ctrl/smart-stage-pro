@@ -17,11 +17,15 @@ Analyze the testimonial and identify:
    EMOTIONAL OVERLAY (1, maximum 12 words): reveal the emotional transformation.
    FINAL TAKEAWAY (1, maximum 10 words): a memorable statement that combines the practical benefit and the emotional outcome.
 Do not simply repeat the testimonial. Translate features into benefits. Translate benefits into emotions. Translate emotions into compelling social reel text that future buyers immediately recognize themselves in. Keep overlays short, conversational and powerful. Use language that appeals to first-time buyers, move-up buyers and homeowners who want confidence, protection, peace of mind and expert guidance.
-Every value overlay must be supported by something the testimonial actually says: do not claim savings, discounts, speed, awards or any result it does not state. Each overlay reads as one natural phrase, never a run of unpunctuated words. The overlays are plain text: no quotation marks, no emoji, no hashtags. Do not state the client's name, gender or any detail the testimonial does not give.
+VOICE: write the overlays in the third person by default (the client is "the buyer", "buyers", "a first-time buyer"; never "I", "my", "me", "we" or "our"). Use the second person ("you", "your") only when speaking to the viewer. First person is reserved for an exact excerpt of the testimonial presented as a quote, and the overlays contain no quotes, so it never appears. Example: not "He Found a Great Home Within My Budget" but "Found a home within the buyer's budget".
+EVIDENCE: every overlay, the opening hook and the final takeaway included, must be supported by something the testimonial actually says. Do not state or imply a broader promise than this one review supports. Example: not "Expert guidance turns your first home into a great deal" but "Guidance through a first home purchase". Do not claim savings, discounts, speed, awards or any result it does not state. Each overlay reads as one natural phrase, never a run of unpunctuated words. The overlays are plain text: no quotation marks, no emoji, no hashtags. Do not state the client's name, gender or any detail the testimonial does not give.
 Reply with ONE JSON object and nothing else:
 {"value_provided":["..."],"unspoken_need":{"primary":"...","secondary":"..."},"really_saying":"...","hook":"...","value_overlays":["..."],"emotional":"...","takeaway":"..."}`;
 
 const words = (t) => String(t || "").trim().split(/\s+/).filter(Boolean).length;
+// First person is never used in an overlay (Sam, Nov 28, 2026): the overlays are plain text with no quotes, and first person is reserved for exact quoted excerpts.
+const FIRST_PERSON = /\b(?:i|i['’](?:m|ve|d|ll)|me|my|mine|myself|we|we['’](?:re|ve|ll)|our|ours|ourselves|us)\b/i;
+const voiceProblem = (t) => FIRST_PERSON.test(String(t || ""));
 const clean = (t) => String(t == null ? "" : t).replace(/["“”]/g, "").replace(/\s+/g, " ").trim();
 
 function userMessage({ reviewText, source, count }) {
@@ -39,6 +43,8 @@ function validate(raw, count) {
   const use = value.slice(0, count);
   if (use.some((v) => words(v) > 8)) bad("A value overlay was longer than eight words.");
   if (!emotional || words(emotional) > 12 || !takeaway || words(takeaway) > 10) bad("The closing overlays could not be written.");
+  const spoken = [hook, emotional, takeaway, ...use];
+  if (spoken.some(voiceProblem)) bad("An overlay was written in the first person.");
   const list = (a) => (Array.isArray(a) ? a.map(clean).filter(Boolean).slice(0, 5) : []);
   return {
     hook, value: use, emotional, takeaway,
@@ -65,13 +71,19 @@ function needed(template, narrative, intake) {
 async function generate({ narrative, intake, count, anthropicKey, callFn }) {
   const call = callFn || require("./agent-marketing-plan-lib").callClaudeText;
   const n = Math.max(1, Math.min(5, Number(count) || 3));
-  let raw;
-  try {
-    const text = await call(SYSTEM, userMessage({ reviewText: intake.reviewText, source: /^other/i.test(String(intake.source || "")) ? "" : intake.source, count: n }), anthropicKey, [], { maxTokens: 1500 });
-    raw = require("./agent-marketing-plan-lib").extractJsonObject(text);
-  } catch (e) { throw Object.assign(new Error("The text overlays could not be written. Please try again."), { code: "overlays_failed", cause: String(e && e.message).slice(0, 160) }); }
-  const v = validate(raw, n);
-  return { forKey: overlayKey(narrative, intake), at: new Date().toISOString(), ...v, calls: 1 };
+  const ask = async (extra) => {
+    try {
+      const text = await call(SYSTEM, userMessage({ reviewText: intake.reviewText, source: /^other/i.test(String(intake.source || "")) ? "" : intake.source, count: n }) + (extra || ""), anthropicKey, [], { maxTokens: 1500 });
+      return validate(require("./agent-marketing-plan-lib").extractJsonObject(text), n);
+    } catch (e) { if (e && e.code === "overlays_failed") throw e; throw Object.assign(new Error("The text overlays could not be written. Please try again."), { code: "overlays_failed", cause: String(e && e.message).slice(0, 160) }); }
+  };
+  let v, calls = 1;
+  try { v = await ask(""); } catch (e) {
+    // One more try when the reply broke a voice or length rule (it is told which); a second failure is reported, never used.
+    if (!(e && e.code === "overlays_failed" && /first person|longer than/.test(e.message))) throw e;
+    calls = 2; v = await ask(`\n\nYour last reply was refused: ${e.message} Rewrite all of it: third person (or "you" to the viewer), no "I", "my", "me", "we" or "our", value overlays of at most eight words.`);
+  }
+  return { forKey: overlayKey(narrative, intake), at: new Date().toISOString(), ...v, calls };
 }
 
 /** How many scenes speak the client's review (the value overlays are written for exactly that many, up to five). */
@@ -92,4 +104,45 @@ function applyToScenes(scenes, ov, reviewText, line) {
   });
 }
 
-module.exports = { reviewSceneCount, applyToScenes, SYSTEM, userMessage, validate, overlayKey, needed, generate };
+
+const LIMITS = { hook: [3, 12], value: [1, 8], takeaway: [1, 10], emotional: [1, 12] };
+/** The words of a field: "hook", "value:0", "takeaway" or "emotional". */
+function fieldText(ov, field) { const m = /^value:(\d+)$/.exec(field); return m ? (ov.value || [])[Number(m[1])] : ov[field]; }
+/** A subscriber's shortened or edited overlay: same limits and voice as the written ones. Throws code "overlay_invalid" with a message the page shows. */
+function checkEdit(field, text) {
+  const key = /^value:\d+$/.test(field) ? "value" : field, lim = LIMITS[key];
+  const t = clean(text);
+  const bad = (m) => { throw Object.assign(new Error(m), { code: "overlay_invalid" }); };
+  if (!lim) bad("That overlay can't be edited.");
+  const w = words(t);
+  if (w < lim[0]) bad("The overlay is empty or too short.");
+  if (w > lim[1]) bad(`The overlay can be at most ${lim[1]} words.`);
+  if (voiceProblem(t)) bad("Write the overlay in the third person, or speak to the viewer as \"you\". First person is only for exact quotes.");
+  return t;
+}
+function setField(ov, field, text) {
+  const m = /^value:(\d+)$/.exec(field);
+  if (m) { const value = (ov.value || []).slice(); value[Number(m[1])] = text; return { ...ov, value }; }
+  return { ...ov, [field]: text };
+}
+/** The fields each slot owns. */
+const SLOT_FIELDS = (slot) => (slot.field === "hook" ? ["hook"] : slot.field === "value" ? ["value:" + slot.index] : ["takeaway", "emotional"]);
+
+/**
+ * mergeApproved(current, draft, fit, slots) → { overlays, applied: [slotId], kept: [slotId] }
+ * A slot of the draft replaces the approved one only when it fits every export format; a slot that does not fit keeps its current approved overlay.
+ */
+function mergeApproved(current, draft, fit, slots) {
+  let out = { ...current }; const applied = [], kept = [];
+  for (const sl of slots) {
+    const ok = fit && fit.slots && fit.slots[sl.id] && fit.slots[sl.id].ok;
+    const differs = SLOT_FIELDS(sl).some((f) => fieldText(draft, f) !== fieldText(current, f));
+    if (!differs) continue;
+    if (!ok) { kept.push(sl.id); continue; }
+    for (const f of SLOT_FIELDS(sl)) out = setField(out, f, fieldText(draft, f));
+    applied.push(sl.id);
+  }
+  return { overlays: out, applied, kept };
+}
+
+module.exports = { voiceProblem, checkEdit, setField, fieldText, mergeApproved, LIMITS, SLOT_FIELDS, reviewSceneCount, applyToScenes, SYSTEM, userMessage, validate, overlayKey, needed, generate };

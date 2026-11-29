@@ -99,6 +99,52 @@ async function runPlan({ id, userId, deps }) {
 const STORYBOARD_FIELDS = ["scenes", "scenesFor", "scenesStale", "hook", "editorialAngle", "claimsToVerify", "storyboard", "notice", "noticeOverlay", "sourceCredit", "reviewOverlays"];
 const STORYBOARD_STALE_MS = 6 * 60 * 1000;
 
+/** The fit check of a review reel's overlays (null when the renderer can't be asked right now: the render step checks again before it starts). */
+async function fitOf(project, narrative, ov, d) {
+  const fitLib = require("./agent-marketing-overlay-fit-lib");
+  try {
+    const labels = require("./agent-marketing-series-lib").cardLabels(project.template, project.intake, narrative);
+    return await fitLib.check({ ov, labels, reviewText: project.intake.reviewText, scenes: narrative.scenes, measureFn: d && d.measureFn });
+  } catch (e) { if (e && e.code === "fit_unavailable") return null; throw e; }
+}
+
+/**
+ * runOverlayRewrite({ id, userId, deps }) → { state: "ready" | "error" | "skipped", code? }
+ * "Rewrite overlays" (Sam, Nov 28, 2026): writes a NEW overlay draft for the subscriber to review. Only the draft (narrative.overlayDraft) is written: the approved
+ * narration, scene order, images, the client's exact review, the source and the rating, and the overlays now approved are not touched. One AI call; the draft is
+ * measured in every export format, and each scene that doesn't fit is flagged. The subscriber keeps the current overlays or approves the replacements.
+ */
+async function runOverlayRewrite({ id, userId, deps }) {
+  const d = deps || {};
+  const supabase = d.supabase || defaultSupabase();
+  const env = d.env || process.env;
+  const now = d.now == null ? Date.now() : d.now;
+  const r = await supabase("GET", "agent_marketing_projects", null, `?id=eq.${id}&user_id=eq.${userId}&select=*&limit=1`);
+  const project = Array.isArray(r.data) ? r.data[0] : null;
+  if (!project) return { state: "skipped", code: "not_found" };
+  const ovLib = require("./agent-marketing-review-overlays-lib");
+  const approved = project.narrative_approved, working = project.narrative && typeof project.narrative === "object" ? project.narrative : {};
+  if (project.template !== "agent_review_highlights" || !approved || !approved.reviewOverlays || ovLib.needed(project.template, approved, project.intake)) return { state: "skipped", code: "not_ready" };
+  if (["rendering", "done", "queued"].includes(project.status)) return { state: "skipped", code: "locked" };
+  const prev = working.overlayDraft;
+  if (prev && prev.status === "building" && now - Number(prev.startedAt || 0) < STORYBOARD_STALE_MS) return { state: "skipped", code: "in_progress" };
+  const patchWorking = (fields) => supabase("PATCH", "agent_marketing_projects", { narrative: { ...working, ...fields }, updated_at: new Date().toISOString() }, `?id=eq.${id}&user_id=eq.${userId}`);
+  const anthropicKey = d.anthropicKey !== undefined ? d.anthropicKey : env.ANTHROPIC_API_KEY;
+  if (!anthropicKey && !d.callFn) { await patchWorking({ overlayDraft: { status: "error", error: "Planning is not configured." } }); return { state: "error", code: "not_configured" }; }
+  await patchWorking({ overlayDraft: { status: "building", startedAt: now } });
+  try {
+    const count = ovLib.reviewSceneCount(approved.scenes, project.intake.reviewText);
+    const gen = await ovLib.generate({ narrative: approved, intake: project.intake, count, anthropicKey, ...(d.callFn ? { callFn: d.callFn } : {}) });
+    const fit = await fitOf(project, { ...approved, reviewOverlays: gen }, gen, d);
+    await patchWorking({ overlayDraft: { status: "ready", forKey: gen.forKey, at: gen.at, hook: gen.hook, value: gen.value, emotional: gen.emotional, takeaway: gen.takeaway, analysis: gen.analysis, fit, fitChecked: !!fit } });
+    return { state: "ready" };
+  } catch (err) {
+    console.error(`[agent-marketing-overlays] project ${id} rewrite failed:`, err.message);
+    try { await patchWorking({ overlayDraft: { status: "error", error: err.code === "overlays_failed" ? err.message : "We couldn't write new overlays. Your current overlays are unchanged." } }); } catch (e) { /* the page offers a retry */ }
+    return { state: "error", code: err.code || "overlays_error" };
+  }
+}
+
 /**
  * runStoryboard({ id, userId, deps }) → { state: "ready" | "error" | "skipped", code? }
  * Nov 15, 2026 (Sam): the complete-source Writer writes narration only. Once the subscriber APPROVES it, the existing storyboard step plans the scenes from exactly
@@ -132,6 +178,8 @@ async function runStoryboard({ id, userId, deps }) {
       const intake = project.intake, count = ovLib.reviewSceneCount(rebuilt.scenes, intake.reviewText);
       const ov = await ovLib.generate({ narrative: rebuilt, intake, count, anthropicKey, ...(d.callFn ? { callFn: d.callFn } : {}) });
       const line = require("./agent-marketing-series-lib").cardLabels(project.template, intake).review.line;
+      // The words are measured at their approved size in every export format; a scene whose overlay does not fit is flagged on the storyboard and keeps the render from starting.
+      ov.fit = await fitOf(project, { ...rebuilt, reviewOverlays: ov }, ov, d);
       rebuilt = { ...rebuilt, reviewOverlays: ov, scenes: ovLib.applyToScenes(rebuilt.scenes, ov, intake.reviewText, line), storyboard: { ...(rebuilt.storyboard || {}), overlayCalls: 1 } };
     }
     const fromRebuilt = Object.fromEntries(STORYBOARD_FIELDS.filter((k) => k in rebuilt).map((k) => [k, rebuilt[k]]));
@@ -144,4 +192,4 @@ async function runStoryboard({ id, userId, deps }) {
   }
 }
 
-module.exports = { planStart, runPlan, runStoryboard, writeNarrative, errorNarrative };
+module.exports = { planStart, runPlan, runStoryboard, runOverlayRewrite, writeNarrative, errorNarrative };

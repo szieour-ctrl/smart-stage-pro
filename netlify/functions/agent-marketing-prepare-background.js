@@ -327,6 +327,14 @@ exports.handler = async (event) => {
     if (require("./lib/agent-marketing-series-lib").isSeriesTemplate(project.template)) {
       if (am.storyboardNeeded(narrative)) return await fail(job, "The scenes for this script haven't been reviewed yet. Open the storyboard, review the scenes, then render again."), { statusCode: 200, body: "" };
       if (require("./lib/agent-marketing-review-overlays-lib").needed(project.template, narrative, project.intake)) return await fail(job, "The text overlays for this review haven't been prepared yet. Open the storyboard, review it, then render again."), { statusCode: 200, body: "" };
+      // Overlays are checked against the space of every format of THIS render, at the approved size, before anything is made (Sam, Nov 28, 2026): one that does not fit stops the job and names the scene.
+      if (project.template === "agent_review_highlights" && project.intake && String(project.intake.reviewText || "").trim()) {
+        try {
+          const fitLib = require("./lib/agent-marketing-overlay-fit-lib");
+          const fit = await fitLib.check({ ov: narrative.reviewOverlays, labels: require("./lib/agent-marketing-series-lib").cardLabels(project.template, project.intake, narrative), reviewText: project.intake.reviewText, scenes: narrative.scenes, formats: job.formats });
+          if (!fit.ok) return await fail(job, `${fit.problems.join(". ")}. Open the storyboard, shorten the overlay or rewrite it, then render again.`), { statusCode: 200, body: "" };
+        } catch (e) { return await fail(job, e && e.code === "fit_unavailable" ? "The text fit check isn't available right now. Please try rendering again in a moment." : "The text overlays could not be checked. Please try again."), { statusCode: 200, body: "" }; }
+      }
     } else if (require("./lib/agent-marketing-b1-evidence-lib").enabled() && am.storyboardNeeded(narrative)) {
       await patchJob(job.id, { step: "Planning the scenes from your script" });
       let rebuilt;

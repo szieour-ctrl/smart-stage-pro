@@ -165,3 +165,27 @@ test("Local Market Insider with valid web evidence still prepares, with its sour
   assert.strictEqual(m.scenes[0].data.kind, "Market Update");
   assert.strictEqual(m.scenes[0].data.market, "Roseville");
 });
+
+test("Agent Review Highlights: the cards that carry the client's words name the source and rating; no card re-cases or trims the quote", async () => {
+  const intake = { ...seriesIntake("agent_review_highlights"), source: "Zillow", rating: "Source rating", ratingValue: 5, reviewText: SENT[2] + " " + SENT[3] };
+  const project = approvedProject("agent_review_highlights", intake);
+  const job = await run(project);
+  assert.strictEqual(job.status, "rendering", job.error);
+  const m = W.sent.body.manifest;
+  assert.deepStrictEqual(manifestLib.validateManifest(m).errors, []);
+  assert.strictEqual(m.scenes[0].data.kind, "Client review");
+  const reviewCards = m.scenes.filter((sc) => sc.data && sc.data.support === "Zillow · five-star review");
+  assert.deepStrictEqual(reviewCards.map((sc) => sc.n), [3, 4], "the two scenes that speak the review");
+  for (const sc of reviewCards) { assert.deepStrictEqual(sc.data.headline, ["What a", "Client Said"]); assert.strictEqual(sc.data.statement, ""); }
+  // the words of the review stay in the narration and captions, word for word
+  assert.ok(m.narration_text.includes(SENT[2]) && m.narration_text.includes(SENT[3]));
+  assert.ok(!JSON.stringify(m.scenes.map((sc) => sc.data)).includes("Warm and Patient"), "no fragment of the quote is shown as a headline");
+});
+
+test("a review without a rating says 'Client review' with its source, and the rating is never invented", () => {
+  const a = series.cardLabels("agent_review_highlights", { angle: "highlight", source: "Google", rating: "No rating", reviewText: "Great agent to work with every single time." });
+  assert.strictEqual(a.review.line, "Google Client review");
+  const b = series.cardLabels("agent_review_highlights", { angle: "highlight", source: "Other supported source", rating: "Source rating", ratingValue: 4, reviewText: "Great agent to work with every single time." });
+  assert.strictEqual(b.review.line, "four-star review");
+  assert.strictEqual(series.cardLabels("meet_your_agent", { angle: "introduce" }).review, undefined);
+});

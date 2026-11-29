@@ -110,3 +110,18 @@ test("runStoryboard: plans the scenes from the approved words in the existing st
     } finally { planLib.rebuildApprovedStoryboard = orig; }
   });
 });
+
+test("runStoryboard: an edited script (series reels) gets its scenes planned in the page's storyboard step, so approved scenes are the rendered scenes", async () => {
+  await withDev(async () => {
+    seed(); const approved = { source: "edited", narrationTagged: DRAFT, captionText: DRAFT, scenes: [{ index: 0, narrationExcerpt: "old" }], status: "ready" };
+    rows[0].narrative = { ...approved }; rows[0].narrative_approved = { ...approved };
+    const orig = planLib.rebuildApprovedStoryboard;
+    planLib.rebuildApprovedStoryboard = async (a) => ({ ...a.narrative, scenes: [{ index: 0, narrationExcerpt: "new" }, { index: 1, narrationExcerpt: "new2" }], scenesFor: am.narrationKey(a.narrative.narrationTagged) });
+    try {
+      const r = await runLib.runStoryboard({ id: ID, userId: U1, deps: { supabase: fakeSupabase, env: process.env, anthropicKey: "k" } });
+      assert.strictEqual(r.state, "ready");
+      assert.deepStrictEqual(rows[0].narrative.scenes, rows[0].narrative_approved.scenes, "the shown storyboard and the approved one are the same");
+      assert.strictEqual(rows[0].narrative.scenes.length, 2);
+    } finally { planLib.rebuildApprovedStoryboard = orig; }
+  });
+});

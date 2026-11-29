@@ -148,6 +148,15 @@ function eventWhen(e) {
   return [day, niceTime(e.time)].filter(Boolean).join(" \u00b7 ");
 }
 
+/** True when the excerpt contains a run of five or more consecutive words of the review (so it is speaking the client's own words). */
+function isReviewScene(excerpt, reviewText) {
+  const norm = (t) => String(t || "").toLowerCase().replace(/\[[^\]]*\]/g, " ").replace(/[^a-z0-9']+/g, " ").trim().split(/\s+/).filter(Boolean);
+  const e = norm(excerpt), r = norm(reviewText);
+  if (e.length < 5 || r.length < 5) return false;
+  const grams = new Set(); for (let i = 0; i + 5 <= r.length; i++) grams.add(r.slice(i, i + 5).join(" "));
+  for (let i = 0; i + 5 <= e.length; i++) if (grams.has(e.slice(i, i + 5).join(" "))) return true;
+  return false;
+}
 /**
  * plan(narrative, intake, figures) → { scenes[], derived[], reasons[], problems[] }
  * Each scene: { composition, narrative_role, branding, data, claims[], reason }. Windows, images and audio are added later.
@@ -168,6 +177,9 @@ function plan(narrative, intake, figures, opts) {
     } else if (last) {
       const c = closingHeadline(s.narrationExcerpt);
       out.push({ ...base, composition: "closing_headline_focus", data: { headline: c.headline, support: c.support || capSupport(narrative.cta && narrative.cta.text) || "", tagline: opts && opts.series ? (opts.series.tagline || "") : eventReel ? "Local Life · Community" : "Pricing · Condition · Competition" }, reason: "Closing scene: the agent's low-pressure invitation with full branding." });
+    } else if (opts && opts.series && opts.series.review && isReviewScene(s.narrationExcerpt, opts.series.review.text)) {
+      // The client's words are in the narration and the captions, word for word. The card names the source and rating (built from the subscriber's answers); it never re-cases or trims the quote.
+      out.push({ ...base, composition: "expert_takeaway", data: { headline: headlineLines("What a Client Said"), statement: "", support: opts.series.review.line }, reason: "A scene that carries the client's review: its card names the source and rating." });
     } else if (hits.length === 1) {
       const f = hits[0], t = (KEY_TEMPLATES[f.key] || {})[f.group];
       const unit = t ? t.unit : /%/.test(f.display) ? "%" : "";

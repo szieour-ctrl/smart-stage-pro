@@ -194,7 +194,17 @@ function cardLabels(template, intake) {
   const a = s.angles[i.angle] || {};
   const title = String(i.publicTitle || "").trim() || suggestTitle(template, { angle: i.angle, audience: i.audience, topic: i.topic });
   const aud = i.audience && !/^general/i.test(i.audience) ? i.audience : "";
-  return { title: title.slice(0, 60), kind: (i.topic || aud || a.label || "Introduction").slice(0, 40), eyebrow: s.label, tagline: "" };
+  const out = { title: title.slice(0, 60), kind: (i.topic || aud || a.label || "Introduction").slice(0, 40), eyebrow: s.label, tagline: "" };
+  // Agent Review Highlights (Nov 28, 2026): the cards that carry the client's words show where the review was published and its rating, built here from the
+  // subscriber's own answers, never from the script. The rating is spelled out ("five-star"), so no digit appears that has no source.
+  if (template === "agent_review_highlights" && String(i.reviewText || "").trim()) {
+    const WORDS = ["", "one", "two", "three", "four", "five"], n = Math.round(Number(i.ratingValue));
+    const src = /^other/i.test(String(i.source || "")) ? "" : String(i.source || "").trim();
+    const rated = i.rating === "Source rating" && n >= 1 && n <= 5;
+    out.kind = "Client review";
+    out.review = { text: String(i.reviewText), line: rated ? `${src ? src + " · " : ""}${WORDS[n]}-star review` : `${src ? src + " " : ""}Client review`.trim() };
+  }
+  return out;
 }
 
 function suggestTitle(template, clean) {

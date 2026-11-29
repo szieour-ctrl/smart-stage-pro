@@ -115,7 +115,8 @@ async function runStoryboard({ id, userId, deps }) {
   const project = Array.isArray(r.data) ? r.data[0] : null;
   if (!project) return { state: "skipped", code: "not_found" };
   const approved = project.narrative_approved, working = project.narrative && typeof project.narrative === "object" ? project.narrative : {};
-  if (!approved || !approved.narrationTagged || approved.engine !== am.WRITER_ENGINE) return { state: "skipped", code: "not_needed" };
+  // An edited script (series reels save as "edited") is planned here too, so the scenes the subscriber approves are the scenes that render; otherwise the render step re-plans them unseen.
+  if (!approved || !approved.narrationTagged || (approved.engine !== am.WRITER_ENGINE && approved.source !== "edited")) return { state: "skipped", code: "not_needed" };
   if (!am.storyboardNeeded(approved)) return { state: "skipped", code: "current" };   // scenes already planned for these exact words
   if (working.storyboardStatus === "building" && now - Number(working.storyboardStartedAt || 0) < STORYBOARD_STALE_MS) return { state: "skipped", code: "in_progress" };
   const patchWorking = (fields) => supabase("PATCH", "agent_marketing_projects", { narrative: { ...working, ...fields }, updated_at: new Date().toISOString() }, `?id=eq.${id}&user_id=eq.${userId}`);

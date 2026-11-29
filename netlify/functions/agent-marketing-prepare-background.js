@@ -322,7 +322,11 @@ exports.handler = async (event) => {
     // Nov 14, 2026 (Sam, Option 2 beta; article-led switch only): an approved script that no longer matches the scenes it carries gets its storyboard rebuilt from the
     // approved words, with ONE planning call. The narration is never changed. If the storyboard cannot be built the job stops with an explicit, retryable error and
     // the earlier scenes are NOT used. An unchanged script keeps its storyboard and makes no call.
-    if (require("./lib/agent-marketing-b1-evidence-lib").enabled() && am.storyboardNeeded(narrative)) {
+    // Nov 28, 2026 (Sam): a series reel renders the storyboard the subscriber approved, exactly as saved. It never makes a planning call here; scenes that do not match the
+    // approved words stop the job so the storyboard is reviewed again.
+    if (require("./lib/agent-marketing-series-lib").isSeriesTemplate(project.template)) {
+      if (am.storyboardNeeded(narrative)) return await fail(job, "The scenes for this script haven't been reviewed yet. Open the storyboard, review the scenes, then render again."), { statusCode: 200, body: "" };
+    } else if (require("./lib/agent-marketing-b1-evidence-lib").enabled() && am.storyboardNeeded(narrative)) {
       await patchJob(job.id, { step: "Planning the scenes from your script" });
       let rebuilt;
       try { rebuilt = await planLib.rebuildApprovedStoryboard({ project, narrative, anthropicKey: process.env.ANTHROPIC_API_KEY }); }
@@ -331,7 +335,7 @@ exports.handler = async (event) => {
       try { kept = await supabase("PATCH", "agent_marketing_projects", { narrative_approved: rebuilt }, `?id=eq.${project.id}&user_id=eq.${job.user_id}`); } catch (e) { kept = null; }
       if (!kept || kept.status < 200 || kept.status >= 300) return await fail(job, "The scene plan could not be saved. Your script is unchanged. Please try again."), { statusCode: 200, body: "" };
       narrative = rebuilt;
-    } else {
+    } else if (!require("./lib/agent-marketing-series-lib").isSeriesTemplate(project.template)) {
       // A script approved before its scene text was re-matched to an edited narration is re-matched here (the words and their order are the narration's own).
       narrative = { ...narrative, scenes: require("./lib/agent-marketing-timing-lib").realignScenes(narrative.scenes, narrative.narrationTagged).scenes };
     }

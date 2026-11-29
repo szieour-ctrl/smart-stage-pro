@@ -67,3 +67,20 @@ test("development deploy: no server-to-server call; the page is told to start pr
     assert.strictEqual((await call("smartstagepro.com", { jobId: job.id, retry: true })).status, 409);
   });
 });
+
+test("a script edited after approval must be approved again, and a series storyboard must be planned for the approved words, before any render starts", async () => {
+  const am = require("../netlify/functions/lib/agent-marketing-lib");
+  const host = "smartstagepro.com";
+  await withEnv({ AGENT_MARKETING_B1_EVIDENCE: "", SUPABASE_URL: "https://dnpaenpwdhjmslymgkse.supabase.co" }, async () => {
+    reset(); db.agent_marketing_projects[0].status = "narrative_ready";
+    let r = await call(host, { projectId: P1, formats: ["9x16"], advertisingConfirmed: true });
+    assert.deepStrictEqual([r.status, r.json.code], [409, "reapprove"]);
+    reset(); Object.assign(db.agent_marketing_projects[0], { template: "meet_your_agent", narrative_approved: { source: "edited", narrationTagged: "[warm] Hello there friend.", scenesFor: "stale", scenes: [] } });
+    r = await call(host, { projectId: P1, formats: ["9x16"], advertisingConfirmed: true });
+    assert.deepStrictEqual([r.status, r.json.code], [409, "storyboard_review"]);
+    assert.strictEqual(db.agent_marketing_jobs.length, 0, "no job was created");
+    reset(); Object.assign(db.agent_marketing_projects[0], { template: "meet_your_agent", narrative_approved: { source: "edited", narrationTagged: "[warm] Hello there friend.", scenesFor: am.narrationKey("[warm] Hello there friend."), scenes: [] } });
+    r = await call(host, { projectId: P1, formats: ["9x16"], advertisingConfirmed: true });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+  });
+});

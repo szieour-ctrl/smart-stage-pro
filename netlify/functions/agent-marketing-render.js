@@ -101,12 +101,15 @@ exports.handler = async (event) => {
   }
 
   if (!am.UUID_RE.test(String(b.projectId || ""))) return reply(400, { error: "Missing projectId" });
-  const pr = await supabase("GET", "agent_marketing_projects", null, `?id=eq.${b.projectId}&user_id=eq.${userId}&select=id,template,formats,music,narrative_approved_at,status&limit=1`);
+  const pr = await supabase("GET", "agent_marketing_projects", null, `?id=eq.${b.projectId}&user_id=eq.${userId}&select=id,template,formats,music,narrative_approved_at,status,narrative_approved&limit=1`);
   const project = Array.isArray(pr.data) ? pr.data[0] : null;
   if (!project) return reply(404, { error: "Project not found" });
   // The confirmation keeps one field for every template; only its wording follows the Reel (a professional introduction or education Reel states no market statistics).
   if (b.advertisingConfirmed !== true) return reply(400, { error: require("./lib/agent-marketing-series-lib").isSeriesTemplate(project.template) ? "Please confirm that the statements in this Reel are accurate and that you approve it for publication." : "Please confirm that the market statistics and claims in this Reel are accurate and comply with applicable advertising requirements." });
   if (!project.narrative_approved_at) return reply(400, { error: "Approve the narration first." });
+  // Nov 28, 2026 (Sam): a script edited after approval must be approved again, and a series reel renders only a storyboard that was planned for its approved words.
+  if (["draft", "narrative_ready"].includes(project.status)) return reply(409, { error: "You changed this script after approving it. Approve it again and review the storyboard before rendering.", code: "reapprove" });
+  if (require("./lib/agent-marketing-series-lib").isSeriesTemplate(project.template) && am.storyboardNeeded(project.narrative_approved)) return reply(409, { error: "The scenes for this script haven't been reviewed yet. Open the storyboard, review the scenes, then render.", code: "storyboard_review" });
   let formats = Array.isArray(b.formats) && b.formats.length ? b.formats : project.formats;
   formats = am.FORMATS.filter((f) => formats.includes(f) && (project.formats || []).includes(f));
   if (!formats.length) return reply(400, { error: "Choose 9:16, 16:9 or both." });

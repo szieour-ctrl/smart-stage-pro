@@ -189,3 +189,46 @@ test("a review without a rating says 'Client review' with its source, and the ra
   assert.strictEqual(b.review.line, "four-star review");
   assert.strictEqual(series.cardLabels("meet_your_agent", { angle: "introduce" }).review, undefined);
 });
+
+// ── Nov 28, 2026 (Sam): render uses the saved, approved storyboard and makes no new planning call ──
+test("regression: the render manifest carries the approved scenes, in order, with no planning call", async () => {
+  const intake = { ...seriesIntake("agent_review_highlights"), source: "Zillow", rating: "Source rating", ratingValue: 5, reviewText: SENT[2] + " " + SENT[3] };
+  const project = approvedProject("agent_review_highlights", intake);
+  project.narrative_approved = { ...project.narrative_approved, source: "edited", scenesFor: require("../netlify/functions/lib/agent-marketing-lib").narrationKey(project.narrative_approved.narrationTagged) };
+  const approvedScenes = project.narrative_approved.scenes.map((sc) => ({ index: sc.index, excerpt: sc.narrationExcerpt }));
+  const orig = planLib.rebuildApprovedStoryboard; let planCalls = 0;
+  planLib.rebuildApprovedStoryboard = async () => { planCalls++; throw new Error("no planning call at render"); };
+  try {
+    const job = await run(project);
+    assert.strictEqual(job.status, "rendering", job.error);
+    assert.strictEqual(planCalls, 0);
+    const m = W.sent.body.manifest;
+    assert.strictEqual(m.scenes.length, approvedScenes.length, "one manifest scene per approved scene");
+    assert.deepStrictEqual(m.scenes.map((sc) => sc.n), approvedScenes.map((_, i) => i + 1));
+    const words = (t) => String(t).toLowerCase().replace(/\[[^\]]*\]/g, " ").replace(/[^a-z0-9']+/g, " ").trim();
+    let at = 0; const spoken = words(m.narration_text);
+    for (const sc of approvedScenes) { const w = words(sc.excerpt), i = spoken.indexOf(w, at); assert.ok(i >= 0, "approved excerpt is spoken in order: " + sc.excerpt); at = i + w.length; }
+  } finally { planLib.rebuildApprovedStoryboard = orig; }
+});
+
+test("regression: scenes that were not planned for the approved words stop the series render; nothing is re-planned", async () => {
+  const project = approvedProject("meet_your_agent", seriesIntake("meet_your_agent"));
+  project.narrative_approved = { ...project.narrative_approved, source: "edited", scenesFor: "stale" };
+  const orig = planLib.rebuildApprovedStoryboard; let planCalls = 0;
+  planLib.rebuildApprovedStoryboard = async () => { planCalls++; return project.narrative_approved; };
+  try {
+    const job = await run(project);
+    assert.strictEqual(job.status, "error");
+    assert.match(job.error, /haven't been reviewed/);
+    assert.strictEqual(planCalls, 0);
+    assert.strictEqual(W.sent, null, "nothing reached the renderer");
+  } finally { planLib.rebuildApprovedStoryboard = orig; }
+});
+
+test("the page plans and waits for the storyboard of a series reel, and Continue to visuals waits while it is being built", () => {
+  const html = require("fs").readFileSync(path.join(__dirname, "..", "agent-marketing.html"), "utf8");
+  assert.match(html, /SERIES_TEMPLATES\.indexOf\(a\.json\.project\.template\) >= 0\) startBoard\(\)/);
+  assert.match(html, /\$\("toImagesBtn"\)\.disabled = !!state\.boardBuilding;/);
+  assert.match(html, /n\.storyboardStatus === "ready"/);
+  for (const k of Object.keys(series.TEMPLATES)) assert.ok(html.includes('"' + k + '"'), k + " is in the page's series list");
+});

@@ -333,7 +333,7 @@ exports.handler = async (event) => {
     if (q.charged && b.confirmCharge !== true) return reply(402, { error: "This image costs extra.", code: "confirm_charge", credits: q.credits });
     const st = img.settings();
     if (reviseBaseAsset && !(typeof b.description === "string" && b.description.trim())) return reply(400, { error: "Use Elaborate with AI first so we can describe the change.", code: "description_needed" });
-    let prompt = reviseBaseAsset ? img.buildRevisionPrompt({ instruction: scenePrompt }) : img.buildFormatPrompt({ kind, scenePrompt, format, framing: target.scene.framing && target.scene.framing[format], people: img.peopleAllowedFor(project) });
+    let prompt = reviseBaseAsset ? img.buildRevisionPrompt({ instruction: scenePrompt }) : img.buildFormatPrompt({ kind, scenePrompt, format, framing: target.scene.framing && target.scene.framing[format], people: img.peopleAllowedFor(project), facing: require("./lib/agent-marketing-series-lib").isSeriesTemplate(project.template) && img.isEdgeScene(project.narrative, sceneIndex) });
     if (referenceKeys && poseUsed && poseUsed.id) prompt = poseLib.promptWithPose(prompt, poseUsed);
 
     // Charge first (only for extras); refunded by the worker or the stale check if the image never arrives.

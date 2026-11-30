@@ -153,7 +153,15 @@ function pickReferenceKey(profileRow) {
 const TALL_SIZE = "1440x2560";
 const TALL_RULES = "Tall vertical 9:16 portrait-orientation composition. Text will be laid over the top 45% of the frame, so keep that whole upper area calm and simple: soft wall, sky, window light or blurred background only, with no objects, props, plants or strong edges in it. That upper area must be one continuous surface edge to edge: no window frames, door frames, curtains, shelves, corners or any vertical edge or change of brightness crossing it, especially near the left and right sides. Place the main subject and every key detail in the band between 48% and 78% of the frame height, and keep the lower fifth calm and uncluttered (captions sit there).";
 const TALL_AGENT_RULES = "Tall vertical 9:16 portrait-orientation photograph shot like a real editorial photo, NOT a headshot. Text will be laid over the top 45% of the frame, so keep that whole upper area calm and simple: soft sky, wall or blurred background only, one continuous surface edge to edge with no objects, strong edges or vertical lines in it. Show the person standing or seated naturally, full length or at least to the knees, with their head and body inside the band between 48% and 85% of the frame height, centred horizontally, with the surrounding environment visible around them. Keep the lower fifth calm and uncluttered (captions sit there).";
-function buildFormatPrompt({ kind, scenePrompt, format, framing, people }) {
+// Nov 29, 2026 (Sam): on the opening and closing cards of a series Reel the picture of the agent may be animated to speak, so the person must face the camera.
+const FACING_RULE = "The person faces the camera, looking straight into the lens as if about to speak to the viewer, waist-up or closer, shoulders relaxed, mouth and both eyes clearly visible and unobstructed. They are not looking down at a desk, notebook or object, and not turned away. Hands may rest naturally but never cover the face.";
+/** True for the first and last scene of the storyboard (the opening and closing cards). */
+const isEdgeScene = (narrative, index) => { const all = allScenes(narrative); return all.length > 1 && (index === all[0].index || index === all[all.length - 1].index); };
+function buildFormatPrompt(o) {
+  const p = buildFormatPromptBase(o);
+  return o && o.facing && o.kind === "agent_scene" ? p + "\n" + FACING_RULE : p;
+}
+function buildFormatPromptBase({ kind, scenePrompt, format, framing, people }) {
   if (format !== "9x16") return buildPrompt({ kind, scenePrompt, people });
   const base = String(scenePrompt || "").replace(/\s+/g, " ").trim().slice(0, 900);
   const note = framing ? String(framing).replace(/\s+/g, " ").trim().slice(0, 300) : "";
@@ -185,4 +193,4 @@ function validTallSize(v) {
   return w + "x" + h;
 }
 
-module.exports = { buildFormatPrompt, tallSize, sizeFor, formatsOf, TALL, FORMATS, TALL_SIZE, CROP_WIDTH, clampCrop, defaultCropX, WIDE, DEFAULT_SIZE, validWideSize, SIZES, IMAGE_SOURCES, STALE_GENERATING_MS, settings, imageScenes, allScenes, plannedKind, slotAssets, quote, buildPrompt, buildRevisionPrompt, peopleAllowedFor, pickReferenceKey, counts, fmtOf, stateOf };
+module.exports = { FACING_RULE, isEdgeScene, buildFormatPrompt, tallSize, sizeFor, formatsOf, TALL, FORMATS, TALL_SIZE, CROP_WIDTH, clampCrop, defaultCropX, WIDE, DEFAULT_SIZE, validWideSize, SIZES, IMAGE_SOURCES, STALE_GENERATING_MS, settings, imageScenes, allScenes, plannedKind, slotAssets, quote, buildPrompt, buildRevisionPrompt, peopleAllowedFor, pickReferenceKey, counts, fmtOf, stateOf };

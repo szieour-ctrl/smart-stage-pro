@@ -1,0 +1,83 @@
+// "My scene image" (Nov 29, 2026, Sam): the opening/closing card shows the subscriber's own approved Image of you, animated, one clip per format.
+const test = require("node:test");
+const assert = require("node:assert");
+const fs = require("fs");
+const L = require("../netlify/functions/lib/agent-marketing-lipsync-lib");
+const S = require("../netlify/functions/lib/agent-marketing-scene-card-lib");
+const img = require("../netlify/functions/lib/agent-marketing-images-lib");
+
+const audio = { key: "agent-marketing-assets/u/p/j/narration.mp3" };
+const LIVE = { HEYGEN_API_KEY: "k", AGENT_MARKETING_HEYGEN_LIVE: "approved" };
+const manifest = () => ({ scenes: [
+  { n: 1, composition: "opening_headline_focus", window: { start: 0, end: 5 }, visual: { image_keys: { "9x16": "i1_tall", "16x9": "i1_wide" } } },
+  { n: 2, composition: "stat_big_number", window: { start: 5, end: 30 }, visual: { image_keys: {} } },
+  { n: 3, composition: "closing_headline_focus", window: { start: 30, end: 40 }, visual: { image_keys: { "9x16": "i3_tall", "16x9": "i3_wide" } } },
+] });
+function rig() {
+  const log = { creates: [], badge: 0, puts: [] }; let v = 0;
+  return { log, deps: {
+    cutExcerpt: async () => Buffer.from("mp3"), put: async (k) => { log.puts.push(k); }, presign: async (k) => `https://s3/${k}`,
+    badgeImage: async (k) => { log.badge++; return k + "_badge"; },
+    heygen: { create: async (a) => { log.creates.push(a); return { videoId: `v${++v}` }; }, get: async (id) => ({ status: "completed", videoUrl: `https://f/${id}.mp4`, duration: 5 }), download: async () => Buffer.from("mp4") },
+    saveState: async () => {}, sleep: async () => {}, now: (() => { let t = 0; return () => (t += 1); })(),
+  } };
+}
+const job = { id: "amj-1", assets: { audio, lipsync: { requested: true } } };
+
+test("scene option: the opening makes one clip per format from its own picture at its own shape; the closing keeps its single shared headshot clip", async () => {
+  const { deps, log } = rig();
+  const r = await L.prepareLipSync({ job, manifest: manifest(), audio, headshotKey: "hs", scene: { roles: ["opening"], formats: ["9x16", "16x9"], images: { 1: { "9x16": "i1_tall", "16x9": "i1_wide" } } }, env: LIVE, deps });
+  assert.strictEqual(log.creates.length, 3);
+  const op = log.creates.filter((c) => /i1_/.test(c.imageUrl));
+  assert.deepStrictEqual(op.map((c) => [c.aspect, c.imageUrl.replace("https://s3/", "")]).sort(), [["16:9", "i1_wide"], ["9:16", "i1_tall"]], "sent exactly as stored, no badge crop");
+  assert.strictEqual(log.creates.filter((c) => c.aspect === "4:5" || c.aspect === "1:1").length, 1);
+  const s1 = r.manifest.scenes[0].lipsync;
+  assert.strictEqual(s1.mode, "scene"); assert.deepStrictEqual(Object.keys(s1.clip_keys).sort(), ["16x9", "9x16"]);
+  assert.ok(r.manifest.scenes[2].lipsync.clip_key && !r.manifest.scenes[2].lipsync.mode);
+  assert.strictEqual(r.report.filter((x) => x.mode === "scene").length, 2);
+});
+test("scene option on both cards is four clips; with no scene choice it is the same two as before", async () => {
+  const a = rig();
+  await L.prepareLipSync({ job, manifest: manifest(), audio, headshotKey: "hs", scene: { roles: ["opening", "closing"], formats: ["9x16", "16x9"], images: { 1: { "9x16": "a", "16x9": "b" }, 3: { "9x16": "c", "16x9": "d" } } }, env: LIVE, deps: a.deps });
+  assert.strictEqual(a.log.creates.length, 4);
+  const b = rig();
+  await L.prepareLipSync({ job, manifest: manifest(), audio, headshotKey: "hs", env: LIVE, deps: b.deps });
+  assert.strictEqual(b.log.creates.length, 2);
+});
+test("scene option with one format selected makes one clip for that card; a missing picture falls back to the normal clip", async () => {
+  const a = rig();
+  await L.prepareLipSync({ job, manifest: manifest(), audio, headshotKey: "hs", scene: { roles: ["opening"], formats: ["16x9"], images: { 1: { "16x9": "b" } } }, env: LIVE, deps: a.deps });
+  assert.strictEqual(a.log.creates.filter((c) => c.imageUrl.endsWith("/b")).length, 1);
+  const b = rig();
+  await L.prepareLipSync({ job, manifest: manifest(), audio, headshotKey: "hs", scene: { roles: ["opening"], formats: ["9x16"], images: {} }, env: LIVE, deps: b.deps });
+  assert.strictEqual(b.log.creates.length, 2);
+});
+test("eligibility: only an approved, finished Image of you in every chosen format; opening is the first scene, closing the last", () => {
+  const narrative = { scenes: [{}, {}, {}, {}] };
+  const row = (i, f, extra) => ({ scene_index: i, status: "approved", asset_key: "k", generation: { state: "done", format: f, kind: "agent_scene" }, ...(extra || {}) });
+  assert.strictEqual(S.sceneIndexFor(narrative, "opening"), 0); assert.strictEqual(S.sceneIndexFor(narrative, "closing"), 3);
+  assert.ok(S.eligible({ narrative, assets: [row(0, "9x16"), row(0, "16x9")], role: "opening", formats: ["9x16", "16x9"] }).ok);
+  assert.match(S.eligible({ narrative, assets: [row(0, "9x16")], role: "opening", formats: ["9x16", "16x9"] }).reason, /16:9/);
+  const concept = row(0, "9x16"); concept.generation.kind = "concept";
+  assert.strictEqual(S.eligible({ narrative, assets: [concept], role: "opening", formats: ["9x16"] }).ok, false);
+  assert.strictEqual(S.eligible({ narrative, assets: [row(0, "9x16", { status: "pending" })], role: "opening", formats: ["9x16"] }).ok, false);
+  assert.deepStrictEqual(S.cleanCards({ opening: "scene", closing: "seated", x: "scene" }), { opening: "scene", closing: "seated" });
+  assert.deepStrictEqual(S.cleanCards({ opening: "bogus" }), {});
+});
+test("Image of you on the opening and closing scenes faces the camera; other scenes and concept images are unchanged", () => {
+  const n = { scenes: [{}, {}, {}] };
+  assert.ok(img.isEdgeScene(n, 0) && img.isEdgeScene(n, 2) && !img.isEdgeScene(n, 1));
+  for (const f of ["9x16", "16x9"]) {
+    assert.ok(img.buildFormatPrompt({ kind: "agent_scene", scenePrompt: "kitchen", format: f, facing: true }).includes(img.FACING_RULE));
+    assert.ok(!img.buildFormatPrompt({ kind: "agent_scene", scenePrompt: "kitchen", format: f }).includes(img.FACING_RULE));
+    assert.ok(!img.buildFormatPrompt({ kind: "concept", scenePrompt: "street", format: f, facing: true }).includes(img.FACING_RULE));
+  }
+});
+test("wiring: renderer gets the clips, the request is checked, the page offers the choice", () => {
+  const prep = require("../netlify/functions/agent-marketing-prepare-background.js");
+  const m = { audio: { narration_key: "n" }, scenes: [{ visual: { image_keys: { "9x16": "i1" } }, lipsync: { mode: "scene", clip_keys: { "9x16": "c1", "16x9": "c2" } } }] };
+  assert.deepStrictEqual([...prep.dispatchKeys(m, "hs")].sort(), ["c1", "c2", "hs", "i1", "n"]);
+  const rd = fs.readFileSync(__dirname + "/../netlify/functions/agent-marketing-render.js", "utf8"), pg = fs.readFileSync(__dirname + "/../agent-marketing.html", "utf8");
+  assert.match(rd, /sceneCard\.eligible/); assert.match(rd, /My scene image is animated with lip sync/);
+  assert.match(pg, /My scene image \(animated\)/); assert.match(pg, /sceneAvail\(/);
+});

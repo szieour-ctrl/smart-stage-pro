@@ -731,9 +731,9 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
         <label class="reel-ok"><input type="checkbox" id="reelLip"> <span>Lip sync (optional, off by default): animate my headshot in the opening and closing so it speaks those lines. Adds a few minutes to your Reel.</span></label>
         <div class="reel-cards hidden" id="reelCards">
           <div class="reel-cards-title">Picture on your opening and closing cards</div>
-          <label class="reel-cards-row"><span>Opening card</span><select id="reelCardOpening"><option value="headshot">Headshot in a circle</option><option value="seated">Seated at desk</option></select></label>
-          <label class="reel-cards-row"><span>Closing card</span><select id="reelCardClosing"><option value="headshot">Headshot in a circle</option><option value="seated">Seated at desk</option></select></label>
-          <div class="note" style="margin-top:6px">Seated at desk is the picture from your Appearance Sheet. With lip sync on, it is the picture that speaks.</div>
+          <label class="reel-cards-row"><span>Opening card</span><select id="reelCardOpening"><option value="headshot">Headshot in a circle</option></select></label>
+          <label class="reel-cards-row"><span>Closing card</span><select id="reelCardClosing"><option value="headshot">Headshot in a circle</option></select></label>
+          <div class="note" style="margin-top:6px">Seated at desk is the picture from your Appearance Sheet. My scene image is the Image of you you approved for that scene, filling the whole card. It appears once you approve an Image of you for the opening or closing scene, and it needs lip sync turned on. Each extra picture that speaks adds a HeyGen clip.</div>
         </div>
         <label class="reel-ok"><input type="checkbox" id="reelOk"> <span id="reelOkText">I confirm the market statistics and claims in this Reel are accurate and comply with applicable advertising requirements.</span></label>
         <div class="actions"><button class="btn gold" type="button" id="reelGo">Make my Reel</button><button class="btn ghost hidden" type="button" id="reelRetry">Retry</button><button class="btn ghost hidden" type="button" id="reelRerender">Re-render</button></div>
@@ -1549,16 +1549,36 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
   }
   // Nov 29, 2026 (Sam): the seated-at-desk picture is offered for the opening and closing cards only when the subscriber has that pose approved on their Appearance Sheet,
   // and only for the series templates (the others have no opening or closing card of this kind). The headshot circle is the default.
+  // Nov 29, 2026 (Sam): per card the picture is the headshot circle (default), the seated-at-desk picture, or "My scene image": the Image of you approved for that scene, animated.
+  function sceneIdxFor(role) {
+    var sc = ((state.project && state.project.narrative && state.project.narrative.scenes) || []), idx = [];
+    sc.forEach(function (x, i) { if (x) idx.push(i); });
+    if (idx.length < 2) return role === "opening" && idx.length ? idx[0] : null;
+    return role === "opening" ? idx[0] : idx[idx.length - 1];
+  }
+  function sceneAvail(role) {
+    var i = sceneIdxFor(role), fmts = (state.project && state.project.formats) || []; if (i == null || !fmts.length) return false;
+    return fmts.every(function (f) { var s = slotOf(i, f); return !!(s && s.approved && s.approved.url && s.approved.kind === "agent_scene"); });
+  }
+  function fillCardSelect(id, role, hasSeated) {
+    var sel = $(id), cur = sel.value, scene = sceneAvail(role), sig = (hasSeated ? "s" : "") + (scene ? "c" : "");
+    if (sel.getAttribute("data-sig") === sig) return;   // nothing changed: leave an open list alone
+    sel.setAttribute("data-sig", sig);
+    sel.innerHTML = '<option value="headshot">Headshot in a circle</option>' + (hasSeated ? '<option value="seated">Seated at desk</option>' : "") + (scene ? '<option value="scene">My scene image (animated)</option>' : "");
+    sel.value = Array.prototype.some.call(sel.options, function (o) { return o.value === cur; }) ? cur : "headshot";
+  }
   function renderCardPick() {
     var box = $("reelCards"); if (!box) return;
     var has = (im.poses || []).some(function (p) { return p.id === "seated_desk"; });
     var series = SERIES_TEMPLATES.indexOf(state.project && state.project.template) >= 0;
-    box.classList.toggle("hidden", !(has && series));
-    if (!(has && series)) { $("reelCardOpening").value = "headshot"; $("reelCardClosing").value = "headshot"; }
+    var show = series && (has || sceneAvail("opening") || sceneAvail("closing"));
+    fillCardSelect("reelCardOpening", "opening", has); fillCardSelect("reelCardClosing", "closing", has);
+    box.classList.toggle("hidden", !show);
   }
   function chosenCards() {
     var box = $("reelCards"); if (!box || box.classList.contains("hidden")) return {};
-    var out = {}; if ($("reelCardOpening").value === "seated") out.opening = "seated"; if ($("reelCardClosing").value === "seated") out.closing = "seated";
+    var out = {}, o = $("reelCardOpening").value, c = $("reelCardClosing").value;
+    if (o === "seated" || o === "scene") out.opening = o; if (c === "seated" || c === "scene") out.closing = c;
     return out;
   }
   async function loadImages() {
@@ -1870,7 +1890,9 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
     if (!$("reelOk").checked) return say("reelMsg", "Please tick the confirmation first.", "err");
     reelBusyUi(true); $("reelRetry").classList.add("hidden"); $("reelOut").classList.add("hidden"); say("reelMsg", "Starting …");
     try {
-      var r = await rapi("POST", "", { projectId: state.project.id, formats: formats, advertisingConfirmed: true, lipSync: !!$("reelLip").checked, cards: chosenCards() });
+      var cardsPick = chosenCards();
+      if ((cardsPick.opening === "scene" || cardsPick.closing === "scene") && !$("reelLip").checked) { reelBusyUi(false); return say("reelMsg", "My scene image is animated with lip sync. Turn lip sync on, or choose another picture for that card.", "err"); }
+      var r = await rapi("POST", "", { projectId: state.project.id, formats: formats, advertisingConfirmed: true, lipSync: !!$("reelLip").checked, cards: cardsPick });
       if (r.status === 409 && r.json.jobId) { reel.job = r.json.jobId; say("reelMsg", "A Reel is already being made for this project; following it …"); return pollReel(); }
       if (!r.ok) { reelBusyUi(false); return say("reelMsg", r.json.error || "Could not start your Reel.", "err"); }
       reel.job = r.json.jobId;

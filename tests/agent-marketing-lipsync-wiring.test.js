@@ -12,13 +12,14 @@ test("page: the Lip sync box exists, starts unchecked, and its value is sent wit
   assert.match(html, /advertisingConfirmed: true, lipSync: !!\$\("reelLip"\)\.checked/);
   assert.match(html, /\$\("reelLip"\)\.disabled = on/);
   // the per-card picture choice: sent with the render request, shown only with an approved seated pose on a series template
-  assert.match(html, /cards: chosenCards\(\)/);
+  assert.match(html, /cards: cardsPick/); assert.match(html, /cardsPick = chosenCards\(\)/);
   assert.match(html, /p\.id === "seated_desk"/);
 });
 test("render endpoint: the request is saved on the job only when lipSync is exactly true; a retry reuses the same job", () => {
   assert.match(render, /\.\.\.\(b\.lipSync === true \? \{ lipsync: \{ requested: true \} \} : \{\}\)/);
-  // the per-card picture choice rides on the same job and keeps only the value "seated"
-  assert.match(render, /b\.cards\[r\] === "seated"/);
+  // the per-card picture choice rides on the same job and keeps only the values "seated" and "scene"
+  assert.match(render, /sceneCard\.cleanCards\(b\.cards\)/);
+  assert.deepStrictEqual(require("../netlify/functions/lib/agent-marketing-scene-card-lib").cleanCards({ opening: "x", closing: "seated" }), { closing: "seated" });
 });
 test("prepare step: Lip sync runs only for a job that asked, never stops the Reel, and clip links go to the renderer", () => {
   assert.match(prep, /if \(!lip\.requested\(job\)\) return \{ manifest, report: null \};/);

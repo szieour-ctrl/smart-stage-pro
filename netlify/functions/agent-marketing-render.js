@@ -11,6 +11,7 @@ const { S3Client, GetObjectCommand } = require("@aws-sdk/client-s3");
 const { getSignedUrl } = require("@aws-sdk/s3-request-presigner");
 const { supabase } = require("./lib/marketing-profile-lib");
 const am = require("./lib/agent-marketing-lib");
+const sceneCard = require("./lib/agent-marketing-scene-card-lib");
 const { requireUser } = require("./lib/reel-auth-lib");
 
 const headers = { "Access-Control-Allow-Origin": "*", "Content-Type": "application/json", "Cache-Control": "no-store" };
@@ -116,11 +117,19 @@ exports.handler = async (event) => {
   // one live job per project at a time
   const live = await supabase("GET", "agent_marketing_jobs", null, `?project_id=eq.${project.id}&status=in.(queued,preparing,ready,rendering)&select=id&limit=1`);
   if (Array.isArray(live.data) && live.data[0]) return reply(409, { error: "A render for this project is already running.", jobId: live.data[0].id });
+  // Nov 29, 2026 (Sam): "My scene image" animates the subscriber's own approved Image of you, so it needs lip sync on and an approved Image of you in every chosen format.
+  const sceneRoles = Object.entries(sceneCard.cleanCards(b.cards)).filter(([, v]) => v === "scene").map(([k]) => k);
+  if (sceneRoles.length) {
+    if (b.lipSync !== true) return reply(400, { error: "My scene image is animated with lip sync. Turn lip sync on, or choose another picture for that card." });
+    const full = await supabase("GET", "agent_marketing_projects", null, `?id=eq.${project.id}&user_id=eq.${userId}&select=narrative&limit=1`);
+    const arows = await supabase("GET", "agent_marketing_assets", null, `?project_id=eq.${project.id}&user_id=eq.${userId}&source=eq.gpt_image_2&select=scene_index,status,asset_key,generation&order=created_at.asc&limit=200`);
+    const narr = (Array.isArray(full.data) && full.data[0] && full.data[0].narrative) || {};
+    for (const role of sceneRoles) { const e = sceneCard.eligible({ narrative: narr, assets: Array.isArray(arows.data) ? arows.data : [], role, formats }); if (!e.ok) return reply(409, { error: e.reason }); }
+  }
   const jobId = `amj-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const ins = await supabase("POST", "agent_marketing_jobs", { id: jobId, project_id: project.id, user_id: userId, formats, status: "queued", step: "Queued", ...(() => {
     // Nov 29, 2026 (Sam): per card, the headshot circle (default) or the seated-at-desk picture. Anything else is ignored.
-    const cards = {};
-    if (b.cards && typeof b.cards === "object") ["opening", "closing"].forEach((r) => { if (b.cards[r] === "seated") cards[r] = "seated"; });
+    const cards = sceneCard.cleanCards(b.cards);
     const assets = { ...(b.lipSync === true ? { lipsync: { requested: true } } : {}), ...(Object.keys(cards).length ? { cards } : {}) };
     return Object.keys(assets).length ? { assets } : {};
   })() });

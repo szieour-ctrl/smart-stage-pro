@@ -199,7 +199,7 @@ async function prepareImages(job, project, narrative, brand, formats, profile) {
       buf = await sharp(src).rotate().resize(w, h, { fit: "cover", position: t.f === "9x16" ? sharp.strategy.attention : "centre" }).png().toBuffer(); source = "own_photo";
     }
     else {
-      let prompt = img.buildFormatPrompt({ kind: t.n.imageKind, scenePrompt: t.n.prompt, format: t.f, framing: t.n.framing && t.n.framing[t.f], people: img.peopleAllowedFor(project) });
+      let prompt = img.buildFormatPrompt({ kind: t.n.imageKind, scenePrompt: t.n.prompt, format: t.f, framing: t.n.framing && t.n.framing[t.f], people: img.peopleAllowedFor(project), facing: require("./lib/agent-marketing-series-lib").isSeriesTemplate(project.template) && img.isEdgeScene(narrative, t.n.scene) });
       let reference = null;
       if (t.n.imageKind === "agent_scene") {
         const refKey = img.pickReferenceKey(profile);
@@ -273,6 +273,13 @@ async function runLipSync(job, manifest, audio, profile) {
     const r = await lip.prepareLipSync({
       job, manifest, audio, headshotKey: profile.headshot_key,
       presenter: manifest.brand && manifest.brand.presenter_key ? { key: manifest.brand.presenter_key, roles: manifest.brand.presenter_roles || [] } : null,
+      // Nov 29, 2026: cards the subscriber set to "My scene image": each gets one clip per format, made from the very picture the card shows (manifest scene.visual.image_keys).
+      scene: (() => {
+        const roles = ["opening", "closing"].filter((r) => ((job.assets && job.assets.cards) || {})[r] === "scene");
+        if (!roles.length) return null;
+        const images = {}; (manifest.scenes || []).forEach((s) => { if (s.visual && s.visual.image_keys) images[s.n] = s.visual.image_keys; });
+        return { roles, formats: job.formats || [], images };
+      })(),
       env: process.env,
       deps: {
         badgeImage: (key, aspect) => badgeLib.ensureBadge({ key, aspect, exists: objectExists, get: objectBuffer, put }),
@@ -302,7 +309,7 @@ function dispatchKeys(manifest, headshotKey) {
   if (manifest.brand && manifest.brand.logo_key) keys.add(manifest.brand.logo_key);
   if (manifest.brand && manifest.brand.presenter_key) keys.add(manifest.brand.presenter_key);
   manifest.scenes.forEach((s) => Object.values(s.visual.image_keys || {}).forEach((k) => keys.add(k)));
-  manifest.scenes.forEach((s) => { if (s.lipsync && s.lipsync.clip_key) keys.add(s.lipsync.clip_key); });
+  manifest.scenes.forEach((s) => { if (s.lipsync && s.lipsync.clip_key) keys.add(s.lipsync.clip_key); if (s.lipsync && s.lipsync.clip_keys) Object.values(s.lipsync.clip_keys).forEach((k) => { if (k) keys.add(k); }); });
   return keys;
 }
 async function dispatchRender(job, manifest, headshotKey) {

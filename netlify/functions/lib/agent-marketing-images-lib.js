@@ -159,7 +159,9 @@ const FACING_RULE = "The person faces the camera, looking straight into the lens
 const isEdgeScene = (narrative, index) => { const all = allScenes(narrative); return all.length > 1 && (index === all[0].index || index === all[all.length - 1].index); };
 function buildFormatPrompt(o) {
   const p = buildFormatPromptBase(o);
-  return o && o.facing && o.kind === "agent_scene" ? p + "\n" + FACING_RULE : p;
+  if (!(o && o.facing && o.kind === "agent_scene")) return p;
+  // wide frame: a title sits on the left of the finished card, so the person stands in the right half
+  return p + "\n" + FACING_RULE + (o.format === "16x9" ? " Place the person in the right half of the frame, with the left 40% of the frame open background, because a title is laid over that side." : "");
 }
 function buildFormatPromptBase({ kind, scenePrompt, format, framing, people }) {
   if (format !== "9x16") return buildPrompt({ kind, scenePrompt, people });

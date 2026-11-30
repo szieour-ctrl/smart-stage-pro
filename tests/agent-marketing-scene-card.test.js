@@ -81,3 +81,9 @@ test("wiring: renderer gets the clips, the request is checked, the page offers t
   assert.match(rd, /sceneCard\.eligible/); assert.match(rd, /My scene image is animated with lip sync/);
   assert.match(pg, /My scene image \(animated\)/); assert.match(pg, /sceneAvail\(/);
 });
+test("the closing card uses the approved Image of you instead of the brand plate, and the wide prompt keeps the left side open", () => {
+  const prep = fs.readFileSync(__dirname + "/../netlify/functions/agent-marketing-prepare-background.js", "utf8");
+  assert.match(prep, /sceneRole\) \{[\s\S]{0,400}generation\.kind === "agent_scene"[\s\S]{0,200}continue;[\s\S]{0,40}\}\s*\n\s*if \(n\.kind === "plate"\)/);
+  assert.match(img.buildFormatPrompt({ kind: "agent_scene", scenePrompt: "x", format: "16x9", facing: true }), /right half/);
+  assert.doesNotMatch(img.buildFormatPrompt({ kind: "agent_scene", scenePrompt: "x", format: "9x16", facing: true }), /right half/);
+});

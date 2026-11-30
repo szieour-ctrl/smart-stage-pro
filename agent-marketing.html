@@ -1561,10 +1561,10 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
     return fmts.every(function (f) { var s = slotOf(i, f); return !!(s && s.approved && s.approved.url && s.approved.kind === "agent_scene"); });
   }
   function fillCardSelect(id, role, hasSeated) {
-    var sel = $(id), cur = sel.value, scene = sceneAvail(role), sig = (hasSeated ? "s" : "") + (scene ? "c" : "");
+    var sel = $(id), cur = sel.value, scene = sceneAvail(role), wn = wordsOfScene(((state.project && state.project.narrative && state.project.narrative.scenes) || [])[sceneIdxFor(role)]), long = scene && wn > MAX_ANIM_WORDS, sig = (hasSeated ? "s" : "") + (scene ? "c" : "") + (long ? "L" + wn : "");
     if (sel.getAttribute("data-sig") === sig) return;   // nothing changed: leave an open list alone
     sel.setAttribute("data-sig", sig);
-    sel.innerHTML = '<option value="headshot">Headshot in a circle</option>' + (hasSeated ? '<option value="seated">Seated at desk</option>' : "") + (scene ? '<option value="scene">My scene image (animated)</option>' : "");
+    sel.innerHTML = '<option value="headshot">Headshot in a circle</option>' + (hasSeated ? '<option value="seated">Seated at desk</option>' : "") + (scene ? (long ? '<option value="scene" disabled>My scene image: ' + wn + " words, limit " + MAX_ANIM_WORDS + "</option>" : '<option value="scene">My scene image (animated)</option>') : "");
     sel.value = Array.prototype.some.call(sel.options, function (o) { return o.value === cur; }) ? cur : "headshot";
   }
   function renderCardPick() {
@@ -1692,11 +1692,21 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
     var v = sl && (sl.approved || (sl.latest && sl.latest.state === "done" ? sl.latest : null));
     return v && v.url ? v.url : "";
   }
+  // Opening and closing scenes: how many words, against the 24-word limit for a scene whose picture is animated (about 10 seconds).
+  var MAX_ANIM_WORDS = 24;
+  function wordsOfScene(sc) { return String((sc && sc.narrationExcerpt) || "").replace(/\[[^\]]{0,40}\]/g, " ").split(/\s+/).filter(Boolean).length; }
+  function wordLine(idx, sc) {
+    if (SERIES_TEMPLATES.indexOf(state.project && state.project.template) < 0) return "";
+    if (idx !== sceneIdxFor("opening") && idx !== sceneIdxFor("closing")) return "";
+    var n = wordsOfScene(sc), over = n > MAX_ANIM_WORDS;
+    return '<div class="hint" style="margin:0 0 4px;' + (over ? "color:#a33;font-weight:600" : "") + '">' + n + " words. " + (over ? "Over the " + MAX_ANIM_WORDS + "-word limit for an animated picture (about 10 seconds); shorten this scene in your script to use My scene image." : "An animated picture can use up to " + MAX_ANIM_WORDS + " words (about 10 seconds).") + "</div>";
+  }
   function sceneBlock(idx, slots) {
     var sc = sceneAt(idx), src = activeSrc(idx);
     var sorted = slots.slice().sort(function (a, b) { return a.format === "9x16" ? -1 : (b.format === "9x16" ? 1 : 0); });
     var h = '<div class="img-scene" id="imgscene' + idx + '"><h4>Scene ' + (idx + 1) + " · " + esc(String(sc.role || "").replace(/_/g, " ")) + ' <span class="pill">Planned: ' + esc(PLANNED_NAME[sc.visualSource] || "a scene") + "</span></h4>" +
       '<div class="q" style="font-style:italic;color:#4a423a;font-size:0.88rem;margin:4px 0 2px">“' + esc(sc.narrationExcerpt) + "”</div>" +
+      wordLine(idx, sc) +
       '<div class="tabs" role="group" aria-label="Image source for scene ' + (idx + 1) + '">' + ["own", "concept", "agent"].map(function (k) { return '<button type="button" class="tab' + (src === k ? " on" : "") + '" data-src="' + k + '" data-scene="' + idx + '">' + SRC_NAME[k] + "</button>"; }).join("") + "</div>";
     if (src === "own") h += '<div class="pick" id="ipick' + idx + '"></div><div class="hint">Your photo is used for this scene in every format. Only use photos you own or have permission to use.</div>';
     else if (src === "concept" || src === "agent") h += '<div class="hint">' + esc(briefFor(sc)) + (src === "agent" ? " Created from your Marketing Profile photo in a generic setting." : " An illustration, not a real place.") + '</div><div class="slot-grid">' + sorted.map(function (s) { return slotView(s, src); }).join("") + "</div>";

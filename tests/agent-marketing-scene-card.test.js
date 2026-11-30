@@ -87,3 +87,17 @@ test("the closing card uses the approved Image of you instead of the brand plate
   assert.match(img.buildFormatPrompt({ kind: "agent_scene", scenePrompt: "x", format: "16x9", facing: true }), /right half/);
   assert.doesNotMatch(img.buildFormatPrompt({ kind: "agent_scene", scenePrompt: "x", format: "9x16", facing: true }), /right half/);
 });
+test("an animated scene is limited to 24 spoken words, checked at the storyboard and again before the Reel starts (before any paid call)", () => {
+  const words = (n) => Array(n).fill("word").join(" ");
+  const narrative = { scenes: [{ narrationExcerpt: words(24) }, { narrationExcerpt: words(5) }, { narrationExcerpt: "[calm] " + words(25) }] };
+  const row = (i, f) => ({ scene_index: i, status: "approved", asset_key: "k", generation: { state: "done", format: f, kind: "agent_scene" } });
+  assert.strictEqual(S.MAX_WORDS, 24);
+  assert.strictEqual(S.sceneWords(narrative, "opening"), 24); assert.strictEqual(S.sceneWords(narrative, "closing"), 25, "audio tags are not spoken words");
+  assert.ok(S.eligible({ narrative, assets: [row(0, "9x16")], role: "opening", formats: ["9x16"] }).ok);
+  const over = S.eligible({ narrative, assets: [row(2, "9x16")], role: "closing", formats: ["9x16"] });
+  assert.strictEqual(over.ok, false); assert.match(over.reason, /25 words[\s\S]*24 words/);
+  const rd = fs.readFileSync(__dirname + "/../netlify/functions/agent-marketing-render.js", "utf8");
+  assert.match(rd, /sceneCard\.eligible/); assert.doesNotMatch(rd, /elevenlabs/i, "the render request makes no voice; the check runs here, before any paid call");
+  const pg = fs.readFileSync(__dirname + "/../agent-marketing.html", "utf8");
+  assert.match(pg, /MAX_ANIM_WORDS = 24/); assert.match(pg, /function wordLine\(/); assert.match(pg, /limit " \+ MAX_ANIM_WORDS/);
+});

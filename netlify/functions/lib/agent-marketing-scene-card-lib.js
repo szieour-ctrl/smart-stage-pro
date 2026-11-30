@@ -11,11 +11,18 @@ function sceneIndexFor(narrative, role) {
   return role === "opening" ? all[0].index : role === "closing" ? all[all.length - 1].index : null;
 }
 
+// An animated picture speaks the whole scene, and a talking picture must not stop mid-scene, so the scene itself is limited (Sam, Nov 29, 2026): 24 spoken words, about 10 seconds.
+const MAX_WORDS = 24;
+const wordsIn = (text) => String(text || "").replace(/\[[^\]]{0,40}\]/g, " ").split(/\s+/).filter(Boolean).length;
+const sceneWords = (narrative, role) => { const i = sceneIndexFor(narrative, role); const sc = i == null ? null : (narrative && narrative.scenes && narrative.scenes[i]); return sc ? wordsIn(sc.narrationExcerpt) : 0; };
+
 /** { ok:true } or { ok:false, reason } : is there an approved Image of you for this card in every format being made? */
 function eligible({ narrative, assets, role, formats }) {
   const idx = sceneIndexFor(narrative, role);
   const label = role === "opening" ? "opening" : "closing";
   if (idx == null) return { ok: false, reason: `There is no ${label} scene to use.` };
+  const words = sceneWords(narrative, role);
+  if (words > MAX_WORDS) return { ok: false, reason: `Your ${label} scene is ${words} words. A scene with an animated picture is limited to ${MAX_WORDS} words (about 10 seconds). Shorten that scene in your script, then make your Reel again.` };
   for (const f of formats || []) {
     const a = (assets || []).filter((x) => x.scene_index === idx && x.status === "approved" && x.asset_key && x.generation && x.generation.state === "done" && x.generation.format === f && x.generation.kind === "agent_scene").pop();
     if (!a) return { ok: false, reason: `Your ${label} card needs an approved "Image of you" in ${f === "9x16" ? "9:16" : "16:9"} for My scene image. Approve one in Visuals, or choose another picture.` };
@@ -30,4 +37,4 @@ function cleanCards(cards) {
   return out;
 }
 
-module.exports = { sceneIndexFor, eligible, cleanCards };
+module.exports = { MAX_WORDS, wordsIn, sceneWords, sceneIndexFor, eligible, cleanCards };

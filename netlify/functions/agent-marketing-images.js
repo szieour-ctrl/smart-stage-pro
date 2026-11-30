@@ -18,7 +18,7 @@
 // other choice, in agent-marketing-media). The agent scene needs a
 // photo in the user's Marketing Profile; the 16:9 version of a scene is built from the approved 9:16 image when there is one;
 // a hard cap on generations per project; charges are made before the call and refunded if it fails.
-const { S3Client, GetObjectCommand } = require("@aws-sdk/client-s3");
+const { S3Client, GetObjectCommand, PutObjectCommand } = require("@aws-sdk/client-s3");
 const { selfBase } = require("./lib/self-dispatch-lib");   // Nov 5, 2026: background jobs stay on the deploy that received the request
 const { getSignedUrl } = require("@aws-sdk/s3-request-presigner");
 const { supabase } = require("./lib/marketing-profile-lib");
@@ -28,6 +28,10 @@ const am = require("./lib/agent-marketing-lib");
 const img = require("./lib/agent-marketing-images-lib");
 const elab = require("./lib/agent-marketing-image-elaborate-lib");
 const gate = require("./lib/agent-marketing-gate");
+const lipTest = require("./lib/agent-marketing-lipsync-test-lib");
+const lipLib = require("./lib/agent-marketing-lipsync-lib");
+const crypto = require("crypto");
+const https = require("https");
 const poseLib = require("./lib/agent-marketing-pose-lib");
 
 const headers = { "Access-Control-Allow-Origin": "*", "Content-Type": "application/json", "Cache-Control": "no-store" };
@@ -45,6 +49,56 @@ const downloadName = (a) => {
 };
 async function presignDownload(key, filename) {
   try { return await getSignedUrl(s3, new GetObjectCommand({ Bucket: process.env.S3_BUCKET_NAME, Key: key, ResponseContentDisposition: `attachment; filename="${filename}"` }), { expiresIn: 3600 }); } catch (e) { return null; }
+}
+// ── "Try lip sync on this image" (Nov 29, 2026, Sam): the outside calls, handed to the rules in lib/agent-marketing-lipsync-test-lib ──
+function postJsonTo(hostname, path, headers, bodyObj, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const body = JSON.stringify(bodyObj);
+    const req = https.request({ hostname, path, method: "POST", headers: { ...headers, "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) } }, (res) => {
+      const chunks = []; res.on("data", (c) => chunks.push(c));
+      res.on("end", () => { let json = null; try { json = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { /* not JSON */ } resolve({ status: res.statusCode, json }); });
+    });
+    req.setTimeout(timeoutMs, () => req.destroy(new Error("Request timed out")));
+    req.on("error", reject); req.write(body); req.end();
+  });
+}
+async function bucketBuffer(Key) {
+  const r = await s3.send(new GetObjectCommand({ Bucket: process.env.S3_BUCKET_NAME, Key }));
+  const chunks = []; for await (const c of r.Body) chunks.push(c); return Buffer.concat(chunks);
+}
+// The same voice the Reel will use: an SSP voice, or the subscriber's own ElevenLabs voice on their own key.
+async function speak(project, userId, line) {
+  const assetsLib = require("./lib/agent-marketing-assets-lib"), timing = require("./lib/agent-marketing-timing-lib"), voiceLib = require("./lib/agent-marketing-voice-lib");
+  let voiceId, apiKey;
+  if (project.voice === "custom") {
+    const r = await supabase("GET", "agent_marketing_voices", null, `?user_id=eq.${encodeURIComponent(userId)}&select=*&limit=1`);
+    const row = rowsOf(r)[0];
+    if (!row) throw new Error("Your own voice is not set up. Save it in Marketing Profile, or switch to an SSP voice.");
+    const c = voiceLib.credentialsFrom(row); voiceId = c.voiceId; apiKey = c.apiKey;
+  } else { voiceId = assetsLib.voiceIdFor(project.voice); apiKey = process.env.ELEVENLABS_API_KEY; }
+  if (!voiceId || !apiKey) throw new Error("The voice for this Reel is not configured.");
+  const res = await postJsonTo("api.elevenlabs.io", timing.endpointPath(voiceId), { "xi-api-key": apiKey }, timing.buildRequest(line, { modelId: process.env.AGENT_MARKETING_TTS_MODEL || "eleven_v4" }), 120000);
+  if (res.status !== 200 || !res.json || !res.json.audio_base64) throw new Error(`The voice service returned ${res.status}.`);
+  return Buffer.from(res.json.audio_base64, "base64");
+}
+async function lookAtFace(buf) {
+  if (!process.env.ANTHROPIC_API_KEY) return null;
+  const jpg = await require("sharp")(buf).resize({ width: 768, height: 768, fit: "inside" }).jpeg({ quality: 80 }).toBuffer();
+  const res = await postJsonTo("api.anthropic.com", "/v1/messages", { "x-api-key": process.env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01" },
+    { model: process.env.APPEARANCE_VISION_MODEL || "claude-sonnet-4-6", max_tokens: 60, messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: jpg.toString("base64") } }, { type: "text", text: lipTest.FACE_PROMPT }] }] }, 12000);
+  const t = res.json && res.json.content && res.json.content.find((b) => b.type === "text");
+  return t ? t.text : null;
+}
+function lipTestDeps(asset, project, userId) {
+  const bucketPut = (Key, Body, ContentType) => s3.send(new PutObjectCommand({ Bucket: process.env.S3_BUCKET_NAME, Key, Body, ContentType }));
+  const dir = `agent-marketing-assets/${userId}/${project.id}/lipsync-test`;
+  return {
+    now: () => Date.now(), id: () => crypto.randomBytes(5).toString("hex"),
+    tts: (line) => speak(project, userId, line), put: bucketPut, presign: presignGet, imageBuffer: bucketBuffer, vision: lookAtFace,
+    heygen: require("./lib/heygen-lib").client({ apiKey: process.env.HEYGEN_API_KEY }),
+    keys: { audio: (id) => `${dir}/${id}.mp3`, clip: (id) => `${dir}/${id}.mp4` },
+    save: async (tests) => { const up = await supabase("PATCH", "agent_marketing_assets", { generation: { ...(asset.generation || {}), lipsyncTests: tests } }, `?id=eq.${asset.id}&user_id=eq.${userId}`); if (up.status >= 300) throw new Error("Could not save this try."); asset.generation = { ...(asset.generation || {}), lipsyncTests: tests }; },
+  };
 }
 const SELECTABLE = ["narrative_approved", "images", "ready_to_render"];
 
@@ -133,7 +187,7 @@ exports.handler = async (event) => {
       slots.forEach((sl) => { const sc = (img.allScenes(p.row.narrative).find((x) => x.index === sl.sceneIndex) || {}).scene || {}; sl.pose = sc.pose || null; });
       const rs = await repeatState(p.row, assets, userId);
       const repeatsOut = rs.status.map((x) => ({ a: x.a, b: x.b, formats: x.formats, kept: x.kept, open: x.open, message: rpt.messages([x])[0] }));
-      return reply(200, { repeats: repeatsOut, approvedPoses, slots, projectTotal: assets.filter(img.counts).length, projectCap: st.projectCap * img.formatsOf(p.row).length, creditsPerExtra: st.credits, charging: st.charging, formats: img.formatsOf(p.row) });
+      return reply(200, { repeats: repeatsOut, approvedPoses, lipsyncTest: lipLib.live(process.env), slots, projectTotal: assets.filter(img.counts).length, projectCap: st.projectCap * img.formatsOf(p.row).length, creditsPerExtra: st.credits, charging: st.charging, formats: img.formatsOf(p.row) });
     }
 
     if (event.httpMethod !== "POST") return reply(405, { error: "Method not allowed" });
@@ -143,6 +197,18 @@ exports.handler = async (event) => {
     const project = p.row;
     const assets = await loadAssets(project.id, userId);
     await reapStale(assets, userId);
+
+    // "Try lip sync on this image" (Nov 29, 2026, Sam): one short, paid HeyGen clip from this picture and a line of the Reel's narration. Needs the same switches as a real lip-sync Reel.
+    if (b.action === "lipsync_test_start" || b.action === "lipsync_test_status") {
+      if (!lipLib.live(process.env)) return reply(503, { error: "Lip sync is not switched on yet." });
+      const a = assets.find((x) => x.id === b.assetId);
+      if (!a) return reply(404, { error: "Image not found" });
+      const deps = lipTestDeps(a, project, userId);
+      const out = b.action === "lipsync_test_start"
+        ? await lipTest.start({ asset: a, assets, scene: ((img.allScenes(project.narrative).find((x) => x.index === a.scene_index) || {}).scene) || {}, custom: b.line, deps })
+        : await lipTest.status({ asset: a, testId: String(b.testId || ""), deps });
+      return out.error ? reply(out.error.status, { error: out.error.message }) : reply(200, { test: out.test });
+    }
 
     // "Keep this repeat" (Nov 29, 2026): the subscriber meant two neighbouring scenes to show the same image. Saved per pair and per format; it stops
     // counting as soon as either image changes. "unkeep" takes it back.

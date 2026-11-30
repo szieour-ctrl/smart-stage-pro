@@ -761,6 +761,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
           <textarea id="imgmNote" maxlength="300" style="min-height:90px" placeholder='Optional. With an image showing, say only what to change, e.g. "make it earlier in the day"; everything else stays the same. For a new image: "mature trees, soft morning light"'></textarea>
           <div class="hint" id="imgmCount" style="text-align:right">0 / 300</div>
           <div id="imgmUsed"></div>
+          <div id="imgmLip"></div>
           <div id="imgmDesc"></div>
           <div id="imgmEditWrap" class="hidden"><label class="lbl" for="imgmEdit" style="margin-top:10px;display:block"><b>Image description</b> <span class="hint" style="display:inline">(you can edit this before anything is created)</span></label><textarea id="imgmEdit" maxlength="600" style="min-height:110px"></textarea><div class="hint" id="imgmEditCount" style="text-align:right"></div></div>
           <div class="smsg" id="imgmMsg"></div>
@@ -1504,7 +1505,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
   }
 
   // ── Images: for every scene the agent picks a source ──
-  var im = { slots: [], total: 0, cap: 0, per: 1, charging: true, sig: "", urls: {}, src: {}, note: {}, desc: {}, edit: {}, crops: {}, working: {}, confirming: {}, msgs: {}, kept: {}, busy: {}, also: {} };
+  var im = { slots: [], total: 0, cap: 0, per: 1, charging: true, sig: "", urls: {}, src: {}, note: {}, desc: {}, edit: {}, crops: {}, working: {}, confirming: {}, msgs: {}, kept: {}, busy: {}, also: {}, lip: {}, lipOn: false };
   var SRC_NAME = { own: "Use my own photo instead", concept: "Generate concept image", agent: "Generate image of you" };
   var KIND_OF = { concept: "concept", agent: "agent_scene" };
   var PLANNED_NAME = { GPT_IMAGE_2_CONCEPT: "a concept image", AGENT_SCENE: "an image of you", CONCEPT_REUSE: "a re-framed copy of an earlier image", AGENT_PROFILE: "your profile photo", BRAND_CARD: "a brand card", AUTHENTIC_AGENT_ASSET: "an optional photo of yours" };
@@ -1564,7 +1565,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
     try {
       var r = await api("GET", "?projectId=" + encodeURIComponent(state.project.id), null, IMG);
       if (!r.ok) { stopImgPoll(); return say("imagesMsg", r.json.error || "Could not load your images.", "err"); }
-      im.repeats = r.json.repeats || []; im.repeatsLoaded = true; im.slots = r.json.slots || []; im.poses = r.json.approvedPoses || []; renderCardPick(); im.total = r.json.projectTotal || 0; im.cap = r.json.projectCap || 0; im.per = r.json.creditsPerExtra || 1; im.charging = r.json.charging !== false;
+      im.repeats = r.json.repeats || []; im.repeatsLoaded = true; im.lipOn = r.json.lipsyncTest === true; im.slots = r.json.slots || []; im.poses = r.json.approvedPoses || []; renderCardPick(); im.total = r.json.projectTotal || 0; im.cap = r.json.projectCap || 0; im.per = r.json.creditsPerExtra || 1; im.charging = r.json.charging !== false;
       // Every GET returns freshly signed image links. Keep the first link seen per image so the browser does not
       // re-download (and flash) a picture that has not changed, and skip repainting when nothing visible changed.
       var view = function (v) { if (v && v.id && v.url) { var c = im.urls[v.id]; if (!c || Date.now() - c.at > 40 * 60 * 1000) c = im.urls[v.id] = { url: v.url, dl: v.downloadUrl, at: Date.now() }; v.url = c.url; v.downloadUrl = c.dl; } return v; };
@@ -1897,7 +1898,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
     $("imgModal").classList.remove("hidden");
     paintModal();
   }
-  function closeModal() { im.modal = null; $("imgModal").classList.add("hidden"); }
+  function closeModal() { im.modal = null; if (im.lipTimer) { clearInterval(im.lipTimer); im.lipTimer = null; } $("imgModal").classList.add("hidden"); }
   function paintModal() {
     var m = im.modal; if (!m) return;
     var s = slotOf(m.scene, m.format); if (!s) return closeModal();
@@ -1920,6 +1921,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
         (v.fullPrompt ? '<details style="margin-top:6px"><summary style="cursor:pointer">Show the full prompt sent to the image model</summary><div style="white-space:pre-wrap;font-size:0.78rem;margin-top:6px">' + esc(v.fullPrompt) + "</div></details>" : "") + "</div>";
     }
     $("imgmUsed").innerHTML = used;
+    paintLip(st);
     $("imgmElab").disabled = working; $("imgmElab").setAttribute("data-scene", m.scene); $("imgmElab").innerHTML = working ? "Elaborating…" : (st.shown && st.shown.url ? "&#10024; Elaborate a change to this image" : "&#10024; Elaborate with AI");
     $("imgmElabNew").classList.toggle("hidden", !(st.shown && st.shown.url && KIND_OF[src] && !st.generating)); $("imgmElabNew").disabled = working; $("imgmElabNew").setAttribute("data-scene", m.scene);
     var ek = m.scene + ":" + src + ":" + (d ? d.description.length : 0), ew = $("imgmEditWrap");
@@ -1947,6 +1949,44 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
     $("imgmFoot").innerHTML = foot;
   }
 
+  // "Try lip sync on this image" (Nov 29, 2026): one short HeyGen clip from this picture, spoken by the Reel's voice, shown here. Costs one HeyGen clip per try.
+  function paintLip(st) {
+    var box = $("imgmLip"); if (!box) return;
+    var v = st && st.shown && st.shown.url && !st.generating ? st.shown : null;
+    if (!im.lipOn || !v) { box.innerHTML = ""; return; }
+    var t = im.lip[v.id] || {}, h = "", sc = im.modal ? sceneAt(im.modal.scene) : null;
+    var line = t.line != null ? t.line : String((sc && sc.narrationExcerpt) || "").replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim().split(" ").slice(0, 20).join(" ");
+    h += '<div class="confirm" style="background:#f3efe8"><b>Try lip sync on this image</b><br>Sends this picture to HeyGen with a short line, spoken in your Reel\'s voice, so you can see how it moves before making a Reel. Each try uses one HeyGen clip.';
+    if (t.status === "pending") h += '<br><span class="spinner"></span> HeyGen is making your clip. This usually takes a few minutes. You can close this window and come back.';
+    else {
+      h += '<textarea id="imgmLipLine" maxlength="200" rows="2" style="width:100%;margin-top:6px">' + esc(line) + '</textarea>';
+      h += '<br><button type="button" class="btn sm ghost" data-lip="start">' + (t.status ? "Try again" : "Try lip sync") + "</button>";
+    }
+    if (t.faceNote) h += "<br>" + esc(t.faceNote);
+    if (t.status === "failed") h += '<br><b style="color:#a33">' + esc(t.error || "This try did not finish.") + "</b>";
+    if (t.status === "done" && t.clipUrl) h += '<br><video controls playsinline style="max-width:100%;max-height:360px;margin-top:6px" src="' + esc(t.clipUrl) + '"></video><br><a class="btn sm ghost" href="' + esc(t.clipUrl) + '" download rel="noopener">Download clip</a>';
+    box.innerHTML = h + "</div>";
+    if (t.status === "pending" && !im.lipTimer) im.lipTimer = setInterval(function () { lipCheck(v.id); }, 8000);
+    if (t.status !== "pending" && im.lipTimer) { clearInterval(im.lipTimer); im.lipTimer = null; }
+  }
+  async function lipStart(assetId) {
+    var ta = $("imgmLipLine"), line = ta ? ta.value.trim() : "";
+    im.lip[assetId] = { status: "pending", line: line };
+    paintModal();
+    try {
+      var r = await api("POST", "", { action: "lipsync_test_start", projectId: state.project.id, assetId: assetId, line: line }, IMG);
+      im.lip[assetId] = r.ok ? Object.assign({}, r.json.test, { line: line }) : { status: "failed", error: r.json.error || "Could not start the try.", line: line };
+    } catch (e) { im.lip[assetId] = { status: "failed", error: e.message, line: line }; }
+    paintModal();
+  }
+  async function lipCheck(assetId) {
+    var t = im.lip[assetId]; if (!t || !t.id || t.status !== "pending") return;
+    try {
+      var r = await api("POST", "", { action: "lipsync_test_status", projectId: state.project.id, assetId: assetId, testId: t.id }, IMG);
+      if (r.ok) im.lip[assetId] = Object.assign({}, r.json.test, { line: t.line });
+    } catch (e) { /* ask again next time */ }
+    paintModal();
+  }
   function setSlotMsg(k, text, kind) { im.sig = ""; if (text) im.msgs[k] = { text: text, kind: kind || "" }; else delete im.msgs[k]; }
   async function elaborateScene(idx, fresh, fmt) {
     var src = activeSrc(idx), kind = KIND_OF[src]; if (!kind || im.working[idx]) return;
@@ -2082,6 +2122,8 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
     var t = ev.target && ev.target.closest ? ev.target : null;
     if (!t) return;
     if (t.id === "imgModal" || t.closest("[data-close]")) return closeModal();
+    var lb = t.closest("button[data-lip]");
+    if (lb && !lb.disabled) { var m = im.modal, sl = m && slotOf(m.scene, m.format), stt = sl && slotState(sl, activeSrc(m.scene)); if (stt && stt.shown) lipStart(stt.shown.id); return; }
     var b = t.closest("button[data-act]");
     if (b && !b.disabled) handleAct(b);
   }

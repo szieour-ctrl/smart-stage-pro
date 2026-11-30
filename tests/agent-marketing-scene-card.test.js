@@ -101,3 +101,15 @@ test("an animated scene is limited to 24 spoken words, checked at the storyboard
   const pg = fs.readFileSync(__dirname + "/../agent-marketing.html", "utf8");
   assert.match(pg, /MAX_ANIM_WORDS = 24/); assert.match(pg, /function wordLine\(/); assert.match(pg, /limit " \+ MAX_ANIM_WORDS/);
 });
+test("series scripts: the opening and closing scenes are cut at 24 words or fewer; other templates split as before", () => {
+  const P = require("../netlify/functions/lib/agent-marketing-plan-lib"), am = require("../netlify/functions/lib/agent-marketing-lib");
+  const t = "The highest offer on paper isn't always the best deal. My first step with every seller is a plain-language walk through the timeline — so you always know what happens next and who's responsible for it. Pricing comes next, and it starts with what buyers actually paid for homes like yours, not what sellers hoped for. Then we plan the launch: photos, timing, and the first weekend of showings, so the right buyers see it first. Offers arrive, and we compare them on terms, timing and certainty, not only on price. Drop a question in the comments, or message me the word PRICING, and I'll show you what that first step looks like for you.";
+  const plain = P.segmentNarration(t, 45), edge = P.segmentNarration(t, 45, { edgeCap: S.MAX_WORDS });
+  assert.strictEqual(am.countWords(plain.segments[0]), 35, "unchanged without the cap");
+  const counts = edge.segments.map((x) => am.countWords(x));
+  assert.ok(counts[0] <= S.MAX_WORDS && counts[counts.length - 1] <= S.MAX_WORDS, `edges ${counts}`);
+  assert.ok(counts[0] >= 18, "the opening still has hook length, not just one short sentence");
+  assert.strictEqual(edge.segments.join(" ").replace(/\s+/g, " "), t, "no word lost or moved out of order");
+  const src = fs.readFileSync(__dirname + "/../netlify/functions/lib/agent-marketing-plan-lib.js", "utf8");
+  assert.match(src, /isSeriesTemplate\(project\.template\) \? \{ edgeCap: EDGE_SCENE_WORDS \}/); assert.match(src, /EDGE_SCENE_WORDS = 24/);
+});

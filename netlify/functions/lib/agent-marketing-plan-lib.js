@@ -1016,12 +1016,27 @@ function splitAtClause(unit) {
  * scene plan can be built. The scene count is the contract's range, chosen by the script's length; a scene is never under 8 words, and no scene
  * takes more than 40% of the narration unless one sentence is itself that long.
  */
-function segmentNarration(captionText, dur) {
+// Series Reels (Sam, Nov 29, 2026): the opening and closing scenes may be animated, and a talking picture must not stop mid-scene, so each is at most this many spoken
+// words (about 10 seconds), and aims for about 8 seconds, the length of a good hook.
+const EDGE_SCENE_WORDS = 24, EDGE_SCENE_AIM = 22;
+function segmentNarration(captionText, dur, opts) {
+  const edgeCap = (opts && opts.edgeCap) || 0;
   const text = String(captionText || "").replace(/\s+/g, " ").trim();
   const [lo, hi] = SCENE_RANGE[dur] || [4, 8];
   const total = am.countWords(text);
   if (total < MIN_SCENE_WORDS * lo) return { error: `The script is too short to build a ${lo}-scene plan (${total} words). Add a few sentences or choose a shorter length.` };
   let units = sentenceUnits(text);
+  if (edgeCap) {   // a first or last sentence longer than the cap is cut at its clause break, so its first (or last) part can stand as the opening (or closing) scene
+    for (let g = 0; g < 4 && am.countWords(units[0]) > edgeCap && splitAtClause(units[0]); g++) units.splice(0, 1, ...splitAtClause(units[0]));
+    for (let g = 0; g < 4 && am.countWords(units[units.length - 1]) > edgeCap && splitAtClause(units[units.length - 1]); g++) { const L = units.length - 1; units.splice(L, 1, ...splitAtClause(units[L])); }
+  }
+  if (edgeCap && units.length > 2) {   // a short hook leaves room: take the first clause of the next sentence into the opening (and the last clause of the one before the call to action into the closing) when it fits under the cap
+    const w = (u) => am.countWords(u);
+    const a = splitAtClause(units[1]);
+    if (a && w(units[0]) + w(units[1]) > edgeCap && w(units[0]) + w(a[0]) <= edgeCap) units.splice(1, 1, ...a);
+    const L = units.length - 1, b = splitAtClause(units[L - 1]);
+    if (b && L - 1 > 1 && w(units[L - 1]) + w(units[L]) > edgeCap && w(b[1]) + w(units[L]) <= edgeCap) units.splice(L - 1, 1, ...b);
+  }
   const n0 = Math.max(lo, Math.min(hi, Math.round(total / 26)));
   while (units.length < n0) {
     let at = -1, most = 0;
@@ -1032,7 +1047,10 @@ function segmentNarration(captionText, dur) {
   if (units.length < lo) return { error: `The script has too few sentences to build a ${lo}-scene plan. Add a few sentences or choose a shorter length.` };
   const N = Math.min(n0, units.length), w = units.map((u) => am.countWords(u)), ideal = total / N, cap = total * MAX_SCENE_SHARE;
   const pre = [0]; w.forEach((x, i) => pre.push(pre[i] + x));
-  const cost = (a, b) => { const g = pre[b] - pre[a]; return (g - ideal) ** 2 + (g < MIN_SCENE_WORDS ? 1e7 : 0) + (g > cap && b - a > 1 ? 1e5 * (g - cap) : 0); };
+  const cost = (a, b) => {
+    const g = pre[b] - pre[a], edge = edgeCap && (a === 0 || b === units.length), aim = edge ? Math.min(ideal, EDGE_SCENE_AIM) : ideal;
+    return (g - aim) ** 2 + (g < MIN_SCENE_WORDS ? 1e7 : 0) + (g > cap && b - a > 1 ? 1e5 * (g - cap) : 0) + (edge && g > edgeCap ? 1e6 * (g - edgeCap) : 0);
+  };
   const best = Array.from({ length: N + 1 }, () => new Array(units.length + 1).fill(Infinity)), from = Array.from({ length: N + 1 }, () => new Array(units.length + 1).fill(0));
   best[0][0] = 0;
   for (let k = 1; k <= N; k++) for (let j = k; j <= units.length; j++) for (let i = k - 1; i < j; i++) { const c = best[k - 1][i] + cost(i, j); if (c < best[k][j]) { best[k][j] = c; from[k][j] = i; } }
@@ -1082,7 +1100,7 @@ async function generateStoryboard({ project, narrative, anthropicKey, callFn }) 
   const call = callFn || module.exports.callClaudeText;
   const tagged = String(narrative && narrative.narrationTagged || "");
   const captionText = am.stripAudioTags(tagged).replace(/\s+/g, " ").trim();
-  const seg = segmentNarration(captionText, project.duration_sec);
+  const seg = segmentNarration(captionText, project.duration_sec, require("./agent-marketing-series-lib").isSeriesTemplate(project.template) ? { edgeCap: EDGE_SCENE_WORDS } : undefined);
   if (seg.error) throw fail(seg.error);
   const sink = [], planOpts = { maxTokens: PLAN_MAX_TOKENS };
   let raw;

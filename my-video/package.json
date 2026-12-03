@@ -1,0 +1,14 @@
+{
+  "name": "my-video",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "npx --yes hyperframes@0.10.10 preview",
+    "check": "npx --yes hyperframes@0.10.10 check",
+    "render": "npx --yes hyperframes@0.10.10 render",
+    "publish": "npx --yes hyperframes@0.10.10 publish"
+  },
+  "dependencies": {
+    "gsap": "^3.15.0"
+  }
+}

@@ -1,0 +1,75 @@
+<template>
+  <style>
+    @font-face {
+      font-family: "DM Sans";
+      font-weight: 100 1000;
+      font-style: normal;
+      src: url("assets/fonts/DMSans.woff2") format("woff2");
+    }
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: #000;
+    }
+    #ec-lockup {
+      position: absolute;
+      left: 50%;
+      top: 70px;
+      width: 1080px;
+      height: 720px;
+      margin-left: -540px;
+    }
+    #ec-logo {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 1080px;
+      height: 720px;
+      object-fit: contain;
+    }
+    #ec-rule {
+      position: absolute;
+      left: 50%;
+      top: 836px;
+      width: 120px;
+      height: 2px;
+      margin-left: -60px;
+      background: #b8975a;
+    }
+    #ec-cta {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 868px;
+      text-align: center;
+      font-family: "DM Sans", sans-serif;
+      font-weight: 400;
+      font-size: 38px;
+      letter-spacing: 0.02em;
+      color: #e8e0d4;
+    }
+  </style>
+  <div id="root" data-composition-id="endcard" data-width="1920" data-height="1080">
+    <div id="ec-lockup">
+      <img id="ec-logo" src="assets/img/logo.png" alt="Smart Stage PRO — Design, Stage, Comply, Publish" />
+    </div>
+    <div id="ec-rule"></div>
+    <div id="ec-cta" data-var-text="ctaLine">AI-powered virtual staging for real estate teams</div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+
+    // The mark rises into place as a gold-lit fill from the bottom, sharpening as it lands.
+    tl.fromTo(
+      "#ec-lockup",
+      { clipPath: "inset(100% 0% 0% 0%)", y: 40, filter: "blur(8px)" },
+      { clipPath: "inset(0% 0% 0% 0%)", y: 0, filter: "blur(0px)", duration: 0.9, ease: "expo.out" },
+      0.2,
+    );
+    tl.fromTo("#ec-rule", { scaleX: 0 }, { scaleX: 1, duration: 0.45, ease: "power3.out" }, 0.85);
+    tl.fromTo("#ec-cta", { opacity: 0, filter: "blur(6px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.2, ease: "power4.out" }, 1.05);
+
+    window.__timelines["endcard"] = tl;
+  </script>
+</template>

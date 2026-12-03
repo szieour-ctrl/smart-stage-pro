@@ -1,0 +1,179 @@
+<template>
+  <style>
+    @font-face {
+      font-family: "Cormorant Garamond";
+      font-weight: 500;
+      font-style: italic;
+      src: url("assets/fonts/CormorantGaramond-500i.woff2") format("woff2");
+    }
+    @font-face {
+      font-family: "DM Sans";
+      font-weight: 100 1000;
+      font-style: normal;
+      src: url("assets/fonts/DMSans.woff2") format("woff2");
+    }
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: #1a1714;
+    }
+    .pf-panel {
+      position: absolute;
+      inset: 0;
+    }
+    .pf-move {
+      position: absolute;
+      inset: 0;
+    }
+    .pf-img {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 1920px;
+      height: 1080px;
+      object-fit: cover;
+      object-position: center bottom; /* keep the bottom disclosure marks in frame */
+    }
+    .pf-mask {
+      position: absolute;
+      inset: 0;
+      clip-path: inset(0 100% 0 0);
+    }
+    .pf-edge {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 4px;
+      height: 1080px;
+      background: #b8975a;
+      box-shadow: 0 0 24px rgba(212, 184, 122, 0.8);
+      opacity: 0;
+    }
+    .pf-shade {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 1300px;
+      height: 520px;
+      background: radial-gradient(ellipse at 0% 0%, rgba(26, 23, 20, 0.92), rgba(26, 23, 20, 0.6) 40%, rgba(26, 23, 20, 0) 75%);
+    }
+    .pf-label {
+      position: absolute;
+      left: 120px;
+      top: 104px;
+    }
+    .pf-kicker {
+      font-family: "DM Sans", sans-serif;
+      font-weight: 500;
+      font-size: 30px;
+      letter-spacing: 0.22em;
+      color: #d4b87a;
+      opacity: 0;
+    }
+    .pf-word {
+      margin-top: 6px;
+      font-family: "Cormorant Garamond", serif;
+      font-style: italic;
+      font-weight: 500;
+      font-size: 96px;
+      line-height: 1;
+      color: #f7f4ef;
+      opacity: 0;
+    }
+    #pf-dip {
+      position: absolute;
+      inset: 0;
+      background: #000;
+      opacity: 0;
+    }
+  </style>
+  <div id="root" data-composition-id="proof" data-width="1920" data-height="1080">
+    <div id="pf-p1" class="pf-panel clip" data-start="0" data-duration="1.8" data-track-index="0">
+      <div id="pf-p1-move" class="pf-move">
+        <img id="pf-p1-before" class="pf-img" src="assets/img/declutter-before.jpg" alt="Cluttered kitchen before" />
+        <div id="pf-p1-mask" class="pf-mask">
+          <img id="pf-p1-after" class="pf-img" src="assets/img/declutter-after.jpg" alt="The same kitchen decluttered" />
+        </div>
+        <div id="pf-p1-edge" class="pf-edge"></div>
+        <div class="pf-shade"></div>
+        <div class="pf-label">
+          <div id="pf-p1-kicker" class="pf-kicker">DECLUTTER</div>
+          <div id="pf-p1-word" class="pf-word">Clutter, cleared.</div>
+        </div>
+      </div>
+    </div>
+    <div id="pf-p2" class="pf-panel clip" data-start="1.4" data-duration="2" data-track-index="1">
+      <div id="pf-p2-move" class="pf-move">
+        <img id="pf-p2-before" class="pf-img" src="assets/img/exterior-before.jpg" alt="Exterior in flat daylight" />
+        <div id="pf-p2-mask" class="pf-mask">
+          <img id="pf-p2-after" class="pf-img" src="assets/img/exterior-golden.jpg" alt="The same exterior at golden hour" />
+        </div>
+        <div id="pf-p2-edge" class="pf-edge"></div>
+        <div class="pf-shade"></div>
+        <div class="pf-label">
+          <div id="pf-p2-kicker" class="pf-kicker">EXTERIOR</div>
+          <div id="pf-p2-word" class="pf-word">Golden hour.</div>
+        </div>
+      </div>
+    </div>
+    <div id="pf-p3" class="pf-panel clip" data-start="3" data-duration="2" data-track-index="0">
+      <div id="pf-p3-move" class="pf-move">
+        <img id="pf-p3-before" class="pf-img" src="assets/img/twilight-before.jpg" alt="Exterior in daylight" />
+        <div id="pf-p3-mask" class="pf-mask">
+          <img id="pf-p3-after" class="pf-img" src="assets/img/twilight-after.jpg" alt="The same exterior at twilight" />
+        </div>
+        <div id="pf-p3-edge" class="pf-edge"></div>
+        <div class="pf-shade"></div>
+        <div class="pf-label">
+          <div id="pf-p3-kicker" class="pf-kicker">TWILIGHT</div>
+          <div id="pf-p3-word" class="pf-word">Lights on.</div>
+        </div>
+      </div>
+    </div>
+    <div id="pf-dip" data-layout-ignore></div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    const WIPE = 0.55;
+
+    // One before→after wipe with its label.
+    function wipe(n, at) {
+      tl.fromTo(`#pf-p${n}-edge`, { opacity: 0 }, { opacity: 1, duration: 0.08 }, at - 0.04);
+      tl.fromTo(`#pf-p${n}-mask`, { clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0% 0 0)", duration: WIPE, ease: "power2.inOut" }, at);
+      tl.fromTo(`#pf-p${n}-edge`, { x: 0 }, { x: 1916, duration: WIPE, ease: "power2.inOut" }, at);
+      tl.to(`#pf-p${n}-edge`, { opacity: 0, duration: 0.1 }, at + WIPE - 0.08);
+      tl.fromTo(`#pf-p${n}-kicker`, { opacity: 0 }, { opacity: 1, duration: 0.2, ease: "power2.out" }, at + 0.1);
+      tl.fromTo(
+        `#pf-p${n}-word`,
+        { opacity: 0, filter: "blur(8px)" },
+        { opacity: 1, filter: "blur(0px)", duration: 0.18, ease: "power4.out" },
+        at + 0.25,
+      );
+    }
+
+    // A push between panels: the outgoing and incoming panels travel as one strip,
+    // smeared at the fastest frame.
+    function push(from, to, at) {
+      const d = 0.35;
+      tl.fromTo(`#pf-p${from}-move`, { x: 0 }, { x: -1920, duration: d, ease: "power3.inOut" }, at);
+      tl.fromTo(`#pf-p${to}-move`, { x: 1920 }, { x: 0, duration: d, ease: "power3.inOut" }, at);
+      for (const n of [from, to]) {
+        tl.fromTo(`#pf-p${n}-move`, { filter: "blur(0px)" }, { filter: "blur(16px)", duration: d / 2, ease: "power2.in" }, at);
+        tl.to(`#pf-p${n}-move`, { filter: "blur(0px)", duration: d / 2, ease: "power2.out" }, at + d / 2);
+      }
+    }
+
+    // Arrive from the previous scene's whip: land blurred and sharpen.
+    tl.fromTo("#pf-p1-move", { x: 420, filter: "blur(16px)" }, { x: 0, filter: "blur(0px)", duration: 0.28, ease: "power3.out" }, 0);
+    wipe(1, 0.3);
+    push(1, 2, 1.4);
+    wipe(2, 1.95);
+    push(2, 3, 3.0);
+    wipe(3, 3.55);
+    // Dip before the cut to the end card.
+    tl.fromTo("#pf-dip", { opacity: 0 }, { opacity: 0.45, duration: 0.1, ease: "none" }, 4.88);
+
+    window.__timelines["proof"] = tl;
+  </script>
+</template>

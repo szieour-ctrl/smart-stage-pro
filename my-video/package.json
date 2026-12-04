@@ -6,7 +6,8 @@
     "dev": "npx --yes hyperframes@0.10.10 preview",
     "check": "npx --yes hyperframes@0.10.10 check",
     "render": "npx --yes hyperframes@0.10.10 render",
-    "publish": "npx --yes hyperframes@0.10.10 publish"
+    "publish": "npx --yes hyperframes@0.10.10 publish",
+    "narrate": "node scripts/narrate.mjs"
   },
   "dependencies": {
     "gsap": "^3.15.0"

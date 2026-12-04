@@ -128,3 +128,20 @@ GSAP 3.15.0 is vendored at `vendor/gsap.min.js` (from `node_modules/gsap/dist/`)
 - Any newly added HyperFrames asset (`hyperframes add`, examples, registry blocks) points back at the
   CDN: repoint it to the local copy before rendering. Verify with
   `grep -rn "cdn.jsdelivr.net" --include=*.html . --exclude-dir=node_modules` (expect no output).
+
+## Narration (ElevenLabs v4, our own voice)
+
+Voiceover in this project is always made with `npm run narrate`, never with the media-use audio engine,
+`npx hyperframes tts` or HeyGen voices (those use other voices, and the audio engine is fixed to an older ElevenLabs model).
+
+- Voice and model live in `voice.json` (`voice_id`, `model_id: "eleven_v4"`). Change them there, not in code.
+- `npm run narrate -- --id intro-1 --text "..."`, or `--script lines.json` for `[{ "id", "text" }]`. It writes
+  `assets/voice/<id>.mp3` and `assets/voice/<id>.words.json` (word start/end in seconds, for captions and ducking).
+  Unchanged lines are skipped, so re-running costs nothing; `--force` remakes them.
+- The key: in Claude cloud sessions it is saved on the `smart-stage-pro` environment and the network proxy adds it to
+  requests to `api.elevenlabs.io`; no variable is needed. On a local machine, `export ELEVENLABS_API_KEY=...`.
+  Never write the key into the repo.
+- Place each line as `<audio class="clip" src="assets/voice/<id>.mp3" data-start=… data-track-index="2" data-volume="1">`
+  and duck the music bed under it with a `data-automation` volume lane (about 0.35 while the voice speaks), as
+  `/media-use` `references/mixing.md` describes.
+- 15 s of video holds about 35 spoken words.

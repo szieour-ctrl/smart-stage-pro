@@ -134,7 +134,8 @@ GSAP 3.15.0 is vendored at `vendor/gsap.min.js` (from `node_modules/gsap/dist/`)
 Voiceover in this project is always made with `npm run narrate`, never with the media-use audio engine,
 `npx hyperframes tts` or HeyGen voices (those use other voices, and the audio engine is fixed to an older ElevenLabs model).
 
-- Voice and model live in `voice.json` (`voice_id`, `model_id: "eleven_v4"`). Change them there, not in code.
+- Voice and model live in `voice.json`: the default is our PVC voice (`voice_id`), `--voice ivc` uses the instant clone,
+  `model_id` is `eleven_v4`. Change them there, not in code.
 - `npm run narrate -- --id intro-1 --text "..."`, or `--script lines.json` for `[{ "id", "text" }]`. It writes
   `assets/voice/<id>.mp3` and `assets/voice/<id>.words.json` (word start/end in seconds, for captions and ducking).
   Unchanged lines are skipped, so re-running costs nothing; `--force` remakes them.

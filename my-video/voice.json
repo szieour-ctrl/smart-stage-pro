@@ -1,7 +1,11 @@
 {
   "provider": "elevenlabs",
-  "voice_id": "",
-  "voice_name": "",
+  "voice_id": "32k6j8e9sZJuuBXxDcVP",
+  "voice_name": "pvc",
+  "voices": {
+    "pvc": "32k6j8e9sZJuuBXxDcVP",
+    "ivc": "J7X6yWhJQlWW5OoUeuP1"
+  },
   "model_id": "eleven_v4",
   "output_format": "mp3_44100_128"
 }

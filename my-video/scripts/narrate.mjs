@@ -3,7 +3,7 @@
 //
 //   npm run narrate -- --id intro-1 --text "Your listing, staged before the first showing."
 //   npm run narrate -- --script narration.json        # [{ "id": "intro-1", "text": "..." }, ...]
-//   options: --voice <voice_id>  --model <model_id>  --project <dir>  --force
+//   options: --voice <name in voice.json "voices", e.g. ivc, or a voice_id>  --model <model_id>  --project <dir>  --force
 //
 // For each line it writes:
 //   assets/voice/<id>.mp3          the narration
@@ -53,7 +53,7 @@ const project = resolve(opt.project || join(here, ".."));
 const configPath = join(project, "voice.json");
 if (!existsSync(configPath)) fail(`no voice.json in ${project}`);
 const config = JSON.parse(readFileSync(configPath, "utf8"));
-const voiceId = opt.voice || config.voice_id;
+const voiceId = (config.voices && config.voices[opt.voice]) || opt.voice || config.voice_id;
 const modelId = opt.model || config.model_id || "eleven_v4";
 if (!voiceId) fail("voice.json has no voice_id. Put your ElevenLabs voice ID there (Voices → My Voices → the voice → copy ID).");
 

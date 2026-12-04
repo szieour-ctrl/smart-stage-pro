@@ -1,0 +1,28 @@
+<template>
+  <style>
+    @font-face { font-family: "DM Sans"; font-weight: 100 1000; font-style: normal; src: url("assets/fonts/DMSans.woff2") format("woff2"); }
+    @font-face { font-family: "Cormorant Garamond"; font-weight: 500; font-style: normal; src: url("assets/fonts/CormorantGaramond-500.woff2") format("woff2"); }
+    @font-face { font-family: "Cormorant Garamond"; font-weight: 500; font-style: italic; src: url("assets/fonts/CormorantGaramond-500i.woff2") format("woff2"); }
+    #root { position: absolute; inset: 0; overflow: hidden; }
+    .eyebrow { position: absolute; left: 192px; width: 696px; top: 300px; height: 52px; display: flex; align-items: center; justify-content: center; gap: 14px;
+      font-family: "DM Sans", sans-serif; font-weight: 700; font-size: 30px; letter-spacing: 0.14em; text-transform: uppercase; color: #d4b87a; text-align: center; white-space: nowrap; }
+    .eyebrow .rule { display: inline-block; width: 34px; height: 2px; background: #b8975a; }
+    .card { position: absolute; left: 197px; top: 600px; width: 686px; height: 1220px; object-fit: cover; border-radius: 30px;
+      border: 2px solid rgba(212, 184, 122, 0.55); box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55); background: #0e0c0a; }
+    .chip { position: absolute; left: 225px; top: 626px; padding: 9px 16px; border-radius: 4px; font-family: "DM Sans", sans-serif; font-weight: 700;
+      font-size: 28px; letter-spacing: 0.06em; text-transform: uppercase; background: rgba(26, 23, 20, 0.86); color: #f7f4ef; border: 1px solid rgba(212, 184, 122, 0.6); }
+    .chip.gold { background: #b8975a; color: #1a1714; border-color: #b8975a; }
+    #br-eyebrow { font-size: 28px; letter-spacing: 0.06em; gap: 10px; } #br-eyebrow .rule { width: 18px; }
+  </style>
+  <div id="root" data-composition-id="branding" data-width="1080" data-height="1920">
+    <div id="br-eyebrow" class="clip eyebrow" data-start="0" data-duration="7.6" data-track-index="2" style="z-index: 10"><span class="rule"></span><span>Agent Marketing &amp; Branding Reels</span><span class="rule"></span></div>
+    <video id="br-how" class="clip card" src="assets/video/meet-your-agent-how.mp4" data-start="0" data-duration="4.2" data-media-start="13.9" data-track-index="1" data-has-audio="true" data-volume="0.19" playsinline style="z-index: 2"></video>
+    <video id="br-wlwm" class="clip card" src="assets/video/why-list-with-me.mp4" data-start="4.2" data-duration="3.4" data-media-start="23.5" data-track-index="1" data-has-audio="true" data-volume="0.19" playsinline style="z-index: 3"></video>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#br-eyebrow", { opacity: 0 }, { opacity: 1, duration: 0.3, ease: "power2.out" }, 0);
+    // hard cut
+    window.__timelines["branding"] = tl;
+  </script>
+</template>

@@ -1,0 +1,98 @@
+{
+  "text": "SSP PRO Plus. One marketing platform for agents, brokers, and teams. See what you can create this week.",
+  "model_id": "eleven_v4",
+  "voice_id": "32k6j8e9sZJuuBXxDcVP",
+  "duration_s": 7.967,
+  "words": [
+    {
+      "text": "SSP",
+      "start": 0,
+      "end": 0.4
+    },
+    {
+      "text": "PRO",
+      "start": 0.48,
+      "end": 0.827
+    },
+    {
+      "text": "Plus.",
+      "start": 0.933,
+      "end": 1.6
+    },
+    {
+      "text": "One",
+      "start": 2.16,
+      "end": 2.32
+    },
+    {
+      "text": "marketing",
+      "start": 2.4,
+      "end": 2.72
+    },
+    {
+      "text": "platform",
+      "start": 2.8,
+      "end": 3.36
+    },
+    {
+      "text": "for",
+      "start": 3.44,
+      "end": 3.6
+    },
+    {
+      "text": "agents,",
+      "start": 3.68,
+      "end": 4.32
+    },
+    {
+      "text": "brokers,",
+      "start": 4.4,
+      "end": 4.88
+    },
+    {
+      "text": "and",
+      "start": 4.96,
+      "end": 5.04
+    },
+    {
+      "text": "teams.",
+      "start": 5.12,
+      "end": 5.68
+    },
+    {
+      "text": "See",
+      "start": 6.16,
+      "end": 6.24
+    },
+    {
+      "text": "what",
+      "start": 6.32,
+      "end": 6.48
+    },
+    {
+      "text": "you",
+      "start": 6.56,
+      "end": 6.64
+    },
+    {
+      "text": "can",
+      "start": 6.72,
+      "end": 6.8
+    },
+    {
+      "text": "create",
+      "start": 6.88,
+      "end": 7.2
+    },
+    {
+      "text": "this",
+      "start": 7.32,
+      "end": 7.44
+    },
+    {
+      "text": "week.",
+      "start": 7.52,
+      "end": 8
+    }
+  ]
+}

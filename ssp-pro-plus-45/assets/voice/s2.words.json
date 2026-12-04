@@ -1,0 +1,108 @@
+{
+  "text": "With Local Market Insider, turn local market data into a short video that explains what's happening and why it matters.",
+  "model_id": "eleven_v4",
+  "voice_id": "32k6j8e9sZJuuBXxDcVP",
+  "duration_s": 7.549,
+  "words": [
+    {
+      "text": "With",
+      "start": 0,
+      "end": 0.16
+    },
+    {
+      "text": "Local",
+      "start": 0.24,
+      "end": 0.48
+    },
+    {
+      "text": "Market",
+      "start": 0.56,
+      "end": 0.88
+    },
+    {
+      "text": "Insider,",
+      "start": 0.96,
+      "end": 1.84
+    },
+    {
+      "text": "turn",
+      "start": 1.96,
+      "end": 2.08
+    },
+    {
+      "text": "local",
+      "start": 2.16,
+      "end": 2.4
+    },
+    {
+      "text": "market",
+      "start": 2.56,
+      "end": 2.8
+    },
+    {
+      "text": "data",
+      "start": 2.88,
+      "end": 3.2
+    },
+    {
+      "text": "into",
+      "start": 3.28,
+      "end": 3.44
+    },
+    {
+      "text": "a",
+      "start": 3.52,
+      "end": 3.68
+    },
+    {
+      "text": "short",
+      "start": 3.84,
+      "end": 4
+    },
+    {
+      "text": "video",
+      "start": 4.08,
+      "end": 4.4
+    },
+    {
+      "text": "that",
+      "start": 4.48,
+      "end": 4.56
+    },
+    {
+      "text": "explains",
+      "start": 4.64,
+      "end": 5.12
+    },
+    {
+      "text": "what's",
+      "start": 5.28,
+      "end": 5.52
+    },
+    {
+      "text": "happening",
+      "start": 5.56,
+      "end": 6.08
+    },
+    {
+      "text": "and",
+      "start": 6.16,
+      "end": 6.32
+    },
+    {
+      "text": "why",
+      "start": 6.4,
+      "end": 6.56
+    },
+    {
+      "text": "it",
+      "start": 6.64,
+      "end": 6.72
+    },
+    {
+      "text": "matters.",
+      "start": 6.8,
+      "end": 7.6
+    }
+  ]
+}

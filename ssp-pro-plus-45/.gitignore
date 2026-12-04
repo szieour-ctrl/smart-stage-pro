@@ -1,0 +1,7 @@
+node_modules/
+renders/
+.hyperframes/
+# Client listing media and agent-likeness reels: fetched from the SSP media bucket, never committed (public repo)
+assets/video/
+assets/img/photo-*.jpg
+assets/img/suite-*.jpg

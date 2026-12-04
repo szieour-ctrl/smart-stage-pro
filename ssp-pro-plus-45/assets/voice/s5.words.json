@@ -1,0 +1,78 @@
+{
+  "text": "And when a room needs help telling the story, virtual staging is built in.",
+  "model_id": "eleven_v4",
+  "voice_id": "32k6j8e9sZJuuBXxDcVP",
+  "duration_s": 4.754,
+  "words": [
+    {
+      "text": "And",
+      "start": 0,
+      "end": 0.16
+    },
+    {
+      "text": "when",
+      "start": 0.24,
+      "end": 0.32
+    },
+    {
+      "text": "a",
+      "start": 0.36,
+      "end": 0.4
+    },
+    {
+      "text": "room",
+      "start": 0.48,
+      "end": 0.72
+    },
+    {
+      "text": "needs",
+      "start": 0.84,
+      "end": 0.96
+    },
+    {
+      "text": "help",
+      "start": 1.04,
+      "end": 1.28
+    },
+    {
+      "text": "telling",
+      "start": 1.32,
+      "end": 1.6
+    },
+    {
+      "text": "the",
+      "start": 1.64,
+      "end": 1.68
+    },
+    {
+      "text": "story,",
+      "start": 1.76,
+      "end": 2.56
+    },
+    {
+      "text": "virtual",
+      "start": 2.64,
+      "end": 3.04
+    },
+    {
+      "text": "staging",
+      "start": 3.12,
+      "end": 3.68
+    },
+    {
+      "text": "is",
+      "start": 3.8,
+      "end": 3.92
+    },
+    {
+      "text": "built",
+      "start": 4.04,
+      "end": 4.16
+    },
+    {
+      "text": "in.",
+      "start": 4.24,
+      "end": 4.8
+    }
+  ]
+}

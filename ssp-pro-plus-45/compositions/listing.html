@@ -1,0 +1,44 @@
+<template>
+  <style>
+    @font-face { font-family: "DM Sans"; font-weight: 100 1000; font-style: normal; src: url("assets/fonts/DMSans.woff2") format("woff2"); }
+    @font-face { font-family: "Cormorant Garamond"; font-weight: 500; font-style: normal; src: url("assets/fonts/CormorantGaramond-500.woff2") format("woff2"); }
+    @font-face { font-family: "Cormorant Garamond"; font-weight: 500; font-style: italic; src: url("assets/fonts/CormorantGaramond-500i.woff2") format("woff2"); }
+    #root { position: absolute; inset: 0; overflow: hidden; }
+    .eyebrow { position: absolute; left: 192px; width: 696px; top: 300px; height: 52px; display: flex; align-items: center; justify-content: center; gap: 14px;
+      font-family: "DM Sans", sans-serif; font-weight: 700; font-size: 30px; letter-spacing: 0.14em; text-transform: uppercase; color: #d4b87a; text-align: center; white-space: nowrap; }
+    .eyebrow .rule { display: inline-block; width: 34px; height: 2px; background: #b8975a; }
+    .card { position: absolute; left: 197px; top: 600px; width: 686px; height: 1220px; object-fit: cover; border-radius: 30px;
+      border: 2px solid rgba(212, 184, 122, 0.55); box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55); background: #0e0c0a; }
+    .chip { position: absolute; left: 225px; top: 626px; padding: 9px 16px; border-radius: 4px; font-family: "DM Sans", sans-serif; font-weight: 700;
+      font-size: 28px; letter-spacing: 0.06em; text-transform: uppercase; background: rgba(26, 23, 20, 0.86); color: #f7f4ef; border: 1px solid rgba(212, 184, 122, 0.6); }
+    .chip.gold { background: #b8975a; color: #1a1714; border-color: #b8975a; }
+    #ls-eyebrow .on { color: #d4b87a; } #ls-eyebrow .off { color: rgba(212, 184, 122, 0.38); }
+    #ls-eyebrow .arrow { color: #b8975a; }
+    .photo { position: absolute; left: 197px; width: 686px; height: 600px; overflow: hidden; border-radius: 22px;
+      border: 2px solid rgba(212, 184, 122, 0.55); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5); background: #0e0c0a; }
+    .photo img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; }
+    #ls-ph1 { top: 600px; } #ls-ph2 { top: 1220px; }
+    #ls-ph1 .chip, #ls-ph2 .chip { left: 24px; top: 24px; }
+  </style>
+  <div id="root" data-composition-id="listing" data-width="1080" data-height="1920">
+    <div id="ls-eyebrow" class="clip eyebrow" data-start="0" data-duration="9" data-track-index="2" style="z-index: 10; font-size: 28px; letter-spacing: 0.06em;"><span id="ls-a">Listing Reels</span><span class="arrow">&#8594;</span><span id="ls-b">PRO Plus Video</span></div>
+    <div id="ls-ph1" class="clip photo" data-start="0" data-duration="3" data-track-index="1" style="z-index: 2"><img id="ls-ph1-img" src="assets/img/photo-porch.jpg" alt="" /><div class="chip">Listing photos</div></div>
+    <div id="ls-ph2" class="clip photo" data-start="0.7" data-duration="2.3" data-track-index="3" style="z-index: 3"><img id="ls-ph2-img" src="assets/img/photo-kitchen.jpg" alt="" /></div>
+    <video id="ls-reel" class="clip card" src="assets/video/open-house-reel.mp4" data-start="3.0" data-duration="3.0" data-media-start="3.9" data-track-index="1" data-has-audio="true" data-volume="0.19" playsinline style="z-index: 4"></video>
+    <div id="ls-reel-chip" class="clip chip" data-start="3" data-duration="3" data-track-index="2" style="z-index: 6">Listing Reel</div>
+    <video id="ls-pp" class="clip card" src="assets/video/pro-plus-201-bent-tree.mp4" data-start="6.0" data-duration="3.0" data-media-start="1.6" data-track-index="1" data-has-audio="true" data-volume="0.19" playsinline style="z-index: 5"></video>
+    <div id="ls-pp-chip" class="clip chip gold" data-start="6" data-duration="3" data-track-index="2" style="z-index: 6">PRO Plus Video</div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#ls-eyebrow", { opacity: 0 }, { opacity: 1, duration: 0.3, ease: "power2.out" }, 0);
+    tl.set("#ls-a", { color: "#d4b87a" }, 0); tl.set("#ls-b", { color: "rgba(212,184,122,0.38)" }, 0);
+    tl.to("#ls-a", { color: "rgba(212,184,122,0.38)", duration: 0.3 }, 6.0); tl.to("#ls-b", { color: "#d4b87a", duration: 0.3 }, 6.0);
+    tl.fromTo("#ls-ph1-img", { scale: 1.0 }, { scale: 1.08, duration: 3, ease: "none" }, 0);
+    tl.fromTo("#ls-ph2-img", { scale: 1.08, yPercent: 0 }, { scale: 1.0, yPercent: 0, duration: 2.3, ease: "none" }, 0.7);
+    tl.fromTo("#ls-ph2", { opacity: 0 }, { opacity: 1, duration: 0.25, ease: "power2.out" }, 0.7);
+    // hard cut
+    // hard cut
+    window.__timelines["listing"] = tl;
+  </script>
+</template>

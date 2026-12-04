@@ -1,0 +1,108 @@
+{
+  "text": "Create branding reels that introduce your team, answer common questions, and show sellers what it's like to work with you.",
+  "model_id": "eleven_v4",
+  "voice_id": "32k6j8e9sZJuuBXxDcVP",
+  "duration_s": 7.314,
+  "words": [
+    {
+      "text": "Create",
+      "start": 0,
+      "end": 0.4
+    },
+    {
+      "text": "branding",
+      "start": 0.48,
+      "end": 0.88
+    },
+    {
+      "text": "reels",
+      "start": 0.96,
+      "end": 1.28
+    },
+    {
+      "text": "that",
+      "start": 1.36,
+      "end": 1.44
+    },
+    {
+      "text": "introduce",
+      "start": 1.52,
+      "end": 2
+    },
+    {
+      "text": "your",
+      "start": 2.08,
+      "end": 2.16
+    },
+    {
+      "text": "team,",
+      "start": 2.24,
+      "end": 2.88
+    },
+    {
+      "text": "answer",
+      "start": 2.96,
+      "end": 3.28
+    },
+    {
+      "text": "common",
+      "start": 3.36,
+      "end": 3.6
+    },
+    {
+      "text": "questions,",
+      "start": 3.68,
+      "end": 4.56
+    },
+    {
+      "text": "and",
+      "start": 4.64,
+      "end": 4.72
+    },
+    {
+      "text": "show",
+      "start": 4.8,
+      "end": 4.96
+    },
+    {
+      "text": "sellers",
+      "start": 5.04,
+      "end": 5.44
+    },
+    {
+      "text": "what",
+      "start": 5.52,
+      "end": 5.6
+    },
+    {
+      "text": "it's",
+      "start": 5.68,
+      "end": 5.84
+    },
+    {
+      "text": "like",
+      "start": 5.92,
+      "end": 6.16
+    },
+    {
+      "text": "to",
+      "start": 6.2,
+      "end": 6.24
+    },
+    {
+      "text": "work",
+      "start": 6.32,
+      "end": 6.56
+    },
+    {
+      "text": "with",
+      "start": 6.64,
+      "end": 6.72
+    },
+    {
+      "text": "you.",
+      "start": 6.8,
+      "end": 7.28
+    }
+  ]
+}

@@ -1,0 +1,103 @@
+{
+  "text": "What do you share when you don't have a new listing? Start with what your clients are already asking.",
+  "model_id": "eleven_v4",
+  "voice_id": "32k6j8e9sZJuuBXxDcVP",
+  "duration_s": 5.799,
+  "words": [
+    {
+      "text": "What",
+      "start": 0,
+      "end": 0.24
+    },
+    {
+      "text": "do",
+      "start": 0.28,
+      "end": 0.32
+    },
+    {
+      "text": "you",
+      "start": 0.4,
+      "end": 0.48
+    },
+    {
+      "text": "share",
+      "start": 0.64,
+      "end": 0.96
+    },
+    {
+      "text": "when",
+      "start": 1.04,
+      "end": 1.12
+    },
+    {
+      "text": "you",
+      "start": 1.2,
+      "end": 1.36
+    },
+    {
+      "text": "don't",
+      "start": 1.44,
+      "end": 1.68
+    },
+    {
+      "text": "have",
+      "start": 1.76,
+      "end": 1.84
+    },
+    {
+      "text": "a",
+      "start": 1.92,
+      "end": 1.96
+    },
+    {
+      "text": "new",
+      "start": 2,
+      "end": 2.08
+    },
+    {
+      "text": "listing?",
+      "start": 2.16,
+      "end": 3.12
+    },
+    {
+      "text": "Start",
+      "start": 3.28,
+      "end": 3.44
+    },
+    {
+      "text": "with",
+      "start": 3.52,
+      "end": 3.6
+    },
+    {
+      "text": "what",
+      "start": 3.68,
+      "end": 3.76
+    },
+    {
+      "text": "your",
+      "start": 3.84,
+      "end": 3.92
+    },
+    {
+      "text": "clients",
+      "start": 4,
+      "end": 4.32
+    },
+    {
+      "text": "are",
+      "start": 4.44,
+      "end": 4.56
+    },
+    {
+      "text": "already",
+      "start": 4.64,
+      "end": 5.04
+    },
+    {
+      "text": "asking.",
+      "start": 5.32,
+      "end": 5.84
+    }
+  ]
+}

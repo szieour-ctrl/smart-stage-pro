@@ -34,7 +34,7 @@ def scene(cid, css, body, js, extra_root_attrs=""):
 </template>
 """
 
-def vid(id_, src, start, dur, media, z, audio=True, vol=0.19, track=1):
+def vid(id_, src, start, dur, media, z, audio=False, vol=0.19, track=1):
     a = f'data-has-audio="true" data-volume="{vol}"' if audio else 'muted'
     return (f'    <video id="{id_}" class="clip card" src="{src}" data-start="{start}" data-duration="{dur}" '
             f'data-media-start="{media}" data-track-index="{track}" {a} playsinline style="z-index: {z}"></video>')

@@ -29,7 +29,7 @@ Brand: smartstagepro.com header logo, ink #1a1714, gold #b8975a / #d4b87a, Cormo
 
 ## Measured
 - `hyperframes check`: ok, 0 errors.
-- Loudness: −16.3 LUFS integrated, −1.2 dBTP peak (voice 1.85, music bed 0.26, source reels 0.19 ≈ −14 dB under voice). Measured, not heard.
+- Loudness: −16.3 LUFS integrated, −1.3 dBTP peak (voice 1.85, music bed 0.26). Source reels are muted: their own narration and music are stripped so nothing competes with the narrator. Measured, not heard; a narration gap (35.8–36.8 s) measures the same as the music bed alone.
 - Frames from the rendered file spot-checked at 12 points.
 
 ## Warnings kept on purpose
@@ -39,7 +39,7 @@ Brand: smartstagepro.com header logo, ink #1a1714, gold #b8975a / #d4b87a, Cormo
 
 ## Weakest shot / open items
 - 0.0–3.0: the LMI reel's own title animates out in the first second, so the thumbnail shows the house and caption more than the "Lincoln Market Update" title.
-- Source reels carry their own burned-in captions (agent's words), which differ from the narration.
+- Source reels (muted) still carry their own burned-in captions (agent's words), which differ from the narration.
 - Market data is MetroList, September 2026.
 - Reels are draft renders (never published in-app); the user approved them for this ad.
 - "SSP" pronunciation in s6 not verified by ear.

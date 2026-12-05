@@ -170,11 +170,11 @@ function slugifyProspectAddress(address, projectId) {
 // Supabase isn't configured, no listings row matches, or anything else
 // goes wrong — callers treat null as "try lookupProspectSlug() next, then
 // legacy naming as a last resort."
-async function lookupListingSlug(projectId) {
+async function lookupListingSlug(projectId, column = "project_id") {
   if (!projectId || !process.env.SUPABASE_URL) return null;
   try {
     const res = await supabase("GET", "listings", null,
-      `?project_id=eq.${encodeURIComponent(projectId)}&select=slug,address&limit=1`
+      `?${column}=eq.${encodeURIComponent(projectId)}&select=slug,address&limit=1`
     );
     const row = res.data?.[0];
     if (!row) return null;
@@ -187,7 +187,7 @@ async function lookupListingSlug(projectId) {
       // the moment the handler's response is sent — this must be awaited
       // before this function (and therefore the handler) returns.
       try {
-        await supabase("PATCH", "listings", { slug: derived }, `?project_id=eq.${encodeURIComponent(projectId)}`);
+        await supabase("PATCH", "listings", { slug: derived }, `?${column}=eq.${encodeURIComponent(projectId)}`);
       } catch (e) {
         console.error("lookupListingSlug: slug backfill patch failed (non-fatal):", e.message);
       }
@@ -309,7 +309,7 @@ exports.handler = async (event) => {
   };
 
   try {
-    const { imageBase64, mimeType, projectId, roomName } = JSON.parse(event.body || "{}");
+    const { imageBase64, mimeType, projectId, roomName, listingId } = JSON.parse(event.body || "{}");
     if (!imageBase64) return {
       statusCode: 400, headers,
       body: JSON.stringify({ error: "Missing imageBase64" })
@@ -335,8 +335,16 @@ exports.handler = async (event) => {
     let usedReadableKey = false;
     let isProspectUpload = false;
 
-    const listingInfo = await lookupListingSlug(projectId);
-    if (listingInfo) {
+    // Video and Reel uploads send listingId (listings.id). They go in the listing's
+    // own photos/ folder with NO media_assets row, so they are never catalogued
+    // with the compliance originals.
+    const photoInfo = !projectId && listingId ? await lookupListingSlug(listingId, "id") : null;
+    if (photoInfo) key = `listings/${photoInfo.slug}/photos/${crypto.randomUUID()}.${ext}`;
+
+    const listingInfo = photoInfo ? null : await lookupListingSlug(projectId);
+    if (photoInfo) {
+      // key already set above
+    } else if (listingInfo) {
       key = await reserveAssetKey({ listingSlug: listingInfo.slug, room: roomName || "Room", imageType: "original", ext });
       if (key) usedReadableKey = true;
     } else {
@@ -381,7 +389,9 @@ exports.handler = async (event) => {
         // collision explanation. Preserves the "originals" segment
         // instead of collapsing it to a flat "/thumbnails/" folder,
         // matching the equivalent fix in generate-thumbnail.js for finals.
-        const thumbKey = usedReadableKey
+        const thumbKey = photoInfo
+          ? key.replace("/photos/", "/thumbnails/photos/").replace(/\.png$/, ".jpg")
+          : usedReadableKey
           ? key.replace(/\/(originals|finals)\//, "/thumbnails/$1/")
           : `${projectId ? `smart-stage-thumbnails/${projectId}` : "smart-stage-thumbnails/unfiled"}/${crypto.randomUUID()}.jpg`;
 

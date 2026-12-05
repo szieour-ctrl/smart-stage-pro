@@ -2068,7 +2068,11 @@ function displayRoomName(f) {
   // "another view of X" control (neither of those clears roomGroupLabel
   // today; that's a real gap, flagged for the follow-up "another view of X
   // interop" item rather than silently patched here).
-  if (f.roomGroupLabel) return f.roomGroupLabel;
+  // roomGroup arrives as a key such as "living_room"; show it as "Living Room".
+  if (f.roomGroupLabel) {
+    return f.roomGroupLabel.split(/[_\s]+/).filter(Boolean)
+      .map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+  }
   if (!f.room) return null;
   return f.room === "Other" ? (f.roomOther || "Other (unnamed)") : f.room;
 }

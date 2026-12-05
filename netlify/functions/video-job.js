@@ -1110,9 +1110,7 @@ function validateAiMotionEligibility(frames) {
       !!frame.motionPreset && SINGLE_IMAGE_INTERIOR_ALLOWED_PRESETS.has(frame.motionPreset);
 
     if (!hasKnownPair && !isExterior && !isAllowedSingleImageInteriorPreset) {
-      throw new Error(
-                `AI Motion (Kling) rejected for a frame with no paired image and no allowed single-image preset (room type "${frame.roomType}", preset "${frame.motionPreset || "(none)"}"). Allowed single-image interior presets: ${[...SINGLE_IMAGE_INTERIOR_ALLOWED_PRESETS].join(", ")}. As of Sep 9, 2026, AI Motion was reverted from LTX back to Kling for reliability reasons (see Notion decision doc) — ltxMotion.js's presets are retired, not additive. Use one of the presets listed above, a real vacant+staged pair, an exterior frame, or Ken Burns.`
-      );
+      throw new Error(`AI Motion on "${frame.roomLabel || frame.roomType}" has no movement that works with a single photo. Pick a movement from the list, or switch that photo to Ken Burns.`);
     }
 
     if (
@@ -1121,9 +1119,7 @@ function validateAiMotionEligibility(frames) {
       OPEN_PLAN_ONLY_PRESETS.has(frame.motionPreset) &&
       !frame.isOpenPlan
     ) {
-      throw new Error(
-        `AI motion rejected: preset "${frame.motionPreset}" is restricted to open-concept/great-room spaces (frame.isOpenPlan must be true) when used single-image without a known pair — on a small enclosed room this preset has invented a doorway that doesn't exist in the source photo. Mark the room as Open Plan, provide a real vacant+staged pair, or choose a different preset.`
-      );
+      throw new Error(`The movement chosen for "${frame.roomLabel || frame.roomType}" only works on an open plan room or a before/after pair. Pick a different movement, or use Ken Burns.`);
     }
   }
 }
@@ -2540,6 +2536,29 @@ exports.handler = async (event) => {
       }
       const result = await addExternalPhoto({ listingId, userId, imageUrl, roomType, sourceLabel });
       return { statusCode: 200, headers, body: JSON.stringify(result) };
+    }
+
+    // Updates the room tag of a saved upload. Login token required.
+    if (action === "update-external-photo") {
+      const { requireUser, canAccessListing, UUID_RE } = require("./lib/reel-auth-lib");
+      const auth = await requireUser(event);
+      if (auth.error) return { statusCode: auth.error.status, headers, body: JSON.stringify(auth.error.body) };
+      const body = JSON.parse(event.body || "{}");
+      const photoId = String(body.photoId || "");
+      const roomType = String(body.roomType || "").slice(0, 120);
+      if (!UUID_RE.test(photoId) || !roomType) {
+        return { statusCode: 400, headers, body: JSON.stringify({ error: "Missing photoId or roomType" }) };
+      }
+      const pr = await supabase("GET", "external_photos", null, `?id=eq.${photoId}&select=listing_id&limit=1`);
+      const photo = Array.isArray(pr.data) ? pr.data[0] : null;
+      if (!photo) return { statusCode: 404, headers, body: JSON.stringify({ error: "Photo not found" }) };
+      const lr = await supabase("GET", "listings", null, `?id=eq.${photo.listing_id}&select=id,user_id,team_id,brokerage_id&limit=1`);
+      if (!(await canAccessListing(auth.user.id, Array.isArray(lr.data) ? lr.data[0] : null))) {
+        return { statusCode: 403, headers, body: JSON.stringify({ error: "You don't have access to this photo." }) };
+      }
+      const upd = await supabase("PATCH", "external_photos", { room_type: roomType }, `?id=eq.${photoId}`);
+      if (upd.status >= 300) throw new Error("Could not update photo");
+      return { statusCode: 200, headers, body: JSON.stringify({ updated: true }) };
     }
 
     // Oct 21, 2026 — remove an uploaded professional photo that was only "picked",

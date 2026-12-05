@@ -127,12 +127,6 @@ const VALID_LTX_PRESETS = new Set([
   "cinematic_push", "rack_focus", "luxury_drift", "architectural_glide",
   "corner_to_corner_drift", "floating_camera_drift", "parallax_push",
   "pan_zoom_reveal", "orbit_arc", "crane_up", "crane_down",
-  // FLAGGED, not removed here — "open_plan_reveal" was ALSO deleted from
-  // ltxMotion.js's LTX_MOTION_TEMPLATES in an earlier session (see that
-  // file's own comment on the deletion), independent of today's
-  // micro_zoom_out/micro_dolly_back removal. This entry has been stale
-  // since then; only removing what was explicitly asked for this pass.
-  "open_plan_reveal",
   "living_room_ambient", "fireplace_flicker", "water_motion", "outdoor_breeze",
 ]);
 
@@ -193,7 +187,6 @@ const REVEAL_PRESET_END_MOTIONS = {
     "cinematic_push", "luxury_drift", "floating_camera_drift", "architectural_glide", "corner_to_corner_drift",
     "orbit_arc", "rack_focus", "drone_boom_up", "crane_up", "crane_down", "parallax_push", "pan_zoom_reveal",
     "living_room_ambient", "fireplace_flicker", "water_motion", "outdoor_breeze",
-    "open_plan_reveal",
   ],
   luxury_drift: [
     "drift", "float_pull_back", "pan_left", "pan_right", "float", "luxury_parallax",
@@ -201,7 +194,6 @@ const REVEAL_PRESET_END_MOTIONS = {
     "luxury_drift", "floating_camera_drift", "architectural_glide", "corner_to_corner_drift",
     "orbit_arc", "drone_boom_up", "crane_up", "crane_down", "pan_zoom_reveal",
     "living_room_ambient", "fireplace_flicker", "water_motion", "outdoor_breeze",
-    "open_plan_reveal",
   ],
   cinematic_reveal: [
     "push_in", "pull_back", "float_pull_back", "pan_left", "pan_right", "tilt_up", "tilt_down", "drift", "float", "luxury_parallax",
@@ -209,7 +201,6 @@ const REVEAL_PRESET_END_MOTIONS = {
     "cinematic_push", "luxury_drift", "floating_camera_drift", "architectural_glide", "corner_to_corner_drift",
     "orbit_arc", "rack_focus", "drone_boom_up", "crane_up", "crane_down", "parallax_push", "pan_zoom_reveal",
     "living_room_ambient", "fireplace_flicker", "water_motion", "outdoor_breeze",
-    "open_plan_reveal",
   ],
 };
 
@@ -314,6 +305,13 @@ const KEN_BURNS_ALL_SELECTABLE_PRESETS = new Set([
   ...COMPOUND_KEN_BURNS_PRESETS,
 ]);
 
+// The AI Motion keys the builder's dropdown offers for this photo (the page
+// sends them as aiMotionOptions). Falls back to the full list if absent.
+function aiMotionChoices(frame) {
+  const sent = Array.isArray(frame && frame.aiMotionOptions) ? frame.aiMotionOptions : null;
+  return sent ? sent.filter((key) => VALID_LTX_PRESETS.has(key)) : [...VALID_LTX_PRESETS];
+}
+
 // ── SYSTEM PROMPT ──────────────────────────────────────────────────────
 // Kept as a template function (not a flat string) because the bookend
 // section genuinely depends on narrationEnabled/hasExteriorEnhancement —
@@ -362,11 +360,11 @@ First decide structure:
     - If the continuation engine is "ken_burns": match the STAGED photo's real anchor the same way as a standalone Ken Burns pick — real ceiling/chandelier/fan detail → tilt_up; a hero floor/rug/tilework → tilt_down; a strong lateral sightline (hallway, counter run) → pan_left or pan_right; a corner-to-window or corner-to-patio diagonal → drift; a wide MLS-style shot with no obvious directional feature → float or pan_zoom; a room where stillness reads better than any motion → static; a genuinely high-end/luxury finish → luxury_parallax.
 ${compoundKenBurnsGuidance}
     Only pick from: ${[...KEN_BURNS_SELECTABLE_PRESETS, ...COMPOUND_KEN_BURNS_PRESETS].join(", ")}, luxury_parallax.
-    - If the continuation engine is "ltx": pick a specific LTX preset key whose real-world use case genuinely matches the STAGED photo, same judgment as a standalone LTX pick. Only pick from: ${[...VALID_LTX_PRESETS].join(", ")}.
+    - If the continuation engine is "ltx": pick a specific LTX preset key whose real-world use case genuinely matches the STAGED photo, same judgment as a standalone LTX pick. Only pick from the AI Motion choices listed under that photo.
     - VARY this choice across the different Room Reveal frames in this listing, same reasoning as the reveal preset itself above — judge these as a set watched in sequence, not scored independently.
   - If truly not Room Reveal (the rare edge-case exception above): engine is "kling", klingMotionPreset is null (this resolves to the generic interior or exterior transformation automatically — do not invent a preset name here).
 - If no pair at all (a single image with nothing to disclose): decide "ken_burns" or "ltx", picking the specific best-matching motion the same way as always.
-  - If "ltx": pick a specific preset key whose real-world use case genuinely matches what you see in THIS photo — do not default everything to the same preset. Only pick from: ${[...VALID_LTX_PRESETS].join(", ")}.
+  - If "ltx": pick a specific preset key whose real-world use case genuinely matches what you see in THIS photo — do not default everything to the same preset. Only pick from the AI Motion choices listed under that photo, and always name one in motionPreset.
   - If "ken_burns": pick a specific preset key matching the visual anchor — do not default everything to the same generic move. Match the anchor to the motion: real ceiling/chandelier/fan detail → tilt_up; a hero floor/rug/tilework → tilt_down; a strong lateral sightline (hallway, counter run) → pan_left or pan_right; a corner-to-window or corner-to-patio diagonal → drift; a wide MLS-style shot with no obvious directional feature → float or pan_zoom; a room where stillness reads better than any motion → static.
 ${compoundKenBurnsGuidance}
     Only pick from: ${[...KEN_BURNS_SELECTABLE_PRESETS, ...COMPOUND_KEN_BURNS_PRESETS].join(", ")}.
@@ -399,7 +397,7 @@ Return ONLY a JSON array, one object per frame, in the exact shape below. No pro
     "motionPreset": "<required when structure is standalone and engine is ken_burns or ltx: a real preset key from that engine's list>" | null,
     "klingMotionPreset": null,
     "confidence": "high" | "medium-high" | "medium",
-    "reasoning": "ONE concise sentence (aim for under 25 words) naming the specific visual feature that makes this choice the right (or safe) one for THIS photo. Long, multi-clause explanations cost real output budget across a full listing — say the one thing that matters, not everything you noticed."
+    "reasoning": "ONE concise sentence (aim for under 25 words) naming the specific visual feature that makes this choice the right (or safe) one for THIS photo. Long, multi-clause explanations cost real output budget across a full listing — say the one thing that matters, not everything you noticed. The user reads this: describe the photo in plain words and never write a preset key such as cinematic_push."
   }
 ]`;
 }
@@ -512,7 +510,7 @@ async function buildUserContent(frames) {
       : "";
     content.push({
       type: "text",
-      text: `Frame ID: ${frame.frameId}. ${pairNote}${frame.userProvidedRoomLabel ? ` User-provided label: "${frame.userProvidedRoomLabel}".` : ""}${heroNote}`,
+      text: `Frame ID: ${frame.frameId}. ${pairNote}${frame.userProvidedRoomLabel ? ` User-provided label: "${frame.userProvidedRoomLabel}".` : ""}${heroNote} AI Motion choices for this photo: ${aiMotionChoices(frame).join(", ") || "none"}.`,
     });
   });
   content.push({
@@ -886,6 +884,8 @@ function enforceAutoSelectionRules(rawPlan, frames, { narrationEnabled, hasExter
   // (Left as a detection/log point rather than a silent merge — a
   // structural mismatch here is significant enough to want a human to see it.)
 
+  const sentById = new Map(frames.map((f) => [f.frameId, f]));
+
   // ── LIGHTWEIGHT SANITY CHECKS ONLY ────────────────────────────────────
   // Deliberately NOT re-running the real scope rules here (isStandaloneEligible's
   // confidence floor, enforceLtxScopeRules' exterior/open-plan gates,
@@ -912,12 +912,13 @@ function enforceAutoSelectionRules(rawPlan, frames, { narrationEnabled, hasExter
       );
       entry.motionPreset = null;
     }
-    if (entry.engine === "ltx" && entry.motionPreset && !VALID_LTX_PRESETS.has(entry.motionPreset)) {
+    if (entry.structure !== "room_reveal" && entry.engine === "ltx" && !aiMotionChoices(sentById.get(entry.frameId)).includes(entry.motionPreset)) {
       console.error(
-        `[AUTO-SELECT] Frame ${entry.frameId}: LTX pick "${entry.motionPreset}" isn't a real preset name — degrading to Ken Burns "auto". (Real eligibility/scope rules — confidence floor, exterior/open-plan gates — are enforced authoritatively on Railway at render time, not here.)`
+        `[AUTO-SELECT] Frame ${entry.frameId}: AI Motion pick "${entry.motionPreset}" isn't one of this photo's choices — using Ken Burns instead.`
       );
       entry.engine = "ken_burns";
       entry.motionPreset = null;
+      entry.reasoning = "";
     }
     // NEW (this session — see VALID_REVEAL_PRESETS' header comment for the
     // real crash this prevents). Only checked when structure is actually
@@ -939,7 +940,11 @@ function enforceAutoSelectionRules(rawPlan, frames, { narrationEnabled, hasExter
     // demo.html's defaultEndMotionForEngine already provides a safe
     // (if generic) fallback for exactly this case.
     if (entry.structure === "room_reveal" && entry.revealEndMotion) {
-      const allowed = endMotionsForEngine(entry.revealPreset, entry.revealEngine);
+      let allowed = endMotionsForEngine(entry.revealPreset, entry.revealEngine);
+      if (entry.revealEngine === "ltx") {
+        const choices = aiMotionChoices(sentById.get(entry.frameId));
+        allowed = allowed.filter((key) => choices.includes(key));
+      }
       if (!allowed.includes(entry.revealEndMotion)) {
         console.error(
           `[AUTO-SELECT] Frame ${entry.frameId}: reveal end motion "${entry.revealEndMotion}" isn't valid for ${entry.revealPreset}/${entry.revealEngine} — clearing to let the frontend's generic default apply instead.`

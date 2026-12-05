@@ -77,6 +77,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--cream);color:var(--ink);m
 
 .motion-toggle{display:flex;gap:6px;margin-bottom:8px;}
 .motion-btn{flex:1;padding:7px 10px;border:1px solid var(--border);background:#fff;border-radius:20px;font-size:0.72rem;font-weight:600;letter-spacing:0.02em;color:var(--muted);cursor:pointer;transition:all 0.15s;text-align:center;}
+.motion-btn:disabled{opacity:0.4;cursor:not-allowed;}
 .motion-btn.active.kenburns{background:var(--warm);color:var(--ink);border-color:var(--warm);}
 .motion-btn.active.kling{background:var(--ink);color:var(--gold-light);border-color:var(--ink);}
 
@@ -1194,6 +1195,47 @@ function setNarrationPreference(wantsNarration) {
 
 let lastAutoSelectFrameSig = null; // signature of the frame set the last plan was actually generated from
 
+// Every camera-ready upload is saved to the listing as soon as it is hosted, so
+// it is there whenever the user comes back. The room tag follows once chosen.
+// A failed save never blocks the video; it is retried on Next.
+async function saveListingPhoto(url, roomType) {
+  const res = await fetch(`${API_BASE}?action=add-external-photo`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ listingId: REAL_LISTING_ID, userId: REAL_USER_ID, imageUrl: url, roomType, sourceLabel: "Professional Photography" }),
+  });
+  const data = await res.json();
+  if (!res.ok || !data.id) throw new Error(data.error || "Could not save photo");
+  return data.id;
+}
+async function tagListingPhoto(photoId, roomType) {
+  const res = await reelFetch(`${API_BASE}?action=update-external-photo`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ photoId, roomType }),
+  });
+  if (!res.ok) throw new Error("Could not save the room tag");
+}
+// One sync at a time per photo, so a photo is never saved twice.
+function syncSavedPhoto(f) {
+  f.syncChain = (f.syncChain || Promise.resolve()).then(async () => {
+    if (!REAL_LISTING_ID || !f.isDeviceUpload || !f.realUrl) return;
+    const room = displayRoomName(f);
+    const name = room ? room + (f.isExterior ? " (exterior)" : "") : null;
+    if (!f.externalPhotoId) {
+      f.externalPhotoId = await saveListingPhoto(f.realUrl, name);
+      f.savedRoomName = name;
+      galleryExternalFrames.push({ id: f.externalPhotoId, source: "external", nativeVerticalReady: true, imageUrl: f.realUrl, roomType: name, sourceLabel: "Professional Photography", roomLabel: name || "Photo" });
+      renderGallery();
+    }
+    if (name && name !== f.savedRoomName) {
+      await tagListingPhoto(f.externalPhotoId, name);
+      f.savedRoomName = name;
+      const item = galleryExternalFrames.find(x => x.id === f.externalPhotoId);
+      if (item) item.roomType = item.roomLabel = name;
+    }
+  }).catch(e => console.error("save upload to listing:", e.message));
+  return f.syncChain;
+}
+
 async function runAutoSelectAndAdvance() {
   const btn = document.getElementById("toStep2Btn");
   const original = btn.textContent;
@@ -1202,6 +1244,7 @@ async function runAutoSelectAndAdvance() {
     alert("Still uploading one or more photos — give it a moment and try again.");
     return;
   }
+  await Promise.all(frames.map(syncSavedPhoto));
 
   // NEW (AI Auto-Selection) — this calls a real, billed Claude Vision API
   // (this page's own banner: "real Images charged, real renders"). Going
@@ -1349,15 +1392,15 @@ function applyPlanEntryToFrame(f, entry) {
     f.useRevealEffect = false;
     f.revealPreset = undefined;
     f.endMotion = undefined;
-    if (entry.engine === "kling") {
+    if (entry.engine === "kling" && f.isBeforeAfter) {
       f.motion = "kling";
       f.preset = entry.klingMotionPreset || null;
-    } else if (entry.engine === "ltx") {
+    } else if (entry.engine === "ltx" && entry.motionPreset) {
       f.motion = "ltx";
       f.ltxPreset = entry.motionPreset || null;
     } else {
       f.motion = "kenburns";
-      f.kenBurnsPreset = entry.motionPreset || "auto";
+      f.kenBurnsPreset = (entry.engine === "ken_burns" && entry.motionPreset) || "auto";
     }
   }
   f.overrideAcknowledged = null;
@@ -1651,7 +1694,7 @@ function humanizeRoomType(mode, roomType) {
 // already works well for custom labels, so nothing gets silently lost.
 function matchToRoomType(rawRoomType) {
   if (!rawRoomType) return null;
-  const normalized = rawRoomType.replace(/_/g, " ").trim().toLowerCase();
+  const normalized = rawRoomType.replace(/_/g, " ").replace(/\s*\(exterior\)\s*$/i, "").trim().toLowerCase();
   return ROOM_TYPES.find(r => r.toLowerCase() === normalized) || null;
 }
 
@@ -1660,7 +1703,7 @@ function renderGallery() {
   const allGalleryItems = [
     ...galleryStagedFrames.map(f => ({ ...f, hasPair: !!f.originalUrl })),
     ...galleryExternalFrames.map(f => ({ ...f, hasPair: false })),
-  ];
+  ].filter(item => !frames.some(f => f.externalPhotoId === item.id));
 
   if (allGalleryItems.length === 0) {
     gallery.innerHTML = `<div class="gallery-loading">No staged photos found for this listing yet — use the upload area below to add photos directly.</div>`;
@@ -1807,6 +1850,7 @@ function handleFiles(fileList) {
         fileName: file.name,
         dataUrl,             // local preview — shows immediately
         realUrl: null,       // filled in once uploadAsIsPhoto() resolves
+        isDeviceUpload: true, // saved to the listing by saveUploadsToListing()
         uploadStatus: "uploading",
         room: null,        // untagged until the user picks from the dropdown
         roomOther: "",      // freeform text, used only when room === "Other"
@@ -1904,6 +1948,7 @@ async function uploadAsIsPhoto(frame, file, dataUrl) {
     if (!res.ok || !data.publicUrl) throw new Error(data.error || "Upload failed");
     frame.realUrl = data.publicUrl;
     frame.uploadStatus = "ready";
+    syncSavedPhoto(frame);
   } catch (err) {
     frame.uploadStatus = "error";
     frame.uploadError = err.message;
@@ -1914,6 +1959,7 @@ async function uploadAsIsPhoto(frame, file, dataUrl) {
 function removePhoto(id) {
   frames = frames.filter(f => f.id !== id);
   renderUpload();
+  renderGallery();
 }
 
 function updatePhotoRoom(id, room) {
@@ -1921,6 +1967,7 @@ function updatePhotoRoom(id, room) {
   f.room = room;
   if (room !== "Other") f.roomOther = "";
   renderUpload();
+  syncSavedPhoto(f);
 }
 
 function updatePhotoRoomOther(id, text) {
@@ -1975,6 +2022,7 @@ function refreshTaggedStateUI() {
 function updatePhotoExterior(id, isExterior) {
   const f = frames.find(x => x.id === id);
   f.isExterior = isExterior;
+  syncSavedPhoto(f);
   // Changing interior/exterior can invalidate an already-chosen Kling
   // preset (e.g. water_motion only makes sense for exterior) — same
   // re-validation pattern as updatePhotoRoom() in renderUpload.
@@ -2061,34 +2109,27 @@ function goToStep(n) {
   if (n === 4) { document.getElementById("stepConfirm").classList.remove("hidden"); renderConfirmStep(); }
 }
 
-// CHANGE (July 14, 2026 — footage-grounded narration rebuild): the
-// "narration still generating" guard is gone — narration no longer
-// generates before this point at all (see updateAudioSelection). Kept
-// as a named function rather than reverting the button back to
-// goToStep(4) directly, in case a future pre-Confirm check is ever
-// needed again.
+// True when this frame's AI selection cannot render: no movement chosen, or a
+// movement that needs a before/after pair or an exterior photo it doesn't have.
+// Mirrors validateAiMotionEligibility() in video-job.js.
+function aiMotionProblem(f, i) {
+  if (f.useRevealEffect || (f.motion !== "kling" && f.motion !== "ltx")) return false;
+  if (f.motion === "ltx") {
+    const p = LTX_PRESETS[f.ltxPreset];
+    return !p || (p.eligibility === "exterior_only" && !f.isExterior);
+  }
+  if (!f.isBeforeAfter) return true; // every AI Transformation needs two images
+  if (f.preset) return !eligiblePresetsFor(f, KLING_PRESETS).some(([key]) => key === f.preset);
+  // The one valid blank: the generic exterior transformation closing a video without narration.
+  const isLastBookend = i === frames.length - 1 && frames.length > 1;
+  return !(isLastBookend && window._narrationPreference === false && f.isExterior);
+}
+
 function goToConfirmStep() {
-  // NEW (this session — Sam's report: "the AI Transformation Engine
-  // leaves the End Movement up to the User which is good, BUT the UX
-  // allows the user to move to confirm and render with that movement to
-  // remain undefined"). A Kling/"AI Transformations" frame with no
-  // preset chosen is only ever legitimate in ONE case: the earned generic
-  // exterior-transformation bookend exception (narration off + a real
-  // exterior pair, intentionally null per autoSelect.js's own prompt —
-  // "klingMotionPreset is null, do not invent a preset name"). Any OTHER
-  // frame left on "Choose a transformation..." has no valid generic
-  // fallback and would reach render genuinely undefined. Block with a
-  // clear, specific message rather than letting it through silently.
-  const narrationOff = window._narrationPreference === false;
-  const unresolved = frames.filter((f, i) => {
-    if (f.motion !== "kling" || f.preset) return false;
-    const isLastBookend = i === frames.length - 1 && frames.length > 1;
-    const isLegitimateException = isLastBookend && narrationOff && f.isExterior && f.isBeforeAfter;
-    return !isLegitimateException;
-  });
+  const unresolved = frames.filter(aiMotionProblem);
   if (unresolved.length > 0) {
     const names = unresolved.map(f => displayRoomName(f) || "an unnamed frame").join(", ");
-    alert(`Choose a specific AI Transformation for: ${names}. These are currently left on "Choose a transformation..." and can't render until a real movement is picked — go back to Step 3 to finish them.`);
+    alert(`Choose a movement that works with this photo for: ${names}. Pick one from the list, or switch that photo to Ken Burns.`);
     return;
   }
   goToStep(4);
@@ -2447,7 +2488,7 @@ function renderMotionFrameCard(f, i) {
         <div class="motion-toggle">
           <button class="motion-btn kenburns ${f.motion==='kenburns'?'active kenburns':''}" onclick="setMotion(${f.id}, 'kenburns')">Ken Burns</button>
           <button class="motion-btn kling ${f.motion==='ltx'?'active kling':''}" onclick="setMotion(${f.id}, 'ltx')">AI Motion</button>
-          <button class="motion-btn kling ${f.motion==='kling'?'active kling':''}" onclick="setMotion(${f.id}, 'kling')">AI Transformations</button>
+          <button class="motion-btn kling ${f.motion==='kling'?'active kling':''}" onclick="setMotion(${f.id}, 'kling')" ${eligible.length ? "" : 'disabled title="Needs a before/after pair"'}>AI Transformations</button>
         </div>
 
         ${f.motion === 'kenburns' ? `
@@ -2787,7 +2828,7 @@ function renderLightboxControls(id) {
       <div class="motion-toggle">
         <button class="motion-btn kenburns ${f.motion==='kenburns'?'active kenburns':''}" onclick="setMotion(${f.id}, 'kenburns'); renderLightboxControls(${f.id});">Ken Burns</button>
         <button class="motion-btn kling ${f.motion==='ltx'?'active kling':''}" onclick="setMotion(${f.id}, 'ltx'); renderLightboxControls(${f.id});">AI Motion</button>
-        <button class="motion-btn kling ${f.motion==='kling'?'active kling':''}" onclick="setMotion(${f.id}, 'kling'); renderLightboxControls(${f.id});">AI Transformations</button>
+        <button class="motion-btn kling ${f.motion==='kling'?'active kling':''}" onclick="setMotion(${f.id}, 'kling'); renderLightboxControls(${f.id});" ${eligible.length ? "" : 'disabled title="Needs a before/after pair"'}>AI Transformations</button>
       </div>
       ${f.motion === 'kenburns' ? `
         ${f.isBeforeAfter ? renderMotionTypeToggle(f, `renderLightboxControls(${f.id})`) : ""}
@@ -3219,7 +3260,10 @@ async function handleGenerate() {
       <div class="result-icon">&#9888;</div>
       <div class="result-title">Couldn't start the render</div>
       <div class="result-body">${err.message}</div>
-      <div style="margin-top:18px;"><button class="btn btn-ghost" style="flex:none;" onclick="resetDemo()">Start over</button></div>
+      <div style="margin-top:18px;display:flex;gap:10px;justify-content:center;">
+        <button class="btn btn-ghost" style="flex:none;" onclick="resetDemo()">Start over</button>
+        <button class="btn btn-primary" style="flex:none;" onclick="goToStep(3)">Back to motions</button>
+      </div>
     `;
   }
 }
@@ -3264,6 +3308,7 @@ function pollJobStatus(jobId) {
           <div class="result-body">${job.error_message || "Something went wrong on the render side."}${job.credits_used ? " Any Images charged for this attempt have been refunded automatically." : ""}</div>
           <div style="margin-top:18px;display:flex;gap:10px;justify-content:center;">
             <button class="btn btn-ghost" style="flex:none;" onclick="resetDemo()">Start over</button>
+            <button class="btn btn-ghost" style="flex:none;" onclick="goToStep(3)">Back to motions</button>
             <button class="btn btn-primary" style="flex:none;" onclick="handleRetryAfterFailure()">Retry — same photos &amp; tags</button>
           </div>
         `;
@@ -3751,7 +3796,9 @@ async function hostReelUpload(f, file) {
     });
     const ud = await up.json();
     if (!up.ok || !ud.publicUrl) throw new Error(ud.error || "Upload failed");
-    f.url = ud.publicUrl; f.status = "ready";
+    f.url = ud.publicUrl;
+    try { f.savedId = await saveListingPhoto(f.url, null); } catch (e) { console.error("reel photo save:", e.message); }
+    f.status = "ready";
   } catch (e) { f.status = "error"; console.error("reel photo upload:", e.message); }
   renderReelPending();
 }
@@ -3773,12 +3820,9 @@ async function commitReelPending(f) {
   f.status = "saving"; renderReelPending();
   try {
     const name = (f.room === "Other" ? f.roomOther.trim() : f.room) + (f.exterior ? " (exterior)" : "");
-    const add = await fetch(API_BASE + "?action=add-external-photo", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ listingId: REAL_LISTING_ID, userId: REAL_USER_ID, imageUrl: f.url, roomType: name, sourceLabel: "Professional Photography" }),
-    });
-    const ad = await add.json();
-    if (!add.ok || !ad.id) throw new Error(ad.error || "Could not save photo");
+    if (f.savedId) await tagListingPhoto(f.savedId, name);
+    else f.savedId = await saveListingPhoto(f.url, name);
+    const ad = { id: f.savedId };
     galleryExternalFrames.push({ id: ad.id, imageUrl: f.url, roomType: name, sourceLabel: "Professional Photography", roomLabel: name });
     reelPending = reelPending.filter(x => x !== f);
     if (reelPicked.length < reelRange().max) reelPicked.push(ad.id);

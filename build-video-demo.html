@@ -1283,6 +1283,8 @@ async function runAutoSelectAndAdvance() {
           stagedImageUrl: f.realUrl,
           beforeImageUrl: f.isBeforeAfter ? f.beforeUrl : undefined,
           userProvidedRoomLabel: f.room ? (f.room === "Other" ? (f.roomOther || undefined) : f.room) : undefined,
+          // Exactly what this photo's AI Motion dropdown offers.
+          aiMotionOptions: eligiblePresetsFor(f, LTX_PRESETS).map(([key]) => key),
           // NEW (Hero Shot B-Roll tagging) — the actual ground truth
           // autoSelect.js's grouping rule keys off. userProvidedRoomLabel
           // above is just a hint for Vision's ordinary judgment; these two
@@ -1355,6 +1357,19 @@ function pollAutoSelectJob(jobId, btn, btnOriginalText) {
   });
 }
 
+// Makes every auto pick a movement the frame's dropdown actually lists.
+function resolvePlanEntry(f, entry) {
+  if (entry.structure === "room_reveal") return entry;
+  if (entry.engine === "ltx" && !eligiblePresetsFor(f, LTX_PRESETS).some(([key]) => key === entry.motionPreset)) {
+    return { ...entry, engine: "ken_burns", motionPreset: null, reasoning: "" };
+  }
+  // A plain transformation is listed in the dropdown under these two names.
+  if (entry.engine === "kling" && f.isBeforeAfter && !entry.klingMotionPreset) {
+    return { ...entry, klingMotionPreset: f.isExterior ? "exterior_landscape_transformation" : "hero_transformation" };
+  }
+  return entry;
+}
+
 function applyPlanEntryToFrame(f, entry) {
   f.roomGroupLabel = entry.roomGroup || null;
   f.groupOrder = entry.groupOrder ?? 0;
@@ -1386,7 +1401,8 @@ function applyPlanEntryToFrame(f, entry) {
     // else in this file — doesn't actually validate against THIS file's
     // own REVEAL_PRESETS list either.
     const preset = REVEAL_PRESETS[f.revealPreset];
-    const validEndMotion = entry.revealEndMotion && preset && preset.allowedEndMotions.includes(entry.revealEndMotion);
+    const validEndMotion = entry.revealEndMotion && preset && preset.allowedEndMotions.includes(entry.revealEndMotion)
+      && (f.motion !== "ltx" || eligiblePresetsFor(f, LTX_PRESETS).some(([key]) => key === entry.revealEndMotion));
     f.endMotion = validEndMotion ? entry.revealEndMotion : defaultEndMotionForEngine(f.revealPreset, f.motion);
   } else {
     f.useRevealEffect = false;
@@ -1411,9 +1427,10 @@ function applyAutoSelectionPlanClient(plan) {
   const reordered = [];
   autoSelectPlan = new Map();
 
-  plan.forEach(entry => {
-    const f = byId.get(entry.frameId);
+  plan.forEach(rawEntry => {
+    const f = byId.get(rawEntry.frameId);
     if (!f) return;
+    const entry = resolvePlanEntry(f, rawEntry);
     autoSelectPlan.set(f.id, entry);
     applyPlanEntryToFrame(f, entry);
     reordered.push(f);

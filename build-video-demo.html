@@ -935,6 +935,25 @@ function resolveKlingPresetFromLtxSelection(ltxPresetKey) {
 // Converts one demo `frame` object into exactly the shape video-job.js's
 // action=quote/action=create expect. Single source of truth so the quote
 // call and the create call can never quietly drift apart from each other.
+// "auto" is never shown to the user: it resolves to the movement Railway would
+// render (mirrors AUTO_PRESETS and the outro "float" rule in motionPresets.js),
+// so the dropdown, the preview and the render always name the same move.
+const AUTO_KEN_BURNS_BY_ROOM = {
+  exterior: "pull_back", living: "push_in", kitchen: "pan_right", dining: "float",
+  bedroom: "push_in", bathroom: "tilt_down", flex: "float", default: "float",
+};
+function effectiveKenBurnsPreset(f) {
+  if (f.kenBurnsPreset && f.kenBurnsPreset !== "auto") return f.kenBurnsPreset;
+  const narrationOn = window._voiceKey !== undefined ? !!window._voiceKey : window._narrationPreference !== false;
+  if (narrationOn && frames.length > 1 && frames[frames.length - 1] === f) return "float";
+  const roomType = f.isExterior ? "exterior" : (ROOM_TYPE_TO_BACKEND[f.room] || "default");
+  return AUTO_KEN_BURNS_BY_ROOM[roomType] || AUTO_KEN_BURNS_BY_ROOM.default;
+}
+function kenBurnsOptionsHtml(f) {
+  const selected = effectiveKenBurnsPreset(f);
+  return Object.entries(KEN_BURNS_PRESETS).filter(([key]) => key !== "auto")
+    .map(([key, p]) => `<option value="${key}" ${selected === key ? "selected" : ""}>${p.label}</option>`).join("");
+}
 function buildRealFrame(f) {
   const roomType = f.isExterior ? "exterior" : (ROOM_TYPE_TO_BACKEND[f.room] || "default");
   // REVERTED (Sep 9, 2026 — see Notion decision doc "DECISION — Full
@@ -1019,7 +1038,7 @@ function buildRealFrame(f) {
     // — narrationGen.js's Claude vision prompt uses this, roomType stays
     // exactly as it already was for everything else.
     roomLabel: displayRoomName(f),
-    motionPreset:  useAiMotion ? resolvedPreset : (f.kenBurnsPreset || "auto"),
+    motionPreset:  useAiMotion ? resolvedPreset : effectiveKenBurnsPreset(f),
     // REMOVED (Sep 10, 2026 — full Kling revert). ltxMotionPreset used to
     // be sent here for Reveal frames only (standalone frames stopped
     // needing it on Sep 9). It was already dead weight even then —
@@ -2376,8 +2395,8 @@ function renderMotionFrameCard(f, i) {
     const eligibleLtx = eligiblePresetsFor(f, LTX_PRESETS);
     const ltxPresetOptions = buildGroupedLtxOptions(eligibleLtx, f.ltxPreset);
     const selectedLtxPreset = LTX_PRESETS[f.ltxPreset];
-    const kenBurnsOptions = Object.entries(KEN_BURNS_PRESETS).map(([key, p]) => `<option value="${key}" ${(f.kenBurnsPreset || "auto") === key ? "selected" : ""}>${p.label}</option>`).join("");
-    const selectedKenBurnsPreset = KEN_BURNS_PRESETS[f.kenBurnsPreset || "auto"];
+    const kenBurnsOptions = kenBurnsOptionsHtml(f);
+    const selectedKenBurnsPreset = KEN_BURNS_PRESETS[effectiveKenBurnsPreset(f)];
     return `
     <div class="frame-card">
       <div class="frame-thumb-sm frame-thumb-clickable" onclick="openLightbox(${f.id})"><img src="${f.dataUrl}" alt=""></div>
@@ -2402,7 +2421,6 @@ function renderMotionFrameCard(f, i) {
         <div class="current-motion-banner">
           <div class="cmb-label">Currently assigned</div>
           <div class="cmb-value">${resolveMotionLabel(f)}${f.useRevealEffect ? ` (${f.motion === "ltx" ? "AI Motion" : "Ken Burns"} continuation)` : ""}</div>
-          ${(!f.useRevealEffect && f.motion === "kenburns" && (f.kenBurnsPreset || "auto") === "auto") ? `<div class="cmb-reasoning">The system will pick a specific movement for this room type at render time — choose one from the list below to lock it in instead.</div>` : ""}
           ${autoSelectPlan && autoSelectPlan.has(f.id) && f.aiReasoning ? `<div class="cmb-reasoning">&#10024; ${f.overrideAcknowledged ? "AI originally suggested this differently: " : "Why: "}"${f.aiReasoning.replace(/"/g, '&quot;')}"</div>` : ""}
         </div>
         <!--
@@ -2439,7 +2457,7 @@ function renderMotionFrameCard(f, i) {
               <select class="preset-select" onchange="setKenBurnsPreset(${f.id}, this.value)">
                 ${kenBurnsOptions}
               </select>
-              <button class="preview-btn" onclick="openMotionPreview('${f.kenBurnsPreset || 'auto'}', 'kenburns')">&#9654; Preview</button>
+              <button class="preview-btn" onclick="openMotionPreview('${effectiveKenBurnsPreset(f)}', 'kenburns')">&#9654; Preview</button>
             </div>
             <div class="preset-desc">${selectedKenBurnsPreset?.desc || "Pick a movement to see what it does."}</div>
           ` : renderRevealPresetControls(f, `renderMotionStep()`)}
@@ -2775,9 +2793,9 @@ function renderLightboxControls(id) {
         ${f.isBeforeAfter ? renderMotionTypeToggle(f, `renderLightboxControls(${f.id})`) : ""}
         ${(!f.isBeforeAfter || !f.useRevealEffect) ? `
           <select class="preset-select" onchange="setKenBurnsPreset(${f.id}, this.value)">
-            ${Object.entries(KEN_BURNS_PRESETS).map(([key, p]) => `<option value="${key}" ${(f.kenBurnsPreset||'auto')===key?'selected':''}>${p.label}</option>`).join("")}
+            ${kenBurnsOptionsHtml(f)}
           </select>
-          <div class="preset-desc">${KEN_BURNS_PRESETS[f.kenBurnsPreset || 'auto']?.desc || "Pick a movement to see what it does."}</div>
+          <div class="preset-desc">${KEN_BURNS_PRESETS[effectiveKenBurnsPreset(f)]?.desc || "Pick a movement to see what it does."}</div>
         ` : renderRevealPresetControls(f, `renderLightboxControls(${f.id})`)}
       ` : (f.motion === 'kling' ? (eligible.length > 0 ? `
         <select class="preset-select" onchange="setPreset(${f.id}, this.value); renderLightboxControls(${f.id});">
@@ -2866,7 +2884,7 @@ function resolveMotionLabel(f) {
   if (f.useRevealEffect) return REVEAL_PRESETS[f.revealPreset]?.label || "Reveal";
   if (f.motion === "kling") return KLING_PRESETS[f.preset]?.label || "AI Transformation";
   if (f.motion === "ltx") return LTX_PRESETS[f.ltxPreset]?.label || "AI Motion";
-  return KEN_BURNS_PRESETS[f.kenBurnsPreset || "auto"]?.label || "Ken Burns";
+  return KEN_BURNS_PRESETS[effectiveKenBurnsPreset(f)]?.label || "Ken Burns";
 }
 
 function renderOrderStep() {
@@ -3066,7 +3084,7 @@ async function renderConfirmStep() {
             ? (KLING_PRESETS[f.preset]?.label || "AI Transformation")
             : (f.motion === "ltx"
                 ? (LTX_PRESETS[f.ltxPreset]?.label || "AI Motion")
-                : ((KEN_BURNS_PRESETS[f.kenBurnsPreset || "auto"]?.label || "Auto") + " (Ken Burns)")));
+                : ((KEN_BURNS_PRESETS[effectiveKenBurnsPreset(f)]?.label || "Ken Burns") + " (Ken Burns)")));
       return `<div class="frame-row">
         <div class="frame-thumb-sm"><img src="${f.dataUrl}" alt=""></div>
         <div class="frame-main" style="padding:0;">

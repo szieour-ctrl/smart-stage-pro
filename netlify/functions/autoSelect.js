@@ -396,7 +396,7 @@ Return ONLY a JSON array, one object per frame, in the exact shape below. No pro
     "revealEngine": "ken_burns" | "ltx" | null,
     "revealEndMotion": "<a real Ken Burns or LTX preset key, matching whichever engine revealEngine is>" | null,
     "engine": "ken_burns" | "ltx" | "kling" | null,
-    "motionPreset": "<a real LTX preset key>" | null,
+    "motionPreset": "<required when structure is standalone and engine is ken_burns or ltx: a real preset key from that engine's list>" | null,
     "klingMotionPreset": null,
     "confidence": "high" | "medium-high" | "medium",
     "reasoning": "ONE concise sentence (aim for under 25 words) naming the specific visual feature that makes this choice the right (or safe) one for THIS photo. Long, multi-clause explanations cost real output budget across a full listing — say the one thing that matters, not everything you noticed."

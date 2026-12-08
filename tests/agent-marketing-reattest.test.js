@@ -219,7 +219,7 @@ test("an outdated set cannot be chosen, is reported to the page as outdated, and
 
 test("an outdated set is never reopened as 'the same request'; the source says so and the confirm/research billing code is untouched", () => {
   const src = require("fs").readFileSync(require("path").join(__dirname, "..", "netlify/functions/agent-marketing-research.js"), "utf8");
-  assert.match(src, /r\.status === "ready" && !outdatedRef\(r\) && keyOfRow\(r\) === wantKey/);
+  assert.match(src, /r\.status === "ready" && !outdatedRef\(r\) && !savedWithoutDate\(r\) && keyOfRow\(r\) === wantKey/);
   const rep = require("fs").readFileSync(require("path").join(__dirname, "..", "netlify/functions/agent-marketing-report.js"), "utf8");
   const act = rep.slice(rep.indexOf('if (action === "reattest")'), rep.indexOf('if (action === "confirm" || action === "remove")'));
   assert.doesNotMatch(act, /charge|debit|session|quota|credit/i, "editing a confirmation never touches research sessions or credits");

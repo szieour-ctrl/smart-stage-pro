@@ -89,7 +89,7 @@
   // The article's text, pasted by the subscriber instead of a link (Nov 14, 2026).
   function submittedArticle() {
     var m = picked("muMode"), t = $("articleText"); if (!t || !(m === "article_report" || m === "article_editorial") || !t.value.trim()) return {};
-    return { articleText: t.value, articleTitle: $("articleTitle").value, articleSourceUrl: $("articleSourceUrl").value.trim() || undefined, articlePermission: !!$("articlePermission").checked };
+    return { articleText: t.value, articleTitle: $("articleTitle").value, articleDate: $("articleDate").value || undefined, articleSourceUrl: $("articleSourceUrl").value.trim() || undefined, articlePermission: !!$("articlePermission").checked };
   }
   function collect() {
     var type = $("geoType").value;
@@ -449,7 +449,7 @@
     $("geoType").value = g.type || "city"; applyGeo();
     $("geoName").value = g.name || ""; $("geoCity").value = g.city || ""; $("geoZip").value = g.zip || ""; applyZip();
     $("audience").value = r.audience || $("audience").value;
-    $("f55").checked = !!f.active_adult_55; $("fNew").checked = !!f.new_construction; $("keywords").value = f.keywords || ""; if ($("articleUrl")) $("articleUrl").value = f.articleUrl || ""; if ($("articleTitle")) { $("articleTitle").value = f.articleTitle || ""; $("articleSourceUrl").value = f.articleSourceUrl || ""; }
+    $("f55").checked = !!f.active_adult_55; $("fNew").checked = !!f.new_construction; $("keywords").value = f.keywords || ""; if ($("articleUrl")) $("articleUrl").value = f.articleUrl || ""; if ($("articleTitle")) { $("articleTitle").value = f.articleTitle || ""; $("articleSourceUrl").value = f.articleSourceUrl || ""; $("articleDate").value = f.articleDate || ""; }
     $("dataFocus").value = f.dataFocus || "all";
     var p = f.period || { days: 30 };
     if (p.start) { $("period").value = "custom"; $("periodFrom").value = p.start; $("periodTo").value = p.end; } else { $("period").value = String(p.days || 30); $("periodFrom").value = ""; $("periodTo").value = ""; }
@@ -953,7 +953,7 @@
       }
       if (!wired) { wired = true; buildForm(); $("startBtn").addEventListener("click", review); $("confirmBtn").addEventListener("click", start); $("confirmEdit").addEventListener("click", hideConfirm);
         // an edit makes the shown summary stale, so it closes
-        ["geoType", "geoName", "geoCity", "geoZip", "audience", "f55", "fNew", "keywords", "articleUrl", "articleTitle", "articleSourceUrl", "articleText", "articlePermission", "upFile", "dataFocus", "period", "periodFrom", "periodTo"].forEach(function (id) { $(id).addEventListener("input", hideConfirm); $(id).addEventListener("change", hideConfirm); }); wireIntakeExtras(); if (RS()) wireRS(); }
+        ["geoType", "geoName", "geoCity", "geoZip", "audience", "f55", "fNew", "keywords", "articleUrl", "articleTitle", "articleDate", "articleSourceUrl", "articleText", "articlePermission", "upFile", "dataFocus", "period", "periodFrom", "periodTo"].forEach(function (id) { $(id).addEventListener("input", hideConfirm); $(id).addEventListener("change", hideConfirm); }); wireIntakeExtras(); if (RS()) wireRS(); }
       $("resultPanel").classList.add("hidden");
       var list = await refreshSaved();
       if (state.restoreUpload) await state.restoreUpload();

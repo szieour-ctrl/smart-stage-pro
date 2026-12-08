@@ -157,7 +157,7 @@ test("the research run skips discovery only when a chosen article is present and
 
 // ── Subscriber-supplied article text (Nov 14, 2026): a site that blocks automated readers; the same B1 -> B2 -> Planner path, no discovery, no site contact ──
 const BODY = Array.from({ length: 14 }, (_, i) => `Paragraph ${i + 1}: Lincoln resale sellers compete against builder financing advantages that affect buyer affordability, so lowering the asking price alone may overlook an important competitive factor.`).join("\n\n");
-const TXT = { articleText: BODY, articleTitle: "Selling Against New Construction in Lincoln", articlePermission: true };
+const TXT = { articleText: BODY, articleTitle: "Selling Against New Construction in Lincoln", articlePermission: true, articleDate: "2026-11-24" };
 
 test("article text needs a title, the permission confirmation and enough text; the original address is optional and must be https", () => {
   const ok = req(TXT);
@@ -238,4 +238,13 @@ test("evidence this project already holds for the article from an earlier resear
   assert.match(body, /findForProject\(projectId, articleKey, researchId\)/);
   assert.match(body, /if \(!row\) row = await store\.findForProject\(projectId, articleKey\);/);
   assert.match(body, /checkRecord\(row, project\)\.length\) row = null/, "the same contract check still applies to the record found");
+});
+
+test("a linked page's title and publication date are read for the source line", () => {
+  const { pageSourceFacts } = require("../netlify/functions/lib/agent-marketing-b1-bridge-lib");
+  const html = '<title>T | Site</title><meta property="og:title" content="Age rules before an offer"><meta property="article:published_time" content="2026-11-24T22:39:12.863Z">';
+  assert.deepStrictEqual(pageSourceFacts(html), { title: "Age rules before an offer", published: "2026-11-24" });
+  assert.strictEqual(pageSourceFacts('<script type="application/ld+json">{"datePublished":"2026-10-01"}</script>').published, "2026-10-01");
+  assert.strictEqual(pageSourceFacts("<title>x</title>").published, null);
+  assert.ok(require("../netlify/functions/lib/agent-marketing-sources-lib").sourceLine([{ url: "https://example.com/a", title: "Age rules before an offer", published: "2026-11-24" }], ""));
 });

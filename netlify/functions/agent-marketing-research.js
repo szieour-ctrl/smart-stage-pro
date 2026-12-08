@@ -88,7 +88,7 @@ function outdatedRef(row) {
 }
 
 // The article text the subscriber submitted is stored with the request (the run reads it from there); it is not sent back with every poll.
-const submittedFocus = (r) => ({ articleText: r.articleText, articleTitle: r.articleTitle, articlePermission: true, ...(r.articleSourceUrl ? { articleSourceUrl: r.articleSourceUrl } : {}) });
+const submittedFocus = (r) => ({ articleText: r.articleText, articleTitle: r.articleTitle, articlePermission: true, ...(r.articleDate ? { articleDate: r.articleDate } : {}), ...(r.articleSourceUrl ? { articleSourceUrl: r.articleSourceUrl } : {}) });
 const focusForClient = (f) => { if (!f || !f.articleText) return f || {}; const { articleText, ...rest } = f; return { ...rest, articleTextChars: String(articleText).length }; };
 function forClient(row) {
   if (!row) return null;
@@ -153,8 +153,12 @@ const who = (session) => (session.pool === "brokerage" ? "Your brokerage has" : 
 // The same request, rebuilt from a saved row, so "same request on the same project" is recognised without a second purchase.
 function keyOfRow(row) {
   const refs = Array.isArray(row.upload_refs) ? row.upload_refs : [];
-  return rl.requestKey({ mode: row.mode, audience: row.audience, geography: row.geography, focus: row.focus || {}, keywords: (row.focus && row.focus.keywords) || "", dataFocus: (row.focus && row.focus.dataFocus) || "all", period: (row.focus && row.focus.period) || null, dataSource: row.data_source || "web", uploadIds: refs.map((x) => x && x.id).filter(Boolean), articleUrl: (row.focus && row.focus.articleUrl) || undefined, articleText: (row.focus && row.focus.articleText) || undefined });
+  return rl.requestKey({ mode: row.mode, audience: row.audience, geography: row.geography, focus: row.focus || {}, keywords: (row.focus && row.focus.keywords) || "", dataFocus: (row.focus && row.focus.dataFocus) || "all", period: (row.focus && row.focus.period) || null, dataSource: row.data_source || "web", uploadIds: refs.map((x) => x && x.id).filter(Boolean), articleUrl: (row.focus && row.focus.articleUrl) || undefined, articleText: (row.focus && row.focus.articleText) || undefined, articleDate: (row.focus && row.focus.articleDate) || undefined });
 }
+
+// A set built from the subscriber's link before the page's date was read cannot make a Reel, so it is not reopened as "the same request".
+const savedWithoutDate = (row) => !!(row.focus && row.focus.articleUrl) && !(row.usage && row.usage.b1b2 && row.usage.b1b2.pageDateRead)
+  && (row.topics || []).some((t) => (t.sources || []).some((s) => s.kind === "article" && !s.published));
 
 exports.handler = async (event) => {
   if (event.httpMethod === "OPTIONS") return { statusCode: 204, headers: { ...headers, "Access-Control-Allow-Headers": "Content-Type, Authorization", "Access-Control-Allow-Methods": "GET, POST, OPTIONS" }, body: "" };
@@ -261,7 +265,7 @@ exports.handler = async (event) => {
     const existing = await settleStale((await supabase("GET", "agent_marketing_research", null, `?project_id=eq.${project.id}&user_id=eq.${userId}&select=*&order=created_at.desc&limit=10`)).data || []);
     const wantKey = rl.requestKey(v.request);
     // Saved results are reused, never re-bought. The agent asks for a NEW set with a different request (or "New Topics", below).
-    const reuse = !b.newTopics && existing.find((r) => r.status === "ready" && !outdatedRef(r) && keyOfRow(r) === wantKey);   // a set made under an outdated report scope is never reopened as "the same request"
+    const reuse = !b.newTopics && existing.find((r) => r.status === "ready" && !outdatedRef(r) && !savedWithoutDate(r) && keyOfRow(r) === wantKey);   // a set made under an outdated report scope is never reopened as "the same request"
     const pool = await poolFor(userId);
     if (reuse) return reply(200, { research: forClient(reuse), reused: true, session: await sessionFor(pool) });
     const mine = await supabase("GET", "agent_marketing_research", null, `?user_id=eq.${userId}&status=eq.running&created_at=gte.${encodeURIComponent(new Date(Date.now() - STALE_RUNNING_MS).toISOString())}&select=id&limit=1`);

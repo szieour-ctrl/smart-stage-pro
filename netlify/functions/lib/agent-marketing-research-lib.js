@@ -192,9 +192,12 @@ function validateResearchRequest(body) {
     else if (rawText.length > MAX_ARTICLE_TEXT) errors.push({ field: "articleText", message: `The article text is longer than ${MAX_ARTICLE_TEXT.toLocaleString("en-US")} characters.` });
     if (articleUrlValue) errors.push({ field: "articleText", message: "Give either the article's link or its text, not both." });
     if (!title) errors.push({ field: "articleTitle", message: "Enter the article's title." });
+    const dateRaw = String(b.articleDate == null ? "" : b.articleDate).trim();
+    const dateOk = /^\d{4}-\d{2}-\d{2}$/.test(dateRaw) && !Number.isNaN(Date.parse(dateRaw));
+    if (dateRaw ? !dateOk : marketUpdateMode === "article_editorial") errors.push({ field: "articleDate", message: "Enter the date the article was published." });
     if (srcRaw && !srcUrl) errors.push({ field: "articleSourceUrl", message: "The original address must be a full web address starting with https://" });
     if (b.articlePermission !== true && b.articlePermission !== "true") errors.push({ field: "articlePermission", message: "Confirm that you own this article or have permission to submit it." });
-    if (!errors.some((e) => /^article(Text|Title|SourceUrl|Permission)$/.test(e.field))) submitted = { articleText: rawText, articleTitle: title, articlePermission: true, ...(srcUrl ? { articleSourceUrl: srcUrl.href } : {}) };
+    if (!errors.some((e) => /^article(Text|Title|Date|SourceUrl|Permission)$/.test(e.field))) submitted = { articleText: rawText, articleTitle: title, articlePermission: true, ...(dateRaw ? { articleDate: dateRaw } : {}), ...(srcUrl ? { articleSourceUrl: srcUrl.href } : {}) };
   } else if (b.articleTitle || b.articleSourceUrl) {
     // Nothing to read: the title or address alone is not an article.
     if (String(b.articleTitle || "").trim() || String(b.articleSourceUrl || "").trim()) errors.push({ field: "articleText", message: "Paste the article text, or clear the title and address." });
@@ -207,7 +210,7 @@ function validateResearchRequest(body) {
 function requestKey(request) {
   const r = request || {};
   const g = r.geography || {};
-  return JSON.stringify([r.mode, r.audience, g.type, String(g.name || "").toLowerCase(), String(g.city || "").toLowerCase(), String(g.zip || ""), !!(r.focus && r.focus.active_adult_55), !!(r.focus && r.focus.new_construction), String(r.keywords || "").toLowerCase(), r.dataFocus || "all", JSON.stringify(r.period || null), (r.uploadIds || []).slice().sort(), r.dataSource || "web"].concat(r.articleUrl ? [String(r.articleUrl).toLowerCase().replace(/\/+$/, "")] : [], r.articleText ? ["text", require("crypto").createHash("sha256").update(String(r.articleText)).digest("hex").slice(0, 32)] : []));
+  return JSON.stringify([r.mode, r.audience, g.type, String(g.name || "").toLowerCase(), String(g.city || "").toLowerCase(), String(g.zip || ""), !!(r.focus && r.focus.active_adult_55), !!(r.focus && r.focus.new_construction), String(r.keywords || "").toLowerCase(), r.dataFocus || "all", JSON.stringify(r.period || null), (r.uploadIds || []).slice().sort(), r.dataSource || "web"].concat(r.articleUrl ? [String(r.articleUrl).toLowerCase().replace(/\/+$/, "")] : [], r.articleText ? ["text", require("crypto").createHash("sha256").update(String(r.articleText)).digest("hex").slice(0, 32)] : [], r.articleText && r.articleDate ? [r.articleDate] : []));
 }
 
 // ── Provider request (Perplexity Agent API, POST /v1/agent) ────────────────────────────────────────────────────────

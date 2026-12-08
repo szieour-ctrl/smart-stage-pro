@@ -730,6 +730,13 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
         <div class="panel-sub" id="reelSub">We create the narration, add any images still needed, and put it together with your captions, your headshot and name, music, and either the MetroList notice (report data) or your research source line. It takes a few minutes and you can leave this page; your Reel will be here when you come back. Nothing is charged during the beta.</div>
         <div class="reel-formats" id="reelFormats" role="group" aria-label="Reel formats"></div>
         <div class="note hidden" id="reelNote"></div>
+        <details id="reelOpeningBox" style="margin:10px 0">
+          <summary style="cursor:pointer">Opening card text (optional)</summary>
+          <label class="lbl" for="reelPlace">Place or community</label><input type="text" id="reelPlace" maxlength="40" placeholder="e.g. Sun City Roseville">
+          <label class="lbl" for="reelLabel">Label</label><input type="text" id="reelLabel" maxlength="30" placeholder="e.g. Buyer Brief">
+          <label class="lbl" for="reelHeadline">Headline</label><input type="text" id="reelHeadline" maxlength="70" placeholder="e.g. Will your household qualify?">
+          <div class="note" style="margin-top:6px">Leave blank to have these filled in for you.</div>
+        </details>
         <label class="reel-ok"><input type="checkbox" id="reelLip"> <span>Lip sync (optional, off by default): animate my headshot in the opening and closing so it speaks those lines. Adds a few minutes to your Reel.</span></label>
         <div class="reel-cards hidden" id="reelCards">
           <div class="reel-cards-title">Picture on your opening and closing cards</div>
@@ -1904,7 +1911,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
     try {
       var cardsPick = chosenCards();
       if ((cardsPick.opening === "scene" || cardsPick.closing === "scene") && !$("reelLip").checked) { reelBusyUi(false); return say("reelMsg", "My scene image is animated with lip sync. Turn lip sync on, or choose another picture for that card.", "err"); }
-      var r = await rapi("POST", "", { projectId: state.project.id, formats: formats, advertisingConfirmed: true, lipSync: !!$("reelLip").checked, cards: cardsPick });
+      var r = await rapi("POST", "", { projectId: state.project.id, formats: formats, advertisingConfirmed: true, lipSync: !!$("reelLip").checked, cards: cardsPick, opening: { place: $("reelPlace").value, label: $("reelLabel").value, headline: $("reelHeadline").value } });
       if (r.status === 409 && r.json.jobId) { reel.job = r.json.jobId; say("reelMsg", "A Reel is already being made for this project; following it …"); return pollReel(); }
       if (!r.ok) { reelBusyUi(false); return say("reelMsg", r.json.error || "Could not start your Reel.", "err"); }
       reel.job = r.json.jobId;

@@ -164,6 +164,21 @@ function observedTitle(html) {
   return t ? t.slice(0, 500) : null;
 }
 
+/**
+ * The article's own title and publication date, read from the page's metadata, for the on-screen source line (Dec 8, 2026).
+ * Date: article:published_time, JSON-LD datePublished or itemprop datePublished. Title: og:title, else <title>. → { title, published: "YYYY-MM-DD" | null }
+ */
+function pageSourceFacts(html) {
+  const s = (Buffer.isBuffer(html) ? html.toString("utf8") : String(html || "")).slice(0, 1048576);
+  const tags = s.match(/<(?:meta|time)\b[^>]*>/gi) || [];
+  const attr = (tag, name) => { const m = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i").exec(tag); return m ? m[1] || m[2] || "" : ""; };
+  const meta = (key) => { for (const t of tags) if ([attr(t, "property"), attr(t, "name"), attr(t, "itemprop")].some((v) => v.toLowerCase() === key)) return attr(t, "content") || attr(t, "datetime"); return ""; };
+  const day = (v) => { const m = /^\s*(\d{4}-\d{2}-\d{2})/.exec(String(v || "")); return m && !Number.isNaN(Date.parse(m[1])) ? m[1] : null; };
+  const ld = /"datePublished"\s*:\s*"([^"]+)"/.exec(s);
+  const og = meta("og:title");
+  return { title: observedTitle(og ? `<title>${og}</title>` : s), published: day(meta("article:published_time")) || day(ld && ld[1]) || day(meta("datepublished")) };
+}
+
 /** Read a response body with a hard cap: stops (and cancels the stream) as soon as more than max bytes arrived. → Buffer, or null when over. */
 async function readCapped(r, max) {
   if (r.body && typeof r.body.getReader === "function") {
@@ -372,5 +387,5 @@ async function complete({ record, responseText, store, env }) {
     finished_at: new Date().toISOString() }, record.status);
 }
 
-module.exports = { StageBError, callBridge, callWorker, fixtureSource, signRequest, replySignature, articleOf, articleUrl, observedTitle, responseSample, FETCH_HEADERS, fetchArticle, capture, captureDetail,
+module.exports = { StageBError, callBridge, callWorker, fixtureSource, signRequest, replySignature, articleOf, articleUrl, observedTitle, pageSourceFacts, responseSample, FETCH_HEADERS, fetchArticle, capture, captureDetail,
   checkSnapshot, checkGate, prepare, complete, config, MAX_REDIRECTS };

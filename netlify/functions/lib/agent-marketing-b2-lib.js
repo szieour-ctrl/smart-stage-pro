@@ -308,7 +308,7 @@ async function enrich({ row, fields, uploads, userId, env, deps }) {
     const url = sourceUrl || `https://submitted.smartstagepro.com/article/${require("crypto").createHash("sha256").update(submittedText.articleText).digest("hex").slice(0, 32)}`;
     const html = submittedArticleHtml(submittedText.articleTitle, submittedText.articleText);
     fetchFn = async (u) => (u === url ? new Response(html, { status: 200, headers: { "content-type": "text/html; charset=utf-8" } }) : new Response("", { status: 404 }));
-    articles = [{ url, title: submittedText.articleTitle, domain: sourceUrl ? hostOf(sourceUrl) : null, published: null, sourceGeography: null, reportingPeriod: null, fromTopic: null, submitted: true, sourceUrl }];
+    articles = [{ url, title: submittedText.articleTitle, domain: sourceUrl ? hostOf(sourceUrl) : null, published: submittedText.articleDate || null, sourceGeography: null, reportingPeriod: null, fromTopic: null, submitted: true, sourceUrl }];
     log.articleSource = "submitted_text";
   } else if (chosenUrl) articles = [{ url: chosenUrl, title: "", domain: hostOf(chosenUrl), published: null, sourceGeography: null, reportingPeriod: null, fromTopic: null }];
   else articles = articlesFrom(fields.topics, Number(e.B2_MAX_ARTICLES) || MAX_ARTICLES);
@@ -321,6 +321,15 @@ async function enrich({ row, fields, uploads, userId, env, deps }) {
     if (!r.row) continue;
     const view = b1.readBundle(r.row.bundle);
     if (view.status === b1.BLOCKED || !view.validated.length) continue;
+    // The subscriber's link arrives with no title or date; the source line needs both, so they are read from the page. A page that cannot be re-read leaves them empty.
+    if (chosenUrl) {
+      try {
+        const bridge = require("./agent-marketing-b1-bridge-lib");
+        const facts = bridge.pageSourceFacts((await bridge.fetchArticle(art.url, { fetchFn })).html);
+        art.title = art.title || facts.title || ""; art.published = art.published || facts.published;
+        log.pageDateRead = true;
+      } catch (x) { log.pageDateRead = false; }
+    }
     used.push(art); evidence.set(art.url, r.row);
     records.push(comprehensionOf(view, used.length, art, r.row));
   }

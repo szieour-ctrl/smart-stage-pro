@@ -131,6 +131,8 @@ exports.handler = async (event) => {
     // Nov 29, 2026 (Sam): per card, the headshot circle (default) or the seated-at-desk picture. Anything else is ignored.
     const cards = sceneCard.cleanCards(b.cards);
     const assets = { ...(b.lipSync === true ? { lipsync: { requested: true } } : {}), ...(Object.keys(cards).length ? { cards } : {}) };
+    const opening = require("./lib/agent-marketing-director-lib").cleanOpening(b.opening);
+    if (Object.keys(opening).length) assets.opening = opening;
     return Object.keys(assets).length ? { assets } : {};
   })() });
   if (ins.status >= 300) { console.error("agent_marketing_jobs insert failed:", ins.status, JSON.stringify(ins.data).slice(0, 200)); return reply(500, { error: "Could not start the render" }); }

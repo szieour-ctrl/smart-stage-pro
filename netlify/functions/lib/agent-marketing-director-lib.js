@@ -157,6 +157,20 @@ function isReviewScene(excerpt, reviewText) {
   for (let i = 0; i + 5 <= e.length; i++) if (grams.has(e.slice(i, i + 5).join(" "))) return true;
   return false;
 }
+// Dec 8, 2026 (Sam): "Market Update" is for reels that report market activity. An Article-Led reel built on the article alone, about something else, opens as a brief.
+const MARKET_ACTIVITY = /\b(median|average price|home prices?|sales|sold|inventory|days on market|months of supply|price reductions?|mortgage rates?|market (?:update|activity|report|trends?))\b/i;
+function articleOpeningKind(topic, intake) {
+  const t = topic || {};
+  if (!t.candidate || t.reportFirst === true || MARKET_ACTIVITY.test([t.question, t.editorial && t.editorial.thesis].join(" "))) return null;
+  const a = String((intake && intake.audience) || "");
+  return /buy/i.test(a) && !/sell/i.test(a) ? { kind: "Buyer Brief", eyebrow: "Buyer Insight" } : /sell|owner/i.test(a) && !/buy/i.test(a) ? { kind: "Seller Brief", eyebrow: "Seller Insight" } : { kind: "Local Brief", eyebrow: "Local Insight" };
+}
+/** The subscriber's own opening-card words (all optional): { place, label, headline }. */
+function cleanOpening(raw) {
+  const out = {};
+  for (const [k, max] of [["place", 40], ["label", 30], ["headline", 70]]) { const v = String((raw && raw[k]) || "").replace(/\s+/g, " ").trim().slice(0, max); if (v) out[k] = v; }
+  return out;
+}
 /**
  * plan(narrative, intake, figures) → { scenes[], derived[], reasons[], problems[] }
  * Each scene: { composition, narrative_role, branding, data, claims[], reason }. Windows, images and audio are added later.
@@ -176,6 +190,13 @@ function plan(narrative, intake, figures, opts) {
       const sr = opts && opts.series;   // a professional-introduction / educational Reel (Nov 28, 2026): its own cards say so, not "Market Update"
       const ov = sr && sr.review && sr.review.overlays;   // Review Highlights: the opening overlay written from the client's review (saved with the approved script)
       out.push({ ...base, composition: "opening_headline_focus", data: sr ? { market: sr.title, kind: sr.kind, headline: ov ? ov.hook : headlineFromHook(openingHook(narrative, s.narrationExcerpt), ""), eyebrow: sr.eyebrow, ...(ov ? { approvedText: true } : {}) } : { market, kind: eventReel ? "Local Events" : "Market Update", headline: headlineFromHook(openingHook(narrative, s.narrationExcerpt), market), eyebrow: eventReel ? (eventWhen(opts && opts.event) || "Happening Locally") : "Seller Insight" }, reason: "Opening scene: the hook sets the competitive context over a cinematic establishing image." });
+      if (!sr) {
+        const d = out[out.length - 1].data, brief = !eventReel && opts && opts.articleOpening, mine = cleanOpening(opts && opts.opening);
+        if (brief) Object.assign(d, brief);
+        if (mine.place) d.market = mine.place;
+        if (mine.label) d.kind = mine.label;
+        if (mine.headline) d.headline = mine.headline;
+      }
     } else if (last) {
       const c = closingHeadline(s.narrationExcerpt);
       const ov = opts && opts.series && opts.series.review && opts.series.review.overlays;   // the emotional transformation and the final takeaway, written from the review
@@ -253,4 +274,4 @@ function statement(scene, copy) {
   return { headline: headlineLines(headline), statement: pick(sentences.slice(1), CARD_CAPS.statement), support: pick(sentences.slice(2), CARD_CAPS.support) };
 }
 
-module.exports = { isReviewScene, splitSentences, fitWords, statement, CARD_CAPS, headlineLines, sceneHeadline, figuresFrom, figuresInExcerpt, headlineFromHook, closingHeadline, eventWhen, plan, titleCase, stripTags };
+module.exports = { articleOpeningKind, cleanOpening, isReviewScene, splitSentences, fitWords, statement, CARD_CAPS, headlineLines, sceneHeadline, figuresFrom, figuresInExcerpt, headlineFromHook, closingHeadline, eventWhen, plan, titleCase, stripTags };

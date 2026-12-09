@@ -118,7 +118,7 @@ test("HeyGen client: request shape, idempotency header, and status mapping (no n
   const c = H.client({ apiKey: "k", request: async (m, p, b, h) => { seen.push([m, p, b, h]); return m === "POST" ? { status: 200, json: { data: { video_id: "v_9", status: "waiting" } } } : { status: 200, json: { data: { status: "completed", video_url: "https://x/y.mp4", duration: 7.4 } } }; } });
   const made = await c.create({ imageUrl: "https://i", audioUrl: "https://a", aspect: "1:1", title: "t", idempotencyKey: "key-1" });
   assert.strictEqual(made.videoId, "v_9");
-  assert.deepStrictEqual(seen[0][2], { type: "image", image: { type: "url", url: "https://i" }, audio_url: "https://a", aspect_ratio: "1:1", resolution: "720p", title: "t" });
+  assert.deepStrictEqual(seen[0][2], { type: "image", engine: { type: "avatar_iv" }, image: { type: "url", url: "https://i" }, audio_url: "https://a", aspect_ratio: "1:1", resolution: "720p", title: "t" });
   assert.deepStrictEqual(seen[0][3], { "Idempotency-Key": "key-1" });
   assert.deepStrictEqual(await c.get("v_9"), { status: "completed", videoUrl: "https://x/y.mp4", duration: 7.4, failure: null });
   assert.throws(() => H.client({}), /not configured/);

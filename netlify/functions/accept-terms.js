@@ -93,11 +93,28 @@ exports.handler = async function(event) {
     event.headers['client-ip'] ||
     'unknown';
 
+  // Terms accepted on the SIGNUP form (before email confirmation). The signup stored the accepted version and time in the
+  // account's metadata; the server trusts only the metadata Supabase returned for the verified JWT, requires the version to
+  // match what is being recorded, and uses the signup time as the acceptance time when it is plausible (not in the future,
+  // not stale) — otherwise it records "now". No metadata match = no record, and the app falls back to the ToS modal.
+  let acceptedAt = new Date().toISOString();
+  if (body.fromSignup === true) {
+    const meta = authUser.user_metadata || {};
+    if (meta.terms_version !== termsVersion || !meta.terms_accepted_client_at) {
+      return { statusCode: 403, body: JSON.stringify({ error: 'No Terms acceptance was recorded at signup' }) };
+    }
+    const signupTime = new Date(meta.terms_accepted_client_at);
+    const ageMs = Date.now() - signupTime.getTime();
+    if (!Number.isNaN(signupTime.getTime()) && ageMs > -5 * 60 * 1000 && ageMs < 30 * 24 * 60 * 60 * 1000) {
+      acceptedAt = signupTime.toISOString();
+    }
+  }
+
   const result = await supabaseQuery(
     'PATCH',
     `users?id=eq.${userId}`,
     {
-      terms_accepted_at:  new Date().toISOString(),
+      terms_accepted_at:  acceptedAt,
       terms_version:      termsVersion,
       terms_accepted_ip:  clientIp
     }
@@ -117,7 +134,7 @@ exports.handler = async function(event) {
       accepted: true,
       userId,
       termsVersion,
-      acceptedAt: new Date().toISOString()
+      acceptedAt
     })
   };
 };

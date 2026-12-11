@@ -8456,6 +8456,7 @@ let _clientInstanceCount = 0; // how many GoTrueClient instances THIS page has c
 // moment _pendingCheckoutPlan is set, and restored from here — once, then
 // cleared — during the post-confirmation session check.
 const PENDING_PLAN_STORAGE_KEY = 'ssp_pending_checkout_plan';
+const VALID_CHECKOUT_PLANS = ['listing_package', 'solo', 'team', 'brokerage'];
 function savePendingCheckoutPlan(plan) {
   _pendingCheckoutPlan = plan;
   try { localStorage.setItem(PENDING_PLAN_STORAGE_KEY, plan); } catch (e) { /* storage unavailable — in-memory value still set for same-page flows */ }
@@ -8821,16 +8822,73 @@ function isTrialExpired(createdAt) {
   return (Date.now() - new Date(createdAt).getTime()) > TRIAL_LENGTH_MS;
 }
 
+async function loadUserRecordWithRetry(sb, userId, attempts, delayMs) {
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const { data, error } = await sb.from('users').select('*').eq('id', userId).single();
+      if (!error && data) return data;
+    } catch (e) { console.warn('User lookup error:', e.message); }
+    if (i < attempts - 1) await new Promise(resolve => setTimeout(resolve, delayMs));
+  }
+  return null;
+}
+
+// The Terms were accepted on the signup form (version + time stored in the account's metadata). Once the account is
+// confirmed and signed in, have the server record that acceptance on the user's record. Returns true when recorded.
+let _signupTermsInFlight = null;
+function recordSignupTermsAcceptance(user, userRec) {
+  // handleAuthenticatedUser can run more than once around a confirmation (session restore + SIGNED_IN); share one request.
+  if (!_signupTermsInFlight) {
+    _signupTermsInFlight = recordSignupTermsAcceptanceOnce(user, userRec).finally(() => { _signupTermsInFlight = null; });
+  }
+  return _signupTermsInFlight;
+}
+async function recordSignupTermsAcceptanceOnce(user, userRec) {
+  const meta = user?.user_metadata || {};
+  if (meta.terms_version !== CURRENT_TERMS_VERSION || !meta.terms_accepted_client_at) return false;
+  const jwt = readStoredSessionDirect()?.access_token;
+  if (!jwt) return false;
+  const firstAcceptance = !userRec?.terms_accepted_at;
+  try {
+    const res = await fetch('/.netlify/functions/accept-terms', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + jwt },
+      body: JSON.stringify({ userId: user.id, signupSource: getCapturedSignupSource(), termsVersion: CURRENT_TERMS_VERSION, fromSignup: true }),
+    });
+    if (!res.ok) return false;
+    if (firstAcceptance) trackTrialSignup(user.id);
+    return true;
+  } catch (e) {
+    console.warn('Signup terms record failed:', e.message);
+    return false;
+  }
+}
+
+function showCheckoutRedirectScreen() {
+  hideAllAuthModals();
+  hideAppUI();
+  let el = document.getElementById('checkout-redirect-screen');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'checkout-redirect-screen';
+    document.body.appendChild(el);
+  }
+  el.style.cssText = 'position:fixed;inset:0;z-index:9100;background:var(--cream);display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;';
+  el.innerHTML = '<div><div style="font-family:\'Cormorant Garamond\',serif;font-size:1.6rem;color:var(--ink);margin-bottom:10px;">Taking you to secure checkout…</div><div style="font-size:0.85rem;color:var(--muted);">Your email is confirmed.</div></div>';
+}
+function hideCheckoutRedirectScreen() { document.getElementById('checkout-redirect-screen')?.remove(); }
+
+let _checkoutRedirectInFlight = false;
 async function handleAuthenticatedUser(user) {
+  // A confirmed buyer is already on their way to Stripe: a second sign-in event must not flash the app or plans page.
+  if (_checkoutRedirectInFlight) return;
   hideAllAuthModals();
 
-  // Load user record from Supabase
+  // Load user record from Supabase. A brand-new account's row can lag the confirmation by a moment (database trigger), so a
+  // fresh signup retries a few times before giving up — otherwise the buyer was dropped on the plans page with no account record.
   const sb = getSupabase();
-  let userRec = null;
-  try {
-    const { data, error } = await sb.from('users').select('*').eq('id', user.id).single();
-    if (!error) userRec = data;
-  } catch(e) { console.warn('User lookup error:', e.message); }
+  const isFreshSignup = user?.created_at && (Date.now() - new Date(user.created_at).getTime()) < 15 * 60 * 1000;
+  let userRec = await loadUserRecordWithRetry(sb, user.id, isFreshSignup ? 5 : 1, 700);
   _userRecord = userRec;
 
   {
@@ -8849,10 +8907,19 @@ async function handleAuthenticatedUser(user) {
     return;
   }
 
-  // Check ToS acceptance
+  // Check ToS acceptance. New accounts accepted at signup (before email confirmation): record that now, silently, so the
+  // confirmed buyer goes straight on. Anyone else (existing users after a terms-version bump) still sees the ToS modal.
   if (!userRec.terms_accepted_at || userRec.terms_version !== CURRENT_TERMS_VERSION) {
-    showTosModal(user);
-    return;
+    if (await recordSignupTermsAcceptance(user, userRec)) {
+      // Brief pause so the database trigger can seed free-trial credits, then re-read the record
+      await new Promise(resolve => setTimeout(resolve, 800));
+      const fresh = await loadUserRecordWithRetry(sb, user.id, 3, 500);
+      if (fresh) { userRec = fresh; _userRecord = fresh; }
+    }
+    if (!userRec.terms_accepted_at || userRec.terms_version !== CURRENT_TERMS_VERSION) {
+      showTosModal(user);
+      return;
+    }
   }
 
   // Check subscription status.
@@ -8900,8 +8967,11 @@ async function handleAuthenticatedUser(user) {
   // _pendingCheckoutPlan variable on its own).
   const pendingPlan = consumePendingCheckoutPlan();
   if (pendingPlan) {
-    showPricingPage(user, userRec);
-    setTimeout(() => startCheckout(pendingPlan), 300);
+    // Straight to Stripe: no plans page in between. If checkout can't start, fall back to the plans page so they can retry.
+    showCheckoutRedirectScreen();
+    _checkoutRedirectInFlight = true;
+    const redirected = await startCheckout(pendingPlan);
+    if (!redirected) { _checkoutRedirectInFlight = false; hideCheckoutRedirectScreen(); showPricingPage(user, userRec); }
     return;
   }
 
@@ -9147,6 +9217,20 @@ async function signOut() {
 // ══════════════════════════════════════════
 // AUTH MODAL
 // ══════════════════════════════════════════
+// Confirmation-email link target: the site origin plus the plan / offer the visitor was heading for, so it still works
+// when the email is opened in a different browser or on a phone (localStorage is per-browser). Supabase uses it only if this
+// URL is allowed in the project's Redirect URLs; otherwise it falls back to the Site URL and the same-browser localStorage path.
+function buildConfirmRedirectUrl() {
+  const params = new URLSearchParams();
+  let plan = null;
+  try { plan = _pendingCheckoutPlan || localStorage.getItem(PENDING_PLAN_STORAGE_KEY); } catch (e) { plan = _pendingCheckoutPlan; }
+  if (plan && VALID_CHECKOUT_PLANS.includes(plan)) params.set('plan', plan);
+  const promo = getPendingPromo();
+  if (promo) params.set('promo', promo);
+  const qs = params.toString();
+  return window.location.origin + (qs ? '/?' + qs : '');
+}
+
 function showAuthModal(mode) {
   let modal = document.getElementById('auth-modal');
   if (!modal) {
@@ -9182,6 +9266,11 @@ function showAuthModal(mode) {
             <input id="auth-password" name="password" type="password" autocomplete="${mode==='signup'?'new-password':'current-password'}" placeholder="${mode==='signup'?'At least 8 characters':'Your password'}" style="width:100%;padding:11px 14px;border:1px solid var(--border);border-radius:3px;font-size:0.9rem;font-family:inherit;color:var(--ink);" onkeydown="if(event.key==='Enter')submitAuth('${mode}')" />
             <label style="display:flex;align-items:center;gap:7px;margin-top:8px;font-size:0.78rem;color:var(--muted);cursor:pointer;"><input type="checkbox" id="auth-show-password" onchange="document.getElementById('auth-password').type=this.checked?'text':'password'" style="margin:0;cursor:pointer;" /> Show password</label>
           </div>
+          ${mode === 'signup' ? `
+          <label style="display:flex;align-items:flex-start;gap:9px;cursor:pointer;margin:-6px 0 18px;">
+            <input type="checkbox" id="auth-terms" style="margin-top:3px;accent-color:var(--gold);width:16px;height:16px;flex-shrink:0;" />
+            <span style="font-size:0.78rem;color:var(--ink);line-height:1.5;">I have read and agree to the Smart Stage PRO™ <a href="#" onclick="showTermsViewer(); return false;" style="color:var(--gold);text-decoration:underline;">Terms of Service</a>, including the AB 723 compliance requirements.</span>
+          </label>` : ''}
           <button onclick="submitAuth('${mode}')" id="auth-submit-btn" style="width:100%;padding:13px;background:var(--gold);color:var(--ink);border:none;border-radius:3px;font-size:0.85rem;font-weight:600;letter-spacing:0.06em;cursor:pointer;text-transform:uppercase;">
             ${mode==='login'?'Sign In →':'Create Account →'}
           </button>
@@ -9209,6 +9298,7 @@ async function submitAuth(mode) {
   if (!email || !password) { showAuthError('Please enter your email and password.'); return; }
   if (mode === 'signup' && !name) { showAuthError('Please enter your full name.'); return; }
   if (mode === 'signup' && password.length < 8) { showAuthError('Password must be at least 8 characters.'); return; }
+  if (mode === 'signup' && !document.getElementById('auth-terms')?.checked) { showAuthError('Please agree to the Terms of Service to create your account.'); return; }
 
   btn.textContent = mode === 'login' ? 'Signing in...' : 'Creating account...';
   btn.disabled = true;
@@ -9227,7 +9317,13 @@ async function submitAuth(mode) {
     } else {
       // Nov 7, 2026: the confirmation link returns to the site the user signed up on (production, or a development branch deploy), like the
       // password reset below. Supabase honours it only when this origin is in the project's Redirect URLs; otherwise it uses the Site URL.
-      const { data, error } = await sb.auth.signUp({ email, password, options: { data: { full_name: name }, emailRedirectTo: window.location.origin } });
+      // Terms are accepted here, BEFORE email confirmation: the version and time ride along in the account's metadata and are
+      // recorded on the user's record automatically at first sign-in (see recordSignupTermsAcceptance), so the confirmed buyer
+      // is never stopped at a ToS screen. The confirmation link also carries the plan / offer so it survives a different browser.
+      const { data, error } = await sb.auth.signUp({ email, password, options: {
+        data: { full_name: name, terms_version: CURRENT_TERMS_VERSION, terms_accepted_client_at: new Date().toISOString() },
+        emailRedirectTo: buildConfirmRedirectUrl(),
+      } });
       if (error) throw error;
       if (data?.user && !data.session) {
         // Email confirmation required — OR this could be an existing,
@@ -9240,7 +9336,7 @@ async function submitAuth(mode) {
         // makes an existing user's stalled upgrade attempt recoverable
         // instead of a silent dead end with no email arriving.
         showAuthSuccess(`
-          If this is a new account, check your email to confirm it, then sign in.<br><br>
+          If this is a new account, check your email and click the confirmation link — it signs you in automatically.<br><br>
           Already have an account with this email? No new email is sent for security reasons —
           <a href="#" onclick="showAuthModal('login'); return false;" style="color:var(--gold);text-decoration:underline;">sign in instead</a>.
         `);
@@ -9396,6 +9492,37 @@ function hideAllAuthModals() {
 // ══════════════════════════════════════════
 // TERMS OF SERVICE MODAL
 // ══════════════════════════════════════════
+// Terms of Service text — shown in the post-sign-in ToS modal AND in the read-only viewer linked from the signup form.
+const TOS_BODY_HTML = `
+        <p style="margin-bottom:14px;"><strong>Smart Stage PRO™ Terms of Service</strong><br>Effective date: September 2026 · Version 2.1</p>
+        <p style="margin-bottom:10px;"><strong>1. AB 723 Compliance</strong><br>All staged images generated through this platform include mandatory disclosure overlays and are stored with compliance records per California AB 723 §10140.8. Each compliance record includes a public compliance page, which remains live while your subscription is active and for 30 days after your paid subscription period ends (see Section 6), or for the periods stated in Section 6A for free-trial and Listing Package listings. You agree to use all staged images in compliance with California real estate disclosure laws, MetroList Rule 11.6.1, and applicable MLS rules. Staged images must be clearly labeled as virtually staged in all MLS and public marketing materials.</p>
+        <p style="margin-bottom:10px;"><strong>2. Staged Image Credits</strong><br>Your subscription includes a monthly allocation of staged images, shared across Smart Stage PRO and Smart Stage PRO Plus. Unused credits roll over for up to 3 months from the month they were allocated, after which they expire. Overage usage is billed at published rates. One platform credit equals one staged image generation or one photo used as a video frame.</p>
+        <p style="margin-bottom:10px;"><strong>3. Permitted Use</strong><br>Smart Stage PRO™ is licensed for use by licensed California real estate professionals for legitimate listing marketing purposes. You may not resell, redistribute, or sublicense access to this platform.</p>
+        <p style="margin-bottom:10px;"><strong>4. Image Ownership &amp; License</strong><br>You retain ownership of all original listing photographs you upload. By uploading images, you represent and warrant that you own them or hold all rights, licenses, and permissions necessary to upload and process them on this platform, and you are solely responsible for obtaining any permissions required from photographers, brokers, property owners, or other rights holders before uploading.<br><br>Staged images generated by the platform are licensed to you for real estate marketing use. You grant Smart Stage PRO™ a limited, non-exclusive license to process uploaded content for the purpose of providing the platform's services — including staging, image enhancement, AI-assisted rendering, video generation, and compliance documentation — including the right to transmit and sublicense uploaded content to the third-party service providers used to deliver the platform (see our Privacy Policy for the current list).<br><br>This license is revocable upon account cancellation, except that it survives — and remains irrevocable — as to content already incorporated into a published AB 723 compliance record. The platform retains the right to store original and staged images for AB 723 compliance purposes for a minimum of three years, regardless of subscription status, as required by California law. Records retained after a public compliance page is taken offline (see Section 6) are stored privately and are not publicly accessible.</p>
+        <p style="margin-bottom:10px;"><strong>5. Privacy &amp; Data</strong><br>Property addresses, agent information, and staged images are stored securely and used solely to provide platform services and maintain AB 723 compliance records. We do not sell your data.</p>
+        <p style="margin-bottom:10px;"><strong>6. Subscription &amp; Billing</strong><br>Subscriptions are billed monthly or annually. You may cancel at any time from the Billing menu in your account; access continues through the end of the paid period. Refunds are not provided for partial months.<br><br>When your paid period ends: (a) staging, correction, and video tools are no longer available; (b) all unused and rolled-over staged image credits are forfeited; (c) your public compliance pages remain live for 30 days, after which they are taken offline and replaced with a notice that the record is no longer publicly available; and (d) during those same 30 days you may sign in and download a ZIP file of the original and staged images for all of your listings. If a listing that uses a compliance page link or QR code is still active on an MLS or in other public marketing, you are responsible for replacing that link before the 30-day period ends. Resubscribing restores your compliance pages.</p>
+        <p style="margin-bottom:10px;"><strong>6A. Free Trial &amp; Listing Package</strong><br><em>Free trial.</em> The free trial lasts 30 days from signup and includes 5 staged images, 1 PRO Plus video with Ken Burns motion (AI Motion is not included), and 1 Reel. No payment card is required. When the trial ends, staging, correction, and video tools are no longer available and unused trial images are forfeited unless you subscribe. Compliance pages created during the trial remain live for 30 days after the trial ends, and during those same 30 days you may sign in and download a ZIP file of your listing images; after that the pages are taken offline as described in Section 6.<br><br><em>Listing Package.</em> A Listing Package is a one-time, non-subscription purchase for a single listing (one property address). It includes 18 images, usable for staging and Smart Correct™ (5 corrections use 1 image), 1 PRO Plus video including 2 AI Motion frames, and 3 Reels. Tools and unused images and Reels are available for 30 days from purchase; unused images and Reels are forfeited after that. The package applies to the first listing you open or create after purchase and cannot be moved to a different address. That listing's compliance page remains live for 6 months from the date of purchase. If the listing is still actively marketed at the end of that period, you may contact support@smartstagepro.com to request an extension; extensions are granted at our discretion. You may download a ZIP file of your listing images for 30 days after the package's 30-day access period ends. Subscribing at any time converts your trial and package listings to your subscription, and their compliance pages then follow Section 6.<br><br><em>Reels.</em> Reels are included as follows: the free trial includes 1 Reel and each Listing Package includes 3 Reels. Subscriptions include a monthly Reel allotment: Solo 4, Team 10, and Brokerage 35. Team and Brokerage allotments are shared pools for the whole team or brokerage, not per person. Reel allotments do not roll over; unused Reels expire at the end of each month. Each Reel beyond your allotment costs 1 image. A Reel is charged once, when you download it; downloading the Branded and Unbranded versions of the same Reel counts as one download. Rendering a Reel does not charge you by itself, but for every 5 Reels you render without downloading, 1 image is deducted from your balance (the count includes all of your Reels, and downloading any Reel resets it to zero). This fee is always 1 image and never uses an included Reel. If you do not have enough images to cover a Reel charge, you cannot download that Reel until you purchase an image pack. Subscribers who choose not to purchase one may download it when their allotment renews at the start of their next monthly period. Rendered Reels you have not downloaded are kept for 7 days; if your renewal is more than 7 days away, the Reel expires and is no longer available. You are responsible for the accuracy of the property details, amenities, and marketing claims in your Reels, and you must confirm this each time you render one.</p>
+        <p style="margin-bottom:10px;"><strong>7. Limitation of Liability &amp; Indemnification</strong><br>Smart Stage PRO™ is provided as-is. We are not responsible for MLS violations, disclosure errors, or regulatory penalties arising from your use of staged images. You are solely responsible for compliance with all applicable real estate laws and MLS rules.<br><br>You agree to indemnify, defend, and hold harmless Smart Stage PRO™ and its officers, employees, and service providers from and against any claims, damages, liabilities, costs, and expenses (including reasonable attorneys' fees) arising out of or related to: (a) your uploaded content, including any claim that it infringes a third party's copyright, trademark, privacy, or other rights; (b) your breach of the representations and warranties in Section 4; or (c) your violation of any applicable law, MLS rule, or disclosure requirement in connection with your use of the platform.</p>
+        <p style="margin-bottom:20px;"><strong>8. Changes to Terms</strong><br>We may update these terms with 30 days notice. Continued use constitutes acceptance.</p>
+        <p style="font-size:0.75rem;color:var(--muted);">Smart Stage PRO™ · support@smartstagepro.com</p>
+`;
+
+function showTermsViewer() {
+  document.getElementById('terms-viewer')?.remove();
+  const el = document.createElement('div');
+  el.id = 'terms-viewer';
+  el.style.cssText = 'position:fixed;inset:0;background:rgba(10,8,6,0.9);z-index:9400;display:flex;align-items:center;justify-content:center;padding:20px;';
+  el.innerHTML = `
+    <div style="background:#fff;border-radius:6px;max-width:560px;width:100%;max-height:90vh;display:flex;flex-direction:column;overflow:hidden;">
+      <div style="padding:14px 24px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;flex-shrink:0;">
+        <strong style="font-size:0.9rem;">Terms of Service</strong>
+        <button onclick="document.getElementById('terms-viewer')?.remove()" style="background:none;border:none;font-size:0.8rem;color:var(--muted);cursor:pointer;">Close ✕</button>
+      </div>
+      <div style="overflow-y:auto;padding:20px 24px;font-size:0.82rem;color:var(--ink);line-height:1.7;">${TOS_BODY_HTML}</div>
+    </div>`;
+  document.body.appendChild(el);
+}
+
 function showTosModal(user) {
   let modal = document.getElementById('tos-modal');
   if (!modal) {
@@ -9414,17 +9541,7 @@ function showTosModal(user) {
         </div>
       </div>
       <div id="tos-scroll" style="overflow-y:auto;flex:1;padding:24px 28px;font-size:0.82rem;color:var(--ink);line-height:1.7;" onscroll="checkTosScroll()">
-        <p style="margin-bottom:14px;"><strong>Smart Stage PRO™ Terms of Service</strong><br>Effective date: September 2026 · Version 2.1</p>
-        <p style="margin-bottom:10px;"><strong>1. AB 723 Compliance</strong><br>All staged images generated through this platform include mandatory disclosure overlays and are stored with compliance records per California AB 723 §10140.8. Each compliance record includes a public compliance page, which remains live while your subscription is active and for 30 days after your paid subscription period ends (see Section 6), or for the periods stated in Section 6A for free-trial and Listing Package listings. You agree to use all staged images in compliance with California real estate disclosure laws, MetroList Rule 11.6.1, and applicable MLS rules. Staged images must be clearly labeled as virtually staged in all MLS and public marketing materials.</p>
-        <p style="margin-bottom:10px;"><strong>2. Staged Image Credits</strong><br>Your subscription includes a monthly allocation of staged images, shared across Smart Stage PRO and Smart Stage PRO Plus. Unused credits roll over for up to 3 months from the month they were allocated, after which they expire. Overage usage is billed at published rates. One platform credit equals one staged image generation or one photo used as a video frame.</p>
-        <p style="margin-bottom:10px;"><strong>3. Permitted Use</strong><br>Smart Stage PRO™ is licensed for use by licensed California real estate professionals for legitimate listing marketing purposes. You may not resell, redistribute, or sublicense access to this platform.</p>
-        <p style="margin-bottom:10px;"><strong>4. Image Ownership &amp; License</strong><br>You retain ownership of all original listing photographs you upload. By uploading images, you represent and warrant that you own them or hold all rights, licenses, and permissions necessary to upload and process them on this platform, and you are solely responsible for obtaining any permissions required from photographers, brokers, property owners, or other rights holders before uploading.<br><br>Staged images generated by the platform are licensed to you for real estate marketing use. You grant Smart Stage PRO™ a limited, non-exclusive license to process uploaded content for the purpose of providing the platform's services — including staging, image enhancement, AI-assisted rendering, video generation, and compliance documentation — including the right to transmit and sublicense uploaded content to the third-party service providers used to deliver the platform (see our Privacy Policy for the current list).<br><br>This license is revocable upon account cancellation, except that it survives — and remains irrevocable — as to content already incorporated into a published AB 723 compliance record. The platform retains the right to store original and staged images for AB 723 compliance purposes for a minimum of three years, regardless of subscription status, as required by California law. Records retained after a public compliance page is taken offline (see Section 6) are stored privately and are not publicly accessible.</p>
-        <p style="margin-bottom:10px;"><strong>5. Privacy &amp; Data</strong><br>Property addresses, agent information, and staged images are stored securely and used solely to provide platform services and maintain AB 723 compliance records. We do not sell your data.</p>
-        <p style="margin-bottom:10px;"><strong>6. Subscription &amp; Billing</strong><br>Subscriptions are billed monthly or annually. You may cancel at any time from the Billing menu in your account; access continues through the end of the paid period. Refunds are not provided for partial months.<br><br>When your paid period ends: (a) staging, correction, and video tools are no longer available; (b) all unused and rolled-over staged image credits are forfeited; (c) your public compliance pages remain live for 30 days, after which they are taken offline and replaced with a notice that the record is no longer publicly available; and (d) during those same 30 days you may sign in and download a ZIP file of the original and staged images for all of your listings. If a listing that uses a compliance page link or QR code is still active on an MLS or in other public marketing, you are responsible for replacing that link before the 30-day period ends. Resubscribing restores your compliance pages.</p>
-        <p style="margin-bottom:10px;"><strong>6A. Free Trial &amp; Listing Package</strong><br><em>Free trial.</em> The free trial lasts 30 days from signup and includes 5 staged images, 1 PRO Plus video with Ken Burns motion (AI Motion is not included), and 1 Reel. No payment card is required. When the trial ends, staging, correction, and video tools are no longer available and unused trial images are forfeited unless you subscribe. Compliance pages created during the trial remain live for 30 days after the trial ends, and during those same 30 days you may sign in and download a ZIP file of your listing images; after that the pages are taken offline as described in Section 6.<br><br><em>Listing Package.</em> A Listing Package is a one-time, non-subscription purchase for a single listing (one property address). It includes 18 images, usable for staging and Smart Correct™ (5 corrections use 1 image), 1 PRO Plus video including 2 AI Motion frames, and 3 Reels. Tools and unused images and Reels are available for 30 days from purchase; unused images and Reels are forfeited after that. The package applies to the first listing you open or create after purchase and cannot be moved to a different address. That listing's compliance page remains live for 6 months from the date of purchase. If the listing is still actively marketed at the end of that period, you may contact support@smartstagepro.com to request an extension; extensions are granted at our discretion. You may download a ZIP file of your listing images for 30 days after the package's 30-day access period ends. Subscribing at any time converts your trial and package listings to your subscription, and their compliance pages then follow Section 6.<br><br><em>Reels.</em> Reels are included as follows: the free trial includes 1 Reel and each Listing Package includes 3 Reels. Subscriptions include a monthly Reel allotment: Solo 4, Team 10, and Brokerage 35. Team and Brokerage allotments are shared pools for the whole team or brokerage, not per person. Reel allotments do not roll over; unused Reels expire at the end of each month. Each Reel beyond your allotment costs 1 image. A Reel is charged once, when you download it; downloading the Branded and Unbranded versions of the same Reel counts as one download. Rendering a Reel does not charge you by itself, but for every 5 Reels you render without downloading, 1 image is deducted from your balance (the count includes all of your Reels, and downloading any Reel resets it to zero). This fee is always 1 image and never uses an included Reel. If you do not have enough images to cover a Reel charge, you cannot download that Reel until you purchase an image pack. Subscribers who choose not to purchase one may download it when their allotment renews at the start of their next monthly period. Rendered Reels you have not downloaded are kept for 7 days; if your renewal is more than 7 days away, the Reel expires and is no longer available. You are responsible for the accuracy of the property details, amenities, and marketing claims in your Reels, and you must confirm this each time you render one.</p>
-        <p style="margin-bottom:10px;"><strong>7. Limitation of Liability &amp; Indemnification</strong><br>Smart Stage PRO™ is provided as-is. We are not responsible for MLS violations, disclosure errors, or regulatory penalties arising from your use of staged images. You are solely responsible for compliance with all applicable real estate laws and MLS rules.<br><br>You agree to indemnify, defend, and hold harmless Smart Stage PRO™ and its officers, employees, and service providers from and against any claims, damages, liabilities, costs, and expenses (including reasonable attorneys' fees) arising out of or related to: (a) your uploaded content, including any claim that it infringes a third party's copyright, trademark, privacy, or other rights; (b) your breach of the representations and warranties in Section 4; or (c) your violation of any applicable law, MLS rule, or disclosure requirement in connection with your use of the platform.</p>
-        <p style="margin-bottom:20px;"><strong>8. Changes to Terms</strong><br>We may update these terms with 30 days notice. Continued use constitutes acceptance.</p>
-        <p style="font-size:0.75rem;color:var(--muted);">Smart Stage PRO™ · support@smartstagepro.com</p>
+${TOS_BODY_HTML}
       </div>
       <div style="padding:16px 28px;border-top:1px solid var(--border);background:var(--cream);flex-shrink:0;">
         <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;margin-bottom:14px;">
@@ -10283,7 +10400,7 @@ async function startCheckout(plan) {
   if (!_currentUser) {
     savePendingCheckoutPlan(plan);
     showAuthModal('signup');
-    return;
+    return false;
   }
   const btn = document.querySelector(`button[onclick="startCheckout('${plan}')"]`);
   if (btn) { btn.textContent = 'Redirecting to checkout...'; btn.disabled = true; }
@@ -10294,7 +10411,7 @@ async function startCheckout(plan) {
       showToast('Session expired — please sign in again.', 'error');
       showAuthModal('login');
       if (btn) { btn.textContent = checkoutButtonLabel(plan); btn.disabled = false; }
-      return;
+      return false;
     }
     const res = await fetch('/.netlify/functions/create-checkout-session', {
       method: 'POST',
@@ -10305,10 +10422,12 @@ async function startCheckout(plan) {
     const data = await res.json();
     if (data.error) throw new Error(data.error);
     if (data.promoApplied === false) { clearPendingPromo(); showToast('That offer has ended or was already used — continuing at the regular price.', 'info'); }
-    if (data.url) window.location.href = data.url;
+    if (data.url) { window.location.href = data.url; return true; }
+    return false;
   } catch (err) {
     showToast('Checkout error: ' + err.message, 'error');
     if (btn) { btn.textContent = checkoutButtonLabel(plan); btn.disabled = false; }
+    return false;
   }
 }
 
@@ -15215,16 +15334,30 @@ function getCapturedSignupSource() {
 const PENDING_PROMO_STORAGE_KEY = 'ssp_pending_promo';
 (function capturePromoFromParam() {
   const params = new URLSearchParams(window.location.search);
+  // ?plan=<plan> comes from the signup confirmation email link (see buildConfirmRedirectUrl): remember the intended plan
+  // in THIS browser, then drop the param. A confirming visitor is signed in by the link itself, so no signup modal here.
+  const planParam = (params.get('plan') || '').trim();
+  const confirming = /access_token|type=signup|type=email/.test(window.location.hash) || params.has('code');
+  if (planParam && VALID_CHECKOUT_PLANS.includes(planParam)) {
+    try { localStorage.setItem('ssp_pending_checkout_plan', planParam); } catch (e) {}
+    params.delete('plan');
+  }
   const raw = params.get('promo');
-  if (!raw) return;
+  if (!raw) {
+    if (planParam) {
+      const q = params.toString();
+      try { history.replaceState(null, '', window.location.pathname + (q ? '?' + q : '') + window.location.hash); } catch (e) {}
+    }
+    return;
+  }
   const code = raw.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 40);
   if (code) {
     try {
       localStorage.setItem(PENDING_PROMO_STORAGE_KEY, code);
-      localStorage.setItem('ssp_pending_checkout_plan', 'listing_package');
+      if (!(planParam && VALID_CHECKOUT_PLANS.includes(planParam))) localStorage.setItem('ssp_pending_checkout_plan', 'listing_package');
     } catch (e) { /* storage unavailable — link then just opens signup */ }
     document.addEventListener('DOMContentLoaded', () => {
-      if (typeof _currentUser !== 'undefined' && _currentUser) return;
+      if (confirming || (typeof _currentUser !== 'undefined' && _currentUser)) return;
       hideLandingPage();
       showAuthModal('signup');
     });

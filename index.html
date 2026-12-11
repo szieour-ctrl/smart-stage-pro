@@ -8651,6 +8651,16 @@ function withAuthTimeout(promise, ms, label) {
 }
 
 async function initAuth() {
+  // Opened from the signup confirmation email: cover the landing page right away (instead of flashing it) until the
+  // sign-in finishes and hands off to Stripe / the app. Read the URL BEFORE the Supabase client consumes the hash.
+  try {
+    const q = new URLSearchParams(window.location.search);
+    const confirming = /access_token|type=(signup|email)/.test(window.location.hash) || q.has('code');
+    if (confirming) {
+      showCheckoutRedirectScreen(!!(q.get('plan') || q.get('promo') || localStorage.getItem(PENDING_PLAN_STORAGE_KEY)), true);
+      setTimeout(hideCheckoutRedirectScreen, 20000); // safety net: an expired / failed link must never leave this up
+    }
+  } catch (e) {}
   const sb = getSupabase();
 
 // FIX (Sep 2026): confirmed real incidents where the ONLY working fix was
@@ -8864,9 +8874,8 @@ async function recordSignupTermsAcceptanceOnce(user, userRec) {
   }
 }
 
-function showCheckoutRedirectScreen() {
-  hideAllAuthModals();
-  hideAppUI();
+function showCheckoutRedirectScreen(toCheckout = true, early = false) {
+  if (!early) { hideAllAuthModals(); hideAppUI(); } // early = cover only, page load untouched
   let el = document.getElementById('checkout-redirect-screen');
   if (!el) {
     el = document.createElement('div');
@@ -8874,7 +8883,7 @@ function showCheckoutRedirectScreen() {
     document.body.appendChild(el);
   }
   el.style.cssText = 'position:fixed;inset:0;z-index:9100;background:var(--cream);display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;';
-  el.innerHTML = '<div><div style="font-family:\'Cormorant Garamond\',serif;font-size:1.6rem;color:var(--ink);margin-bottom:10px;">Taking you to secure checkout…</div><div style="font-size:0.85rem;color:var(--muted);">Your email is confirmed.</div></div>';
+  el.innerHTML = '<div><div style="font-family:\'Cormorant Garamond\',serif;font-size:1.6rem;color:var(--ink);margin-bottom:10px;">' + (toCheckout ? 'Taking you to secure checkout…' : 'Confirming your email…') + '</div><div style="font-size:0.85rem;color:var(--muted);">' + (toCheckout ? 'Your email is confirmed.' : 'One moment.') + '</div></div>';
 }
 function hideCheckoutRedirectScreen() { document.getElementById('checkout-redirect-screen')?.remove(); }
 
@@ -8883,6 +8892,8 @@ async function handleAuthenticatedUser(user) {
   // A confirmed buyer is already on their way to Stripe: a second sign-in event must not flash the app or plans page.
   if (_checkoutRedirectInFlight) return;
   hideAllAuthModals();
+  { let hasPlan = false; try { hasPlan = !!(_pendingCheckoutPlan || localStorage.getItem(PENDING_PLAN_STORAGE_KEY)); } catch (e) {}
+    if (!hasPlan) hideCheckoutRedirectScreen(); }
 
   // Load user record from Supabase. A brand-new account's row can lag the confirmation by a moment (database trigger), so a
   // fresh signup retries a few times before giving up — otherwise the buyer was dropped on the plans page with no account record.
@@ -9336,9 +9347,10 @@ async function submitAuth(mode) {
         // makes an existing user's stalled upgrade attempt recoverable
         // instead of a silent dead end with no email arriving.
         showAuthSuccess(`
-          If this is a new account, check your email and click the confirmation link — it signs you in automatically.<br><br>
-          Already have an account with this email? No new email is sent for security reasons —
-          <a href="#" onclick="showAuthModal('login'); return false;" style="color:var(--gold);text-decoration:underline;">sign in instead</a>.
+          <div style="color:#a00000;font-weight:700;font-size:1.05rem;line-height:1.5;">If this is a new account, check your email and click the confirmation link — it signs you in automatically.</div>
+          <div style="margin-top:22px;font-size:0.9rem;color:var(--ink);">Already have an account with this email?</div>
+          <button type="button" onclick="showAuthModal('login')" style="display:block;width:100%;margin-top:10px;padding:14px;background:var(--ink);color:var(--gold);border:none;border-radius:3px;font-size:1rem;font-weight:700;font-family:inherit;cursor:pointer;">Sign in Here</button>
+          <div style="margin-top:8px;font-size:0.8rem;color:var(--ink);">No new email is sent for security reasons</div>
         `);
         return;
       }

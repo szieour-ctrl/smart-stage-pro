@@ -103,3 +103,12 @@ test("opening a confirmation link covers the landing page immediately, with a sa
   assert.match(m, /setTimeout\(hideCheckoutRedirectScreen, 20000\)/);
   assert.ok(m.indexOf("showCheckoutRedirectScreen") < m.indexOf("getSupabase()"), "reads the URL before Supabase consumes the hash");
 });
+
+test("active / past_due subscribers: leftover plan and promo are cleared, and they are told why no checkout appeared", () => {
+  const i = html.indexOf("if (status === 'active') {");
+  const m = html.slice(i, i + 900);
+  assert.match(m, /clearPendingPromo\(\);\s*consumePendingCheckoutPlan\(\);/);
+  assert.match(m, /for new purchasers/);
+  const j = html.indexOf("if (status === 'past_due') {");
+  assert.match(html.slice(j, j + 250), /clearPendingPromo\(\);\s*consumePendingCheckoutPlan\(\);/);
+});

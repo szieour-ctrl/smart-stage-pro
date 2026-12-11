@@ -8942,7 +8942,13 @@ async function handleAuthenticatedUser(user) {
   const status = userRec.subscription_status;
 
   if (status === 'active') {
+    // A live subscriber already has everything the Listing Package / offer includes. Drop any plan or promo a link left
+    // behind so it can't fire for the next person who signs in on this browser, and say why no checkout appeared.
+    const hadOffer = !!getPendingPromo();
+    clearPendingPromo();
+    consumePendingCheckoutPlan();
     await showMainApp(user, userRec);
+    if (hadOffer) showToast('Your subscription already covers every listing — the Listing Package offer is for new purchasers.', 'info');
     if (userRec.cancel_at) {
       showToast(`Your subscription is set to end ${fmtBillingDate(userRec.cancel_at)}. You can undo this from Billing.`, '');
     }
@@ -8954,6 +8960,8 @@ async function handleAuthenticatedUser(user) {
   // Billing. Never route past_due to the pricing page: subscribing again
   // there would create a second subscription on the same customer.
   if (status === 'past_due') {
+    clearPendingPromo();
+    consumePendingCheckoutPlan();
     await showMainApp(user, userRec);
     showToast('Your last payment failed — open Billing to update your card.', 'error');
     return;

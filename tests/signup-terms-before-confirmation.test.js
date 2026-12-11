@@ -38,7 +38,7 @@ test("after confirmation: retry the user row, record the Terms silently, then go
 
 test("startCheckout reports whether it redirected so a failure falls back to the plans page", () => {
   const s = html.slice(html.indexOf("async function startCheckout"), html.indexOf("function checkoutButtonLabel"));
-  assert.match(s, /window\.location\.href = data\.url; return true;/);
+  assert.match(s, /window\.location\.href = data\.url;\s*return true;/);
   assert.ok((s.match(/return false;/g) || []).length >= 3);
 });
 
@@ -106,8 +106,17 @@ test("opening a confirmation link covers the landing page immediately, with a sa
 
 test("plan and offer are also stored on the account at signup and used once as a fallback after confirmation", () => {
   assert.match(html, /\.\.\.pendingIntentMetadata\(\)/);
-  const i = html.indexOf("let pendingPlan = consumePendingCheckoutPlan();");
-  const m = html.slice(i, i + 1400);
+  const i = html.indexOf("let pendingPlan = peekPendingCheckoutPlan();");
+  const m = html.slice(i, i + 1600);
   assert.match(m, /isFreshSignup && VALID_CHECKOUT_PLANS\.includes\(meta\.pending_plan\)/);
-  assert.match(m, /updateUser\(\{ data: \{ pending_plan: null, pending_promo: null \} \}\)/);
+  const s = html.slice(html.indexOf("async function startCheckout"), html.indexOf("function checkoutButtonLabel"));
+  assert.match(s, /consumePendingCheckoutPlan\(\);[\s\S]*?updateUser\(\{ data: \{ pending_plan: null, pending_promo: null \} \}\)[\s\S]*?window\.location\.href = data\.url/);
+});
+
+test("several tabs waking up after confirmation: the plan is peeked, not consumed, until a tab redirects; one checkout per tab", () => {
+  const i = html.indexOf("let pendingPlan = peekPendingCheckoutPlan();");
+  const m = html.slice(i - 250, i + 2200);
+  assert.doesNotMatch(m.slice(0, m.indexOf("if (pendingPlan) {")), /consumePendingCheckoutPlan\(\)/);
+  assert.match(m, /if \(_checkoutRedirectInFlight\) return;[\s\S]*?peekPendingCheckoutPlan\(\)/);
+  assert.ok(m.indexOf("_checkoutRedirectInFlight = true;") < m.indexOf("await startCheckout(pendingPlan)"));
 });

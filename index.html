@@ -8461,6 +8461,13 @@ function savePendingCheckoutPlan(plan) {
   _pendingCheckoutPlan = plan;
   try { localStorage.setItem(PENDING_PLAN_STORAGE_KEY, plan); } catch (e) { /* storage unavailable — in-memory value still set for same-page flows */ }
 }
+// Read the pending plan WITHOUT removing it. Several tabs can wake up at once after email confirmation (the original signup
+// tab and the confirmation tab all see the new sign-in); if the first one consumed the plan, the tab the buyer is actually
+// looking at fell through to the free-trial app. The plan is removed only when a tab is really about to redirect to Stripe.
+function peekPendingCheckoutPlan() {
+  if (_pendingCheckoutPlan) return _pendingCheckoutPlan;
+  try { return localStorage.getItem(PENDING_PLAN_STORAGE_KEY) || null; } catch (e) { return null; }
+}
 function consumePendingCheckoutPlan() {
   if (_pendingCheckoutPlan) {
     const plan = _pendingCheckoutPlan;
@@ -8976,27 +8983,25 @@ async function handleAuthenticatedUser(user) {
   // this still fires correctly after a signup that required email
   // confirmation (a full page reload, which clears the in-memory
   // _pendingCheckoutPlan variable on its own).
-  let pendingPlan = consumePendingCheckoutPlan();
+  if (_checkoutRedirectInFlight) return; // another sign-in event in THIS tab already took over
+  let pendingPlan = peekPendingCheckoutPlan();
   {
     // Fallback: the plan / offer saved on the account at signup (this browser's storage can be empty after confirming
-    // elsewhere). Fresh accounts only, used once, then cleared from the account.
+    // elsewhere). Fresh accounts only.
     const meta = user?.user_metadata || {};
     if (!pendingPlan && isFreshSignup && VALID_CHECKOUT_PLANS.includes(meta.pending_plan)) {
       pendingPlan = meta.pending_plan;
       if (meta.pending_promo && /^[A-Z0-9_-]{1,40}$/.test(meta.pending_promo)) {
-        try { localStorage.setItem(PENDING_PROMO_STORAGE_KEY, meta.pending_promo); } catch (e) {}
+        try { localStorage.setItem(PENDING_PLAN_STORAGE_KEY, pendingPlan); localStorage.setItem(PENDING_PROMO_STORAGE_KEY, meta.pending_promo); } catch (e) {}
       }
-    }
-    if (meta.pending_plan || meta.pending_promo) {
-      sb.auth.updateUser({ data: { pending_plan: null, pending_promo: null } }).catch(() => {});
     }
   }
   if (pendingPlan) {
     // Straight to Stripe: no plans page in between. If checkout can't start, fall back to the plans page so they can retry.
+    _checkoutRedirectInFlight = true; // set before any await so a second call in this tab cannot start a second checkout
     showCheckoutRedirectScreen();
-    _checkoutRedirectInFlight = true;
     const redirected = await startCheckout(pendingPlan);
-    if (!redirected) { _checkoutRedirectInFlight = false; hideCheckoutRedirectScreen(); showPricingPage(user, userRec); }
+    if (!redirected) { consumePendingCheckoutPlan(); _checkoutRedirectInFlight = false; hideCheckoutRedirectScreen(); showPricingPage(user, userRec); }
     return;
   }
 
@@ -10460,7 +10465,13 @@ async function startCheckout(plan) {
     const data = await res.json();
     if (data.error) throw new Error(data.error);
     if (data.promoApplied === false) { clearPendingPromo(); showToast('That offer has ended or was already used — continuing at the regular price.', 'info'); }
-    if (data.url) { window.location.href = data.url; return true; }
+    if (data.url) {
+      // Checkout is really opening: the plan has been used. Clear the browser copy and the copy kept on the account.
+      consumePendingCheckoutPlan();
+      try { getSupabase().auth.updateUser({ data: { pending_plan: null, pending_promo: null } }).catch(() => {}); } catch (e) {}
+      window.location.href = data.url;
+      return true;
+    }
     return false;
   } catch (err) {
     showToast('Checkout error: ' + err.message, 'error');

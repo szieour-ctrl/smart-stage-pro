@@ -87,3 +87,19 @@ test("accept-terms without fromSignup behaves as before (modal path)", async () 
   const r = await run({}, {});
   assert.strictEqual(r.r.statusCode, 200);
 });
+
+test("check-your-email message is red with a Sign in Here button for existing users", () => {
+  const i = html.indexOf("If this is a new account, check your email");
+  const m = html.slice(i - 250, i + 1200);
+  assert.match(m, /color:#a00000/);
+  assert.match(m, /<button type="button" onclick="showAuthModal\('login'\)"[^>]*>Sign in Here<\/button>/);
+  assert.match(m, /No new email is sent for security reasons/);
+});
+
+test("opening a confirmation link covers the landing page immediately, with a safety timeout", () => {
+  const i = html.indexOf("async function initAuth");
+  const m = html.slice(i, i + 1100);
+  assert.match(m, /showCheckoutRedirectScreen\([\s\S]*?, true\)/);
+  assert.match(m, /setTimeout\(hideCheckoutRedirectScreen, 20000\)/);
+  assert.ok(m.indexOf("showCheckoutRedirectScreen") < m.indexOf("getSupabase()"), "reads the URL before Supabase consumes the hash");
+});

@@ -8461,6 +8461,13 @@ function savePendingCheckoutPlan(plan) {
   _pendingCheckoutPlan = plan;
   try { localStorage.setItem(PENDING_PLAN_STORAGE_KEY, plan); } catch (e) { /* storage unavailable — in-memory value still set for same-page flows */ }
 }
+// Read the pending plan WITHOUT removing it. Several tabs can wake up at once after email confirmation (the original signup
+// tab and the confirmation tab all see the new sign-in); if the first one consumed the plan, the tab the buyer is actually
+// looking at fell through to the free-trial app. The plan is removed only when a tab is really about to redirect to Stripe.
+function peekPendingCheckoutPlan() {
+  if (_pendingCheckoutPlan) return _pendingCheckoutPlan;
+  try { return localStorage.getItem(PENDING_PLAN_STORAGE_KEY) || null; } catch (e) { return null; }
+}
 function consumePendingCheckoutPlan() {
   if (_pendingCheckoutPlan) {
     const plan = _pendingCheckoutPlan;
@@ -8984,13 +8991,25 @@ async function handleAuthenticatedUser(user) {
   // this still fires correctly after a signup that required email
   // confirmation (a full page reload, which clears the in-memory
   // _pendingCheckoutPlan variable on its own).
-  const pendingPlan = consumePendingCheckoutPlan();
+  if (_checkoutRedirectInFlight) return; // another sign-in event in THIS tab already took over
+  let pendingPlan = peekPendingCheckoutPlan();
+  {
+    // Fallback: the plan / offer saved on the account at signup (this browser's storage can be empty after confirming
+    // elsewhere). Fresh accounts only.
+    const meta = user?.user_metadata || {};
+    if (!pendingPlan && isFreshSignup && VALID_CHECKOUT_PLANS.includes(meta.pending_plan)) {
+      pendingPlan = meta.pending_plan;
+      if (meta.pending_promo && /^[A-Z0-9_-]{1,40}$/.test(meta.pending_promo)) {
+        try { localStorage.setItem(PENDING_PLAN_STORAGE_KEY, pendingPlan); localStorage.setItem(PENDING_PROMO_STORAGE_KEY, meta.pending_promo); } catch (e) {}
+      }
+    }
+  }
   if (pendingPlan) {
     // Straight to Stripe: no plans page in between. If checkout can't start, fall back to the plans page so they can retry.
+    _checkoutRedirectInFlight = true; // set before any await so a second call in this tab cannot start a second checkout
     showCheckoutRedirectScreen();
-    _checkoutRedirectInFlight = true;
     const redirected = await startCheckout(pendingPlan);
-    if (!redirected) { _checkoutRedirectInFlight = false; hideCheckoutRedirectScreen(); showPricingPage(user, userRec); }
+    if (!redirected) { consumePendingCheckoutPlan(); _checkoutRedirectInFlight = false; hideCheckoutRedirectScreen(); showPricingPage(user, userRec); }
     return;
   }
 
@@ -9236,6 +9255,18 @@ async function signOut() {
 // ══════════════════════════════════════════
 // AUTH MODAL
 // ══════════════════════════════════════════
+// The plan / offer a visitor was heading for is also stored on the new account itself (user metadata), so it survives
+// no matter how the confirmation link is opened (another browser, a phone, an email app's own browser, a stripped URL).
+function pendingIntentMetadata() {
+  const out = {};
+  let plan = null;
+  try { plan = _pendingCheckoutPlan || localStorage.getItem(PENDING_PLAN_STORAGE_KEY); } catch (e) { plan = _pendingCheckoutPlan; }
+  if (plan && VALID_CHECKOUT_PLANS.includes(plan)) out.pending_plan = plan;
+  const promo = getPendingPromo();
+  if (promo) out.pending_promo = promo;
+  return out;
+}
+
 // Confirmation-email link target: the site origin plus the plan / offer the visitor was heading for, so it still works
 // when the email is opened in a different browser or on a phone (localStorage is per-browser). Supabase uses it only if this
 // URL is allowed in the project's Redirect URLs; otherwise it falls back to the Site URL and the same-browser localStorage path.
@@ -9340,7 +9371,7 @@ async function submitAuth(mode) {
       // recorded on the user's record automatically at first sign-in (see recordSignupTermsAcceptance), so the confirmed buyer
       // is never stopped at a ToS screen. The confirmation link also carries the plan / offer so it survives a different browser.
       const { data, error } = await sb.auth.signUp({ email, password, options: {
-        data: { full_name: name, terms_version: CURRENT_TERMS_VERSION, terms_accepted_client_at: new Date().toISOString() },
+        data: { full_name: name, terms_version: CURRENT_TERMS_VERSION, terms_accepted_client_at: new Date().toISOString(), ...pendingIntentMetadata() },
         emailRedirectTo: buildConfirmRedirectUrl(),
       } });
       if (error) throw error;
@@ -10442,7 +10473,13 @@ async function startCheckout(plan) {
     const data = await res.json();
     if (data.error) throw new Error(data.error);
     if (data.promoApplied === false) { clearPendingPromo(); showToast('That offer has ended or was already used — continuing at the regular price.', 'info'); }
-    if (data.url) { window.location.href = data.url; return true; }
+    if (data.url) {
+      // Checkout is really opening: the plan has been used. Clear the browser copy and the copy kept on the account.
+      consumePendingCheckoutPlan();
+      try { getSupabase().auth.updateUser({ data: { pending_plan: null, pending_promo: null } }).catch(() => {}); } catch (e) {}
+      window.location.href = data.url;
+      return true;
+    }
     return false;
   } catch (err) {
     showToast('Checkout error: ' + err.message, 'error');

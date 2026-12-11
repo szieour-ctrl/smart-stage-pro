@@ -38,7 +38,7 @@ test("after confirmation: retry the user row, record the Terms silently, then go
 
 test("startCheckout reports whether it redirected so a failure falls back to the plans page", () => {
   const s = html.slice(html.indexOf("async function startCheckout"), html.indexOf("function checkoutButtonLabel"));
-  assert.match(s, /window\.location\.href = data\.url; return true;/);
+  assert.match(s, /window\.location\.href = data\.url;\s*return true;/);
   assert.ok((s.match(/return false;/g) || []).length >= 3);
 });
 
@@ -102,6 +102,23 @@ test("opening a confirmation link covers the landing page immediately, with a sa
   assert.match(m, /showCheckoutRedirectScreen\([\s\S]*?, true\)/);
   assert.match(m, /setTimeout\(hideCheckoutRedirectScreen, 20000\)/);
   assert.ok(m.indexOf("showCheckoutRedirectScreen") < m.indexOf("getSupabase()"), "reads the URL before Supabase consumes the hash");
+});
+
+test("plan and offer are also stored on the account at signup and used once as a fallback after confirmation", () => {
+  assert.match(html, /\.\.\.pendingIntentMetadata\(\)/);
+  const i = html.indexOf("let pendingPlan = peekPendingCheckoutPlan();");
+  const m = html.slice(i, i + 1600);
+  assert.match(m, /isFreshSignup && VALID_CHECKOUT_PLANS\.includes\(meta\.pending_plan\)/);
+  const s = html.slice(html.indexOf("async function startCheckout"), html.indexOf("function checkoutButtonLabel"));
+  assert.match(s, /consumePendingCheckoutPlan\(\);[\s\S]*?updateUser\(\{ data: \{ pending_plan: null, pending_promo: null \} \}\)[\s\S]*?window\.location\.href = data\.url/);
+});
+
+test("several tabs waking up after confirmation: the plan is peeked, not consumed, until a tab redirects; one checkout per tab", () => {
+  const i = html.indexOf("let pendingPlan = peekPendingCheckoutPlan();");
+  const m = html.slice(i - 250, i + 2200);
+  assert.doesNotMatch(m.slice(0, m.indexOf("if (pendingPlan) {")), /consumePendingCheckoutPlan\(\)/);
+  assert.match(m, /if \(_checkoutRedirectInFlight\) return;[\s\S]*?peekPendingCheckoutPlan\(\)/);
+  assert.ok(m.indexOf("_checkoutRedirectInFlight = true;") < m.indexOf("await startCheckout(pendingPlan)"));
 });
 
 test("active / past_due subscribers: leftover plan and promo are cleared, and they are told why no checkout appeared", () => {

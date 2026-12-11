@@ -1,5 +1,7 @@
 // heygen-lib.js — the only code that talks to HeyGen (Nov 25, 2026). Used only by the optional Agent Marketing lip-sync step.
-//   create(): POST /v3/videos  { type: "image", image: { type: "url", url }, audio_url, aspect_ratio, resolution }   -> { videoId }
+//   create(): POST /v3/videos  { type: "image", engine: { type: "avatar_iv" }, image: { type: "url", url }, audio_url, aspect_ratio, resolution }   -> { videoId }
+// The engine is pinned to Avatar IV on purpose (Dec 9, 2026): HeyGen makes Avatar 6 the default for requests with no engine on Jan 1, 2027, which would change the
+// look, the per-second price and the lip-sync timing SSP measured on Avatar IV. Change ENGINE only after testing clips and re-checking agentMarketingLipAlign.
 //   get():    GET  /v3/videos/{id}                                                                                    -> { status, videoUrl, duration, failure }
 // A photo plus the exact narration excerpt; the clip's length follows the audio. An Idempotency-Key header makes a repeated create with the same key
 // the same job, so a retry cannot be billed twice. The key comes from the environment (HEYGEN_API_KEY) and is never logged or returned.
@@ -7,6 +9,7 @@
 const https = require("https");
 
 const HOST = "api.heygen.com";
+const ENGINE = { type: "avatar_iv" };
 
 function rawRequest(apiKey, method, pathname, body, extraHeaders, timeoutMs) {
   return new Promise((resolve, reject) => {
@@ -45,7 +48,7 @@ function client({ apiKey, request } = {}) {
   const call = request || ((m, p, b, h) => rawRequest(apiKey, m, p, b, h));
   return {
     async create({ imageUrl, audioUrl, aspect, title, idempotencyKey }) {
-      const body = { type: "image", image: { type: "url", url: imageUrl }, audio_url: audioUrl, aspect_ratio: aspect || "1:1", resolution: "720p", ...(title ? { title: String(title).slice(0, 80) } : {}) };
+      const body = { type: "image", engine: { ...ENGINE }, image: { type: "url", url: imageUrl }, audio_url: audioUrl, aspect_ratio: aspect || "1:1", resolution: "720p", ...(title ? { title: String(title).slice(0, 80) } : {}) };
       const r = await call("POST", "/v3/videos", body, idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined);
       const id = r && r.json && r.json.data && r.json.data.video_id;
       if (!(r.status >= 200 && r.status < 300) || !id) throw new Error(errText(r));

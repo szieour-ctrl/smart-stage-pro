@@ -103,3 +103,11 @@ test("opening a confirmation link covers the landing page immediately, with a sa
   assert.match(m, /setTimeout\(hideCheckoutRedirectScreen, 20000\)/);
   assert.ok(m.indexOf("showCheckoutRedirectScreen") < m.indexOf("getSupabase()"), "reads the URL before Supabase consumes the hash");
 });
+
+test("plan and offer are also stored on the account at signup and used once as a fallback after confirmation", () => {
+  assert.match(html, /\.\.\.pendingIntentMetadata\(\)/);
+  const i = html.indexOf("let pendingPlan = consumePendingCheckoutPlan();");
+  const m = html.slice(i, i + 1400);
+  assert.match(m, /isFreshSignup && VALID_CHECKOUT_PLANS\.includes\(meta\.pending_plan\)/);
+  assert.match(m, /updateUser\(\{ data: \{ pending_plan: null, pending_promo: null \} \}\)/);
+});

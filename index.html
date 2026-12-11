@@ -8976,7 +8976,21 @@ async function handleAuthenticatedUser(user) {
   // this still fires correctly after a signup that required email
   // confirmation (a full page reload, which clears the in-memory
   // _pendingCheckoutPlan variable on its own).
-  const pendingPlan = consumePendingCheckoutPlan();
+  let pendingPlan = consumePendingCheckoutPlan();
+  {
+    // Fallback: the plan / offer saved on the account at signup (this browser's storage can be empty after confirming
+    // elsewhere). Fresh accounts only, used once, then cleared from the account.
+    const meta = user?.user_metadata || {};
+    if (!pendingPlan && isFreshSignup && VALID_CHECKOUT_PLANS.includes(meta.pending_plan)) {
+      pendingPlan = meta.pending_plan;
+      if (meta.pending_promo && /^[A-Z0-9_-]{1,40}$/.test(meta.pending_promo)) {
+        try { localStorage.setItem(PENDING_PROMO_STORAGE_KEY, meta.pending_promo); } catch (e) {}
+      }
+    }
+    if (meta.pending_plan || meta.pending_promo) {
+      sb.auth.updateUser({ data: { pending_plan: null, pending_promo: null } }).catch(() => {});
+    }
+  }
   if (pendingPlan) {
     // Straight to Stripe: no plans page in between. If checkout can't start, fall back to the plans page so they can retry.
     showCheckoutRedirectScreen();
@@ -9228,6 +9242,18 @@ async function signOut() {
 // ══════════════════════════════════════════
 // AUTH MODAL
 // ══════════════════════════════════════════
+// The plan / offer a visitor was heading for is also stored on the new account itself (user metadata), so it survives
+// no matter how the confirmation link is opened (another browser, a phone, an email app's own browser, a stripped URL).
+function pendingIntentMetadata() {
+  const out = {};
+  let plan = null;
+  try { plan = _pendingCheckoutPlan || localStorage.getItem(PENDING_PLAN_STORAGE_KEY); } catch (e) { plan = _pendingCheckoutPlan; }
+  if (plan && VALID_CHECKOUT_PLANS.includes(plan)) out.pending_plan = plan;
+  const promo = getPendingPromo();
+  if (promo) out.pending_promo = promo;
+  return out;
+}
+
 // Confirmation-email link target: the site origin plus the plan / offer the visitor was heading for, so it still works
 // when the email is opened in a different browser or on a phone (localStorage is per-browser). Supabase uses it only if this
 // URL is allowed in the project's Redirect URLs; otherwise it falls back to the Site URL and the same-browser localStorage path.
@@ -9332,7 +9358,7 @@ async function submitAuth(mode) {
       // recorded on the user's record automatically at first sign-in (see recordSignupTermsAcceptance), so the confirmed buyer
       // is never stopped at a ToS screen. The confirmation link also carries the plan / offer so it survives a different browser.
       const { data, error } = await sb.auth.signUp({ email, password, options: {
-        data: { full_name: name, terms_version: CURRENT_TERMS_VERSION, terms_accepted_client_at: new Date().toISOString() },
+        data: { full_name: name, terms_version: CURRENT_TERMS_VERSION, terms_accepted_client_at: new Date().toISOString(), ...pendingIntentMetadata() },
         emailRedirectTo: buildConfirmRedirectUrl(),
       } });
       if (error) throw error;

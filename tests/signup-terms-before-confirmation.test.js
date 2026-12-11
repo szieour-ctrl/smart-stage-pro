@@ -120,3 +120,12 @@ test("several tabs waking up after confirmation: the plan is peeked, not consume
   assert.match(m, /if \(_checkoutRedirectInFlight\) return;[\s\S]*?peekPendingCheckoutPlan\(\)/);
   assert.ok(m.indexOf("_checkoutRedirectInFlight = true;") < m.indexOf("await startCheckout(pendingPlan)"));
 });
+
+test("active / past_due subscribers: leftover plan and promo are cleared, and they are told why no checkout appeared", () => {
+  const i = html.indexOf("if (status === 'active') {");
+  const m = html.slice(i, i + 900);
+  assert.match(m, /clearPendingPromo\(\);\s*consumePendingCheckoutPlan\(\);/);
+  assert.match(m, /for new purchasers/);
+  const j = html.indexOf("if (status === 'past_due') {");
+  assert.match(html.slice(j, j + 250), /clearPendingPromo\(\);\s*consumePendingCheckoutPlan\(\);/);
+});

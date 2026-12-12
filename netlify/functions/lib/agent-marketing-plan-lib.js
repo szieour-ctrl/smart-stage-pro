@@ -805,8 +805,8 @@ function normalizePlan(raw, project) {
 
   const cta = str(raw.cta_suggestion, 80);
   const missing = (Array.isArray(raw.missing_agent_inputs) ? raw.missing_agent_inputs : []).map((x) => str(x, 200)).filter(Boolean).slice(0, 10);
-  if (!project.intake || !(project.intake.observation || project.intake.firsthand)) missing.unshift("Your own firsthand observation. Without it this is only cautious general framing, not a personal insider perspective.");
-  missing.push("Your validated Agent Profile (name, logo and photos) for branding.");
+  // Dec 12, 2026: only the series forms have a firsthand field, so only they ask for one.
+  if (require("./agent-marketing-series-lib").isSeriesTemplate(project.template) && !(project.intake && project.intake.firsthand)) missing.unshift("Your own firsthand observation. Without it this is only cautious general framing, not a personal insider perspective.");
   if (scenes.some((sc) => sc.visualSource === "AUTHENTIC_AGENT_ASSET")) missing.push("Optional: one real photo you are authorized to use. A concept image is used if you skip it.");
 
   const compositionPlan = b1.enabled() ? sanitizeCompositionPlan(raw.composition_plan) : null;
@@ -1019,13 +1019,26 @@ function splitAtClause(unit) {
 // Series Reels (Sam, Nov 29, 2026): the opening and closing scenes may be animated, and a talking picture must not stop mid-scene, so each is at most this many spoken
 // words (about 10 seconds), and aims for about 8 seconds, the length of a good hook.
 const EDGE_SCENE_WORDS = 24, EDGE_SCENE_AIM = 22;
+// Article-Led Writer scripts (Sam, Dec 12, 2026): the opening and closing each run about 8-11 seconds. Each is its own scene of at least this many words,
+// ending at the first sentence or clause break that gets there, so a short first sentence takes what follows and a long one is cut.
+const EDGE_MIN_WORDS = 20;
+function writerEdges(text) {
+  const words = text.split(" ");
+  const breaks = words.map((w, i) => (/[,;:—–.!?…]$/.test(w) && !ABBREV_END.test(w) ? i + 1 : 0)).filter(Boolean);
+  const head = breaks.find((i) => i >= EDGE_MIN_WORDS);
+  const tail = [...breaks].reverse().find((i) => words.length - i >= EDGE_MIN_WORDS);
+  if (!head || !tail || tail <= head) return null;
+  const part = (a, b) => words.slice(a, b).join(" ");
+  return { head: part(0, head), middle: part(head, tail), tail: part(tail) };
+}
 function segmentNarration(captionText, dur, opts) {
   const edgeCap = (opts && opts.edgeCap) || 0;
   const text = String(captionText || "").replace(/\s+/g, " ").trim();
   const [lo, hi] = SCENE_RANGE[dur] || [4, 8];
   const total = am.countWords(text);
   if (total < MIN_SCENE_WORDS * lo) return { error: `The script is too short to build a ${lo}-scene plan (${total} words). Add a few sentences or choose a shorter length.` };
-  let units = sentenceUnits(text);
+  const edges = opts && opts.writerEdges ? writerEdges(text) : null;
+  let units = edges ? [edges.head, ...sentenceUnits(edges.middle), edges.tail] : sentenceUnits(text);
   if (edgeCap) {   // a first or last sentence longer than the cap is cut at its clause break, so its first (or last) part can stand as the opening (or closing) scene
     for (let g = 0; g < 4 && am.countWords(units[0]) > edgeCap && splitAtClause(units[0]); g++) units.splice(0, 1, ...splitAtClause(units[0]));
     for (let g = 0; g < 4 && am.countWords(units[units.length - 1]) > edgeCap && splitAtClause(units[units.length - 1]); g++) { const L = units.length - 1; units.splice(L, 1, ...splitAtClause(units[L])); }
@@ -1040,7 +1053,7 @@ function segmentNarration(captionText, dur, opts) {
   const n0 = Math.max(lo, Math.min(hi, Math.round(total / 26)));
   while (units.length < n0) {
     let at = -1, most = 0;
-    units.forEach((u, i) => { const w = am.countWords(u); if (w > most && splitAtClause(u)) { most = w; at = i; } });
+    units.forEach((u, i) => { if (edges && (i === 0 || i === units.length - 1)) return; const w = am.countWords(u); if (w > most && splitAtClause(u)) { most = w; at = i; } });
     if (at < 0) break;
     units.splice(at, 1, ...splitAtClause(units[at]));
   }
@@ -1049,7 +1062,8 @@ function segmentNarration(captionText, dur, opts) {
   const pre = [0]; w.forEach((x, i) => pre.push(pre[i] + x));
   const cost = (a, b) => {
     const g = pre[b] - pre[a], edge = edgeCap && (a === 0 || b === units.length), aim = edge ? Math.min(ideal, EDGE_SCENE_AIM) : ideal;
-    return (g - aim) ** 2 + (g < MIN_SCENE_WORDS ? 1e7 : 0) + (g > cap && b - a > 1 ? 1e5 * (g - cap) : 0) + (edge && g > edgeCap ? 1e6 * (g - edgeCap) : 0);
+    const joined = edges && ((a === 0 && b !== 1) || (b === units.length && a !== units.length - 1));   // the opening and closing stand alone
+    return (joined ? 1e12 : 0) + (g - aim) ** 2 + (g < MIN_SCENE_WORDS ? 1e7 : 0) + (g > cap && b - a > 1 ? 1e5 * (g - cap) : 0) + (edge && g > edgeCap ? 1e6 * (g - edgeCap) : 0);
   };
   const best = Array.from({ length: N + 1 }, () => new Array(units.length + 1).fill(Infinity)), from = Array.from({ length: N + 1 }, () => new Array(units.length + 1).fill(0));
   best[0][0] = 0;
@@ -1100,7 +1114,7 @@ async function generateStoryboard({ project, narrative, anthropicKey, callFn }) 
   const call = callFn || module.exports.callClaudeText;
   const tagged = String(narrative && narrative.narrationTagged || "");
   const captionText = am.stripAudioTags(tagged).replace(/\s+/g, " ").trim();
-  const seg = segmentNarration(captionText, project.duration_sec, require("./agent-marketing-series-lib").isSeriesTemplate(project.template) ? { edgeCap: EDGE_SCENE_WORDS } : undefined);
+  const seg = segmentNarration(captionText, project.duration_sec, require("./agent-marketing-series-lib").isSeriesTemplate(project.template) ? { edgeCap: EDGE_SCENE_WORDS } : { writerEdges: am.isWriterScript(project, narrative) });
   if (seg.error) throw fail(seg.error);
   const sink = [], planOpts = { maxTokens: PLAN_MAX_TOKENS };
   let raw;

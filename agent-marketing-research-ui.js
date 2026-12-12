@@ -80,11 +80,12 @@
     $("geoNameLbl").textContent = t === "zip" ? "ZIP code" : t === "neighborhood" ? "Neighborhood" : t === "county" ? "County" : t === "metro" ? "Metro area" : "City";
     $("geoName").placeholder = t === "zip" ? "e.g. 95678" : t === "neighborhood" ? "e.g. Crocker Ranch" : t === "county" ? "e.g. Placer" : t === "metro" ? "e.g. Sacramento" : "e.g. Roseville";
   }
-  // A Local Market Update with a report needs the 5-digit ZIP (the market is pinned to it). A ZIP market already is its ZIP; Local Events does not need one.
+  // A Local Market Update needs the 5-digit ZIP (the market is pinned to it). A ZIP market already is its ZIP; Local Events does not need one.
   function applyZip() {
-    // The ZIP and report note belong to the two types that use a Trend or CMA report, not to the Editorial Perspective type.
-    var need = picked("mode") !== "local_events" && picked("muMode") !== "article_editorial" && $("geoType").value !== "zip";
+    var need = picked("mode") !== "local_events" && $("geoType").value !== "zip";
     $("zipWrap").classList.toggle("hidden", !need);
+    // The report note belongs to the two types that use a Trend or CMA report.
+    var note = $("zipReportNote"); if (note) note.classList.toggle("hidden", picked("muMode") === "article_editorial");
   }
   // The subscriber's own article: used only by the two Article-Led types (Nov 14, 2026).
   function articleUrlValue() { var m = picked("muMode"), el = $("articleUrl"); return el && (m === "article_report" || m === "article_editorial") ? el.value.trim() : ""; }

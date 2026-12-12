@@ -23,9 +23,8 @@ test("a long title is rewritten as a complete short one, and cut only if the wri
   assert.strictEqual(await s.writeShortTitle("Short title", { callFn: async () => { throw new Error("not called"); } }), "Short title");
 });
 
-test("the ZIP is required for the report types, not for the Editorial Perspective type", () => {
+test("the ZIP is required for every Market Update type", () => {
   const rl = require("../netlify/functions/lib/agent-marketing-research-lib");
   const zipError = (marketUpdateMode) => rl.validateResearchRequest({ mode: "market_update", audience: "sellers", geography: { type: "city", name: "Roseville" }, marketUpdateMode }).errors.some((e) => e.field === "geography.zip");
-  assert.ok(zipError("article_report") && zipError("trend_report"));
-  assert.ok(!zipError("article_editorial"));
+  assert.ok(zipError("article_report") && zipError("trend_report") && zipError("article_editorial"));
 });

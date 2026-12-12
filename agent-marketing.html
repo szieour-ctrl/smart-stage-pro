@@ -462,9 +462,6 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
             <label class="lbl" for="articleUrl">Article link <span style="font-weight:400;color:var(--muted)">(optional)</span></label>
             <input type="url" id="articleUrl" maxlength="500" placeholder="https://">
             <div class="hint">Paste the address of the article your script should be built on. Leave it empty and the research finds local articles for you.</div>
-            <label class="lbl" for="sourceTitle">Title shown on screen</label>
-            <input type="text" id="sourceTitle" maxlength="70">
-            <div class="hint">Filled in from the article and shortened to fit. Change it if you like (70 characters).</div>
             <details id="articleTextBox" style="margin-top:10px">
               <summary style="cursor:pointer">Can't use a link? Paste the article text instead</summary>
               <label class="lbl" for="articleTitle">Article title</label>
@@ -665,6 +662,11 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
       <div id="scriptReady" class="hidden">
         <p class="panel-sub" id="angleLine"></p>
         <div id="evalBox" class="hidden" style="margin:0 0 12px;font-size:0.9rem;line-height:1.5"></div>
+        <div id="screenTitleBox" class="hidden">
+          <label class="lbl" for="screenTitle">Opening headline</label>
+          <input type="text" id="screenTitle" maxlength="70">
+          <div class="hint">The large headline on your Reel's first card. Change it if you like (70 characters).</div>
+        </div>
         <label class="lbl" for="narration">Narration</label>
         <textarea id="narration" style="min-height:190px"></textarea>
         <div class="hint">Words in [brackets] are delivery cues for the narrator. They never appear in captions. <span id="wordInfo"></span></div>
@@ -1089,6 +1091,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
     if (planning) watchEvidenceFlow(); else $("scriptWaitText").textContent = SCRIPT_WAIT_DEFAULT;
     if (ready && !planning) {
       $("narration").value = n.narrationTagged;
+      $("screenTitle").value = n.screenTitle || ""; $("screenTitleBox").classList.toggle("hidden", !isWriterScript(n));
       loadSavedPron().then(function () { paintPron(n.pronunciations); });
       $("cta").value = (n.cta && n.cta.text) || "";
       $("angleLine").textContent = n.editorialAngle || "";
@@ -1299,7 +1302,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
     } catch (e) { say("scriptMsg", e.message, "err"); }
     btn.disabled = false; btn.textContent = old;
   }
-  function scriptBody() { return { narrationTagged: $("narration").value, cta: { text: $("cta").value, source: "user_edited" }, pronunciations: pronList() }; }
+  function scriptBody() { return { narrationTagged: $("narration").value, screenTitle: isWriterScript(narr()) ? $("screenTitle").value : undefined, cta: { text: $("cta").value, source: "user_edited" }, pronunciations: pronList() }; }
   async function saveScript(thenApprove) {
     $("saveScriptBtn").disabled = true; $("approveBtn").disabled = true; say("scriptMsg", "");
     try {

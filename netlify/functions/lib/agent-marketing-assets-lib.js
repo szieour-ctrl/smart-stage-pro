@@ -163,6 +163,8 @@ function buildManifest(input) {
   const credit = sourceCreditFor(input, scenes);
   if (credit) manifest.source_credit = credit;
   if (scenes.some((sc) => Object.values((sc.visual || {}).image_provenance || {}).includes("ai"))) manifest.disclosure = { kind: input.disclosureKind || "default", text: manifestLib.AI_DISCLOSURES[input.disclosureKind] || manifestLib.AI_DISCLOSURES.default };
+  // Numbers in the headline the subscriber approved ("55 or Older?") are theirs to show.
+  if (narrative.screenTitle) manifest.verified_numbers = [...new Set([...(manifest.verified_numbers || []), ...sourcesLib.topicNumbers({ question: narrative.screenTitle })])];
   const q = manifestLib.applySmallSampleQualifiers(manifest);
   manifest = q.manifest;
   const validation = manifestLib.validateManifest(manifest);

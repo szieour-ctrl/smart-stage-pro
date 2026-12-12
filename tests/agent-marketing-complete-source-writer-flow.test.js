@@ -125,3 +125,19 @@ test("runStoryboard: an edited script (series reels) gets its scenes planned in 
     } finally { planLib.rebuildApprovedStoryboard = orig; }
   });
 });
+
+test("the opening headline is written with the script, survives an edit, takes the subscriber's change and reaches the opening card", async () => {
+  await withDev(async () => {
+    const hook = "55 or Older? Your Low Property Tax Can Move With You";
+    seed();
+    await runLib.runPlan({ id: ID, userId: U1, deps: { supabase: fakeSupabase, env: process.env, anthropicKey: "k", withEvidence: async (p) => ({ ...p, articleSnapshot: snap }), callFn: async () => DRAFT, titleFn: async () => hook } });
+    assert.strictEqual(rows[0].narrative.screenTitle, hook);
+    const save = async (extra) => { const res = await post({ action: "save_narrative", id: ID, narrative: { narrationTagged: words(146), cta: null, ...extra } }); assert.strictEqual(res.statusCode, 200, res.body); return rows[0].narrative; };
+    assert.strictEqual((await save({})).screenTitle, hook);
+    const mine = await save({ screenTitle: "Keep Your Low Property Tax When You Move" });
+    assert.strictEqual(mine.screenTitle, "Keep Your Low Property Tax When You Move");
+    const director = require("../netlify/functions/lib/agent-marketing-director-lib");
+    const narrative = { ...mine, scenes: [{ role: "hook", narrationExcerpt: "Thinking of a move?" }, { role: "cta", narrationExcerpt: "Call me." }] };
+    assert.strictEqual(director.plan(narrative, intake, []).scenes[0].data.headline, mine.screenTitle);
+  });
+});

@@ -193,6 +193,7 @@ function plan(narrative, intake, figures, opts) {
       if (!sr) {
         const d = out[out.length - 1].data, brief = !eventReel && opts && opts.articleOpening, mine = cleanOpening(opts && opts.opening);
         if (brief) Object.assign(d, brief);
+        if (narrative.screenTitle) d.headline = narrative.screenTitle;   // the headline approved with the script
         if (mine.place) d.market = mine.place;
         if (mine.label) d.kind = mine.label;
         if (mine.headline) d.headline = mine.headline;

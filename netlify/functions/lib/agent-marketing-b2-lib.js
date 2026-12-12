@@ -329,8 +329,6 @@ async function enrich({ row, fields, uploads, userId, env, deps }) {
         art.title = art.title || facts.title || ""; art.published = art.published || facts.published;
         log.pageDateRead = true;
       } catch (x) { log.pageDateRead = false; }
-      // The on-screen title: what the agent entered, else the page's own title, shortened.
-      art.title = focus.sourceTitle || require("./agent-marketing-sources-lib").shortTitle(art.title);
     }
     used.push(art); evidence.set(art.url, r.row);
     records.push(comprehensionOf(view, used.length, art, r.row));

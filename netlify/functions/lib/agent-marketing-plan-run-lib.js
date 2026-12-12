@@ -81,6 +81,11 @@ async function runPlan({ id, userId, deps }) {
     const { narrative, warnings, gate, usage: planUsage } = writerLib.applies(planProject, env)
       ? await writerLib.write({ project: planProject, reportRows: await writerLib.loadReportRows(planProject, supabase), anthropicKey, callFn: d.callFn, env })
       : await planLib.generatePlan({ project: ctaAngleCount == null ? planProject : { ...planProject, cta_angle_index: ctaAngleCount }, anthropicKey, ...(d.callFn ? { callFn: d.callFn } : {}) });
+    // The opening headline for a Writer script. Tests that stand in for the model pass titleFn to cover this call too.
+    if (writerLib.applies(planProject, env) && (d.titleFn || !d.callFn)) {
+      const screenTitle = await require("./agent-marketing-headline-lib").writeHeadline({ article: planProject.articleSnapshot && planProject.articleSnapshot.text, angle: narrative.editorialAngle, script: narrative.captionText, anthropicKey, callFn: d.titleFn });
+      if (screenTitle) narrative.screenTitle = screenTitle;
+    }
     const gateSummary = { ok: gate.ok, version: gate.version, blocks: gate.blocks, warnings: gate.warnings, agentSuppliedClaims: gate.agentSuppliedClaims, sourcedFacts: gate.sourcedFacts || [] };
     await writeNarrative(supabase, id, userId, { ...narrative, warnings: (d.extraWarnings || []).concat(warnings), plan_usage: planUsage, attempts: stub.attempts, intakeHash: stub.intakeHash, ...(d.narrativeExtra || {}) },
       { status: "narrative_ready", gate_version: gate.version, gate_result: gateSummary });

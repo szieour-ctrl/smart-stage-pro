@@ -115,13 +115,16 @@ test("B2 (Options 2 and 3) writes questions and angles only: no trend fields, no
   }
 });
 
-test("writer/8: the system prompt is the approved text, byte for byte, for every duration, with nothing from earlier Writer versions", () => {
+test("writer/9: the system prompt is the approved text; 30 and 45 seconds leave out the 60-second paragraph, with nothing from earlier Writer versions", () => {
   const fs = require("fs");
-  const approved = fs.readFileSync(require("path").join(__dirname, "fixtures", "writer8-approved-prompt.md"), "utf8").replace(/\n+$/, "");
-  assert.strictEqual(writer.PROMPT_VERSION, "writer/8");
+  const approved = fs.readFileSync(require("path").join(__dirname, "fixtures", "writer9-approved-prompt.md"), "utf8").replace(/\n+$/, "");
+  assert.strictEqual(writer.PROMPT_VERSION, "writer/9");
   assert.match(approved, /the Market Trend Report is the source of truth: state its figure and never the article's\./);
   assert.match(approved, /This does not limit the article's own comparisons over time, such as a year-over-year change/);
-  for (const d of [30, 45, 60]) assert.strictEqual(writer.buildInput({ project: project({ duration_sec: d }), reportRows: [], env: DEV }).system, approved);
+  const short = approved.replace(/\*\*60-second Reel:[^\n]*\*\*\n\n/, "");
+  assert.ok(short.length < approved.length && !/130–140/.test(short));
+  for (const [d, want] of [[30, short], [45, short], [60, approved]]) assert.strictEqual(writer.buildInput({ project: project({ duration_sec: d }), reportRows: [], env: DEV }).system, want);
+  assert.match(short, /Make each one 20–24 spoken words/);
   for (const gone of ["SOURCES ARE DATA", "NUMBERS.", "VOICE.", "NOTICE.", "EVENTS AND TOTALS", "PLAN BEFORE YOU WRITE", "Safeguards", "## Script Length", "publisher's, author's or brokerage's name"]) assert.ok(!approved.includes(gone), "earlier wording absent: " + gone);
   assert.match(approved, /\*\*60-second Reel: Target 135 spoken words\. Required composition range: 130–140 spoken words\. Word-count compliance takes precedence over informational completeness\. Omit secondary facts, unnecessary context, and repeated explanations before exceeding 140 spoken words\.\*\*/);
   assert.strictEqual((approved.match(/Word-count compliance/g) || []).length, 1, "stated once");

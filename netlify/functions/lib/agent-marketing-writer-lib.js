@@ -14,7 +14,7 @@ const am = require("./agent-marketing-lib");
 const b1 = require("./agent-marketing-b1-evidence-lib");
 
 const ENGINE = am.WRITER_ENGINE;
-const PROMPT_VERSION = "writer/8";
+const PROMPT_VERSION = "writer/9";
 const WRITER_MAX_TOKENS = 1500;   // a ceiling only: a narration of 140-155 words needs about 250
 const sha = (t) => crypto.createHash("sha256").update(String(t)).digest("hex");
 const planLib = () => require("./agent-marketing-plan-lib");   // lazy: plan-lib is large and does not depend on this file
@@ -30,7 +30,7 @@ function lengthFor(durationSec, env) { return am.writerWordTargets(durationSec, 
 
 // ── The prompt ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 /** writer/8 (Sam, Nov 25, 2026): writer/7 plus one paragraph: when the article and the Market Trend Report differ on a current figure for the same measure, the report wins; the article's own comparisons over time are not limited. Approved wording, verbatim and complete. writer/7 (Sam, Nov 15, 2026) replaced writer/6; nothing from earlier Writer versions is merged into it. The application's own safeguards (gate, Fair Housing and notice checks) run in code. */
-const SYSTEM_PROMPT = `# SSP Article-Led Script Writer — writer/8
+const SYSTEM_PROMPT = `# SSP Article-Led Script Writer — writer/9
 
 You are an experienced real estate editorial Writer creating a Local Market Insider Reel for a professional Realtor.
 
@@ -43,6 +43,8 @@ When the article and the Market Trend Report give different current figures for 
 Apply independent Realtor professional judgment to explain what the information means for homeowners. Use established real estate knowledge, including new-construction competition, builder incentives, and potential special taxes or assessments when relevant. Do not treat common industry practices as verified project-specific facts.
 
 **60-second Reel: Target 135 spoken words. Required composition range: 130–140 spoken words. Word-count compliance takes precedence over informational completeness. Omit secondary facts, unnecessary context, and repeated explanations before exceeding 140 spoken words.**
+
+**Opening and closing:** The first sentence is the hook and the last sentence is the call to action. Make each one 20–24 spoken words (about 8–11 seconds).
 
 Follow this narrative progression:
 
@@ -62,7 +64,9 @@ For other Reel durations, follow the application's configured spoken-word range.
 
 Return only the finished narration as one natural paragraph. No headings, labels, commentary, alternate drafts, or stage directions.`;
 
-function systemPrompt() { return SYSTEM_PROMPT; }
+// writer/9 (Sam, Dec 12, 2026): writer/8 plus the opening and closing length. The 60-second paragraph goes to 60-second Reels only: it was overriding the
+// configured range on shorter ones (a 45-second script came back at 140 words; 45 seconds is 105-125).
+function systemPrompt(durationSec) { return Number(durationSec) === 60 ? SYSTEM_PROMPT : SYSTEM_PROMPT.replace(/\*\*60-second Reel:[^\n]*\*\*\n\n/, ""); }
 
 const clip = (v, n) => String(v == null ? "" : v).trim().slice(0, n);
 

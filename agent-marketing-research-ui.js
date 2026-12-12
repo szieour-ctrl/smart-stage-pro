@@ -89,16 +89,6 @@
   }
   // The subscriber's own article: used only by the two Article-Led types (Nov 14, 2026).
   function articleUrlValue() { var m = picked("muMode"), el = $("articleUrl"); return el && (m === "article_report" || m === "article_editorial") ? el.value.trim() : ""; }
-  // A pasted link brings in the article's title, shortened for the screen; the agent can change it.
-  function wireSourceTitle() {
-    var url = $("articleUrl"), box = $("sourceTitle"); if (!url || !box) return;
-    url.addEventListener("change", async function () {
-      var asked = url.value.trim(), hint = box.placeholder; box.value = ""; if (!asked) return;
-      box.placeholder = "Reading the article's title…";
-      try { var r = await api(API, "POST", "", { action: "article_title", url: asked }); if (r.ok && url.value.trim() === asked && !box.value) box.value = r.json.title || ""; } catch (e) { /* the agent can type it */ }
-      box.placeholder = hint;
-    });
-  }
   // The article's text, pasted by the subscriber instead of a link (Nov 14, 2026).
   function submittedArticle() {
     var m = picked("muMode"), t = $("articleText"); if (!t || !(m === "article_report" || m === "article_editorial") || !t.value.trim()) return {};
@@ -113,7 +103,6 @@
       dataSource: state.mlsTrend ? "upload" : reportSource().dataSource, uploadIds: reportSource().uploadIds,
       marketUpdateMode: picked("mode") !== "local_events" ? (state.mlsTrend ? "trend_report" : picked("muMode")) || undefined : undefined,
       articleUrl: articleUrlValue() || undefined,
-      sourceTitle: (articleUrlValue() && $("sourceTitle") && $("sourceTitle").value.trim()) || undefined,
       ...submittedArticle(),
     };
   }
@@ -463,7 +452,7 @@
     $("geoType").value = g.type || "city"; applyGeo();
     $("geoName").value = g.name || ""; $("geoCity").value = g.city || ""; $("geoZip").value = g.zip || ""; applyZip();
     $("audience").value = r.audience || $("audience").value;
-    $("f55").checked = !!f.active_adult_55; $("fNew").checked = !!f.new_construction; $("keywords").value = f.keywords || ""; if ($("articleUrl")) $("articleUrl").value = f.articleUrl || ""; if ($("sourceTitle")) $("sourceTitle").value = f.sourceTitle || ""; if ($("articleTitle")) { $("articleTitle").value = f.articleTitle || ""; $("articleSourceUrl").value = f.articleSourceUrl || ""; $("articleDate").value = f.articleDate || ""; }
+    $("f55").checked = !!f.active_adult_55; $("fNew").checked = !!f.new_construction; $("keywords").value = f.keywords || ""; if ($("articleUrl")) $("articleUrl").value = f.articleUrl || ""; if ($("articleTitle")) { $("articleTitle").value = f.articleTitle || ""; $("articleSourceUrl").value = f.articleSourceUrl || ""; $("articleDate").value = f.articleDate || ""; }
     $("dataFocus").value = f.dataFocus || "all";
     var p = f.period || { days: 30 };
     if (p.start) { $("period").value = "custom"; $("periodFrom").value = p.start; $("periodTo").value = p.end; } else { $("period").value = String(p.days || 30); $("periodFrom").value = ""; $("periodTo").value = ""; }
@@ -965,9 +954,9 @@
         if (!s.ok) throw new Error((s.json && s.json.error) || "Could not load the research step.");
         state.schema = s.json;
       }
-      if (!wired) { wired = true; buildForm(); wireSourceTitle(); $("startBtn").addEventListener("click", review); $("confirmBtn").addEventListener("click", start); $("confirmEdit").addEventListener("click", hideConfirm);
+      if (!wired) { wired = true; buildForm(); $("startBtn").addEventListener("click", review); $("confirmBtn").addEventListener("click", start); $("confirmEdit").addEventListener("click", hideConfirm);
         // an edit makes the shown summary stale, so it closes
-        ["geoType", "geoName", "geoCity", "geoZip", "audience", "f55", "fNew", "keywords", "articleUrl", "sourceTitle", "articleTitle", "articleDate", "articleSourceUrl", "articleText", "articlePermission", "upFile", "dataFocus", "period", "periodFrom", "periodTo"].forEach(function (id) { $(id).addEventListener("input", hideConfirm); $(id).addEventListener("change", hideConfirm); }); wireIntakeExtras(); if (RS()) wireRS(); }
+        ["geoType", "geoName", "geoCity", "geoZip", "audience", "f55", "fNew", "keywords", "articleUrl", "articleTitle", "articleDate", "articleSourceUrl", "articleText", "articlePermission", "upFile", "dataFocus", "period", "periodFrom", "periodTo"].forEach(function (id) { $(id).addEventListener("input", hideConfirm); $(id).addEventListener("change", hideConfirm); }); wireIntakeExtras(); if (RS()) wireRS(); }
       $("resultPanel").classList.add("hidden");
       var list = await refreshSaved();
       if (state.restoreUpload) await state.restoreUpload();

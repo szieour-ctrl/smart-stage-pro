@@ -205,16 +205,6 @@ exports.handler = async (event) => {
     let b;
     try { b = JSON.parse(event.body || "{}"); } catch { return reply(400, { error: "Invalid JSON" }); }
     const action = String(b.action || "");
-    // Reads a pasted link's title so the agent sees (and can change) the short title shown on screen. Reads the one page; charges nothing.
-    if (action === "article_title") {
-      const bridge = require("./lib/agent-marketing-b1-bridge-lib");
-      const url = bridge.articleUrl(String(b.url || "").trim());
-      if (!url) return reply(400, { error: "Enter the article's full web address, starting with https://" });
-      try {
-        const facts = bridge.pageSourceFacts((await bridge.fetchArticle(url.href, { timeoutMs: 4000 })).html);
-        return reply(200, { title: await require("./lib/agent-marketing-sources-lib").writeShortTitle(facts.title) });
-      } catch (e) { return reply(200, { title: "" }); } // the field stays empty and the agent can type one
-    }
     if (!["start", "select", "set_mode"].includes(action)) return reply(400, { error: "Unknown action" });
 
     const p = await loadProject(b.projectId, userId);
@@ -310,9 +300,9 @@ exports.handler = async (event) => {
     }
 
     const ins = await supabase("POST", "agent_marketing_research", {
-      project_id: project.id, user_id: userId, pool_user_id: pool.poolUserId, mode: v.request.mode, geography: v.request.geography, audience: v.request.audience, focus: { ...v.request.focus, keywords: v.request.keywords, dataFocus: v.request.dataFocus, period: v.request.period, ...(v.request.articleUrl ? { articleUrl: v.request.articleUrl, ...(v.request.sourceTitle ? { sourceTitle: v.request.sourceTitle } : {}) } : {}), ...(v.request.articleText ? submittedFocus(v.request) : {}) },
+      project_id: project.id, user_id: userId, pool_user_id: pool.poolUserId, mode: v.request.mode, geography: v.request.geography, audience: v.request.audience, focus: { ...v.request.focus, keywords: v.request.keywords, dataFocus: v.request.dataFocus, period: v.request.period, ...(v.request.articleUrl ? { articleUrl: v.request.articleUrl } : {}), ...(v.request.articleText ? submittedFocus(v.request) : {}) },
       data_source: v.request.dataSource, upload_refs: refs, status: "running",
-      ...(v.request.marketUpdateMode ? { focus: { ...v.request.focus, keywords: v.request.keywords, dataFocus: v.request.dataFocus, period: v.request.period, marketUpdateMode: v.request.marketUpdateMode, ...(v.request.articleUrl ? { articleUrl: v.request.articleUrl, ...(v.request.sourceTitle ? { sourceTitle: v.request.sourceTitle } : {}) } : {}), ...(v.request.articleText ? submittedFocus(v.request) : {}) } } : {}), model: rl.researchModel(), ...(alOn ? { usage: { pathway: "article_led" } } : {}),
+      ...(v.request.marketUpdateMode ? { focus: { ...v.request.focus, keywords: v.request.keywords, dataFocus: v.request.dataFocus, period: v.request.period, marketUpdateMode: v.request.marketUpdateMode, ...(v.request.articleUrl ? { articleUrl: v.request.articleUrl } : {}), ...(v.request.articleText ? submittedFocus(v.request) : {}) } } : {}), model: rl.researchModel(), ...(alOn ? { usage: { pathway: "article_led" } } : {}),
     });
     const row = Array.isArray(ins.data) ? ins.data[0] : null;
     if (v.request.marketUpdateMode && project.market_update_mode !== v.request.marketUpdateMode) {

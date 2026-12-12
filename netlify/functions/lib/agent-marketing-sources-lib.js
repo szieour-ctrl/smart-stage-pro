@@ -5,7 +5,6 @@
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const MAX_LINE = 140; // the tightest bar is 16:9 with the AI-image disclosure under it: one line at 20-26 px
-const TITLE_MAX = 70; // the title as shown on screen
 const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return ""; } };
 function shortDate(iso) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));
@@ -17,30 +16,6 @@ const trimTitle = (t, max) => {
   const cut = t.slice(0, max - 1);
   return cut.slice(0, Math.max(10, cut.lastIndexOf(" "))).replace(/[,:;\-–—\s]+$/, "") + "…";
 };
-
-/** A title short enough to show on screen: kept whole when it fits, else its first clause (before a colon, dash or "?"), else cut at a word. */
-function shortTitle(title, max = TITLE_MAX) {
-  const t = String(title || "").replace(/\s+/g, " ").trim();
-  if (t.length <= max) return t;
-  const m = /^(.*?)(\?|:\s|\s[—–|-]\s|—)/.exec(t);
-  const clause = m ? m[1] + (m[2] === "?" ? "?" : "") : "";
-  return clause.length >= 25 && clause.length <= max ? clause : trimTitle(t, max);
-}
-
-/**
- * A long title rewritten as a complete short one. A title that fits is kept; if the writer is unavailable or runs long, shortTitle() cuts it instead.
- */
-async function writeShortTitle(title, { callFn, anthropicKey } = {}) {
-  const t = String(title || "").replace(/\s+/g, " ").trim();
-  if (t.length <= TITLE_MAX) return t;
-  try {
-    const call = callFn || require("./agent-marketing-plan-lib").callClaudeText;
-    const system = `Rewrite the article title as one complete headline of at most ${TITLE_MAX} characters, to be shown on screen. Keep the place or community, the main subject and what makes a reader curious. Add no fact the title does not contain. Never end with "..." or cut a thought off. Reply with the headline only.`;
-    const out = String(await call(system, t, anthropicKey || process.env.ANTHROPIC_API_KEY, null, { maxTokens: 100, timeoutMs: 5000 })).replace(/\s+/g, " ").trim().replace(/^["“]|["”]$/g, "");
-    if (out && out.length <= TITLE_MAX) return out;
-  } catch (e) { console.error("short title writer failed:", e.message); }
-  return shortTitle(t);
-}
 
 /** The usable sources: a real https url, a title and a publication date. */
 function usableSources(sources) {
@@ -94,4 +69,4 @@ function topicNumbers(topic) {
   return [...new Set(texts.flatMap(numTokens))];
 }
 
-module.exports = { MAX_LINE, TITLE_MAX, shortTitle, writeShortTitle, shortDate, usableSources, sourceLine, sourceLabel, topicNumbers };
+module.exports = { MAX_LINE, shortDate, usableSources, sourceLine, sourceLabel, topicNumbers };

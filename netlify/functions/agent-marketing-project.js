@@ -309,6 +309,8 @@ exports.handler = async (event) => {
         ...(prev.engine ? { engine: prev.engine, model: prev.model, promptVersion: prev.promptVersion, writerDraft: prev.writerDraft, writerRecord: prev.writerRecord, polishRecords: prev.polishRecords } : {}),
         ...(articleLed && scenesFor ? { scenesFor } : {}),
         ...v.narrative, scenes: clientScenes,
+        // The opening headline: the subscriber's edit (blank clears it), otherwise the one already there.
+        screenTitle: typeof (b.narrative && b.narrative.screenTitle) === "string" ? require("./lib/agent-marketing-headline-lib").clean(b.narrative.screenTitle).slice(0, 70) : prev.screenTitle,
         pronunciations: Array.isArray(b.narrative && b.narrative.pronunciations) ? require("./lib/agent-marketing-timing-lib").cleanPronunciations(b.narrative.pronunciations) : (prev.pronunciations || []), cta: v.narrative.cta || prev.cta || null,
         scenesStale: changed,
         source: "edited", status: "ready", savedAt: new Date().toISOString(),

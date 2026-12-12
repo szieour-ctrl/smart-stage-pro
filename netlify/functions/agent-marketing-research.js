@@ -211,8 +211,8 @@ exports.handler = async (event) => {
       const url = bridge.articleUrl(String(b.url || "").trim());
       if (!url) return reply(400, { error: "Enter the article's full web address, starting with https://" });
       try {
-        const facts = bridge.pageSourceFacts((await bridge.fetchArticle(url.href, { timeoutMs: 8000 })).html);
-        return reply(200, { title: require("./lib/agent-marketing-sources-lib").shortTitle(facts.title) });
+        const facts = bridge.pageSourceFacts((await bridge.fetchArticle(url.href, { timeoutMs: 4000 })).html);
+        return reply(200, { title: await require("./lib/agent-marketing-sources-lib").writeShortTitle(facts.title) });
       } catch (e) { return reply(200, { title: "" }); } // the field stays empty and the agent can type one
     }
     if (!["start", "select", "set_mode"].includes(action)) return reply(400, { error: "Unknown action" });

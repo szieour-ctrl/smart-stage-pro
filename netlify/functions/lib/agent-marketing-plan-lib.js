@@ -805,8 +805,8 @@ function normalizePlan(raw, project) {
 
   const cta = str(raw.cta_suggestion, 80);
   const missing = (Array.isArray(raw.missing_agent_inputs) ? raw.missing_agent_inputs : []).map((x) => str(x, 200)).filter(Boolean).slice(0, 10);
-  if (!project.intake || !(project.intake.observation || project.intake.firsthand)) missing.unshift("Your own firsthand observation. Without it this is only cautious general framing, not a personal insider perspective.");
-  missing.push("Your validated Agent Profile (name, logo and photos) for branding.");
+  // Dec 12, 2026: only the series forms have a firsthand field, so only they ask for one.
+  if (require("./agent-marketing-series-lib").isSeriesTemplate(project.template) && !(project.intake && project.intake.firsthand)) missing.unshift("Your own firsthand observation. Without it this is only cautious general framing, not a personal insider perspective.");
   if (scenes.some((sc) => sc.visualSource === "AUTHENTIC_AGENT_ASSET")) missing.push("Optional: one real photo you are authorized to use. A concept image is used if you skip it.");
 
   const compositionPlan = b1.enabled() ? sanitizeCompositionPlan(raw.composition_plan) : null;
@@ -1016,7 +1016,7 @@ function splitAtClause(unit) {
  * scene plan can be built. The scene count is the contract's range, chosen by the script's length; a scene is never under 8 words, and no scene
  * takes more than 40% of the narration unless one sentence is itself that long.
  */
-// Series Reels (Sam, Nov 29, 2026): the opening and closing scenes may be animated, and a talking picture must not stop mid-scene, so each is at most this many spoken
+// Series Reels (Sam, Nov 29, 2026) and Article-Led Writer scripts (Dec 12, 2026): the opening and closing scenes may be animated, and a talking picture must not stop mid-scene, so each is at most this many spoken
 // words (about 10 seconds), and aims for about 8 seconds, the length of a good hook.
 const EDGE_SCENE_WORDS = 24, EDGE_SCENE_AIM = 22;
 function segmentNarration(captionText, dur, opts) {
@@ -1100,7 +1100,7 @@ async function generateStoryboard({ project, narrative, anthropicKey, callFn }) 
   const call = callFn || module.exports.callClaudeText;
   const tagged = String(narrative && narrative.narrationTagged || "");
   const captionText = am.stripAudioTags(tagged).replace(/\s+/g, " ").trim();
-  const seg = segmentNarration(captionText, project.duration_sec, require("./agent-marketing-series-lib").isSeriesTemplate(project.template) ? { edgeCap: EDGE_SCENE_WORDS } : undefined);
+  const seg = segmentNarration(captionText, project.duration_sec, require("./agent-marketing-series-lib").isSeriesTemplate(project.template) || am.isWriterScript(project, narrative) ? { edgeCap: EDGE_SCENE_WORDS } : undefined);
   if (seg.error) throw fail(seg.error);
   const sink = [], planOpts = { maxTokens: PLAN_MAX_TOKENS };
   let raw;

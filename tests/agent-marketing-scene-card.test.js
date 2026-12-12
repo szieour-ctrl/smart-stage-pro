@@ -111,5 +111,5 @@ test("series scripts: the opening and closing scenes are cut at 24 words or fewe
   assert.ok(counts[0] >= 18, "the opening still has hook length, not just one short sentence");
   assert.strictEqual(edge.segments.join(" ").replace(/\s+/g, " "), t, "no word lost or moved out of order");
   const src = fs.readFileSync(__dirname + "/../netlify/functions/lib/agent-marketing-plan-lib.js", "utf8");
-  assert.match(src, /isSeriesTemplate\(project\.template\) \? \{ edgeCap: EDGE_SCENE_WORDS \}/); assert.match(src, /EDGE_SCENE_WORDS = 24/);
+  assert.match(src, /isSeriesTemplate\(project\.template\) \|\| am\.isWriterScript\(project, narrative\) \? \{ edgeCap: EDGE_SCENE_WORDS \}/); assert.match(src, /EDGE_SCENE_WORDS = 24/);
 });

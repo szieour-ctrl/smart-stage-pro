@@ -150,7 +150,7 @@ async function write({ project, reportRows, anthropicKey, callFn, env }) {
     editorialAngle: b.editorialAngle || "", hook: firstSentence(captionText),
     narrationTagged: narration, captionText, wordCount,
     cta: null, scenes: [], claimsToVerify: [],
-    missingAgentInputs: [...(intake(project).observation ? [] : ["Your own firsthand observation. Without it this is only cautious general framing, not a personal insider perspective."]), "Your validated Agent Profile (name, logo and photos) for branding."],
+    missingAgentInputs: [],
     plannedAt: at,
     // Exactly what the Writer produced, kept apart from anything the subscriber edits later.
     writerDraft: { narration, words: wordCount, at, model: planLib().MODEL, promptVersion: PROMPT_VERSION },
@@ -167,7 +167,6 @@ async function write({ project, reportRows, anthropicKey, callFn, env }) {
   if (wordCount < lo || wordCount > hi) warnings.push(`The script is about ${wordCount} spoken words; a ${project.duration_sec}-second piece usually runs ${lo}–${hi}. You may edit the script or approve it as written.`);
   return { narrative, warnings, gate: g, usage: planLib().summarizeClaudeUsage(sink) };
 }
-const intake = (project) => project.intake || {};
 
 // ── Optional polish (subscriber-requested; never automatic) ───────────────────────────────────────────────────────────────
 function polishSystemPrompt() {

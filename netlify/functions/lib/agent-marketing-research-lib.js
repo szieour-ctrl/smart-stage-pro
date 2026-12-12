@@ -203,14 +203,14 @@ function validateResearchRequest(body) {
     if (String(b.articleTitle || "").trim() || String(b.articleSourceUrl || "").trim()) errors.push({ field: "articleText", message: "Paste the article text, or clear the title and address." });
   }
   if (errors.length) return { ok: false, errors, request: null };
-  return { ok: true, errors: [], request: { mode, audience, geography: geo.geography, focus, keywords, dataFocus, period, dataSource, uploadIds: dataSource === "web" ? [] : uploadIds, ...(marketUpdateMode ? { marketUpdateMode } : {}), ...(articleUrlValue ? { articleUrl: articleUrlValue } : {}), ...(submitted || {}) } };
+  return { ok: true, errors: [], request: { mode, audience, geography: geo.geography, focus, keywords, dataFocus, period, dataSource, uploadIds: dataSource === "web" ? [] : uploadIds, ...(marketUpdateMode ? { marketUpdateMode } : {}), ...(articleUrlValue ? { articleUrl: articleUrlValue, ...(String(b.sourceTitle || "").trim() ? { sourceTitle: require("./agent-marketing-sources-lib").shortTitle(b.sourceTitle) } : {}) } : {}), ...(submitted || {}) } };
 }
 
 // A short, stable fingerprint of a request, so the same request is recognised (reuse saved results, never re-buy).
 function requestKey(request) {
   const r = request || {};
   const g = r.geography || {};
-  return JSON.stringify([r.mode, r.audience, g.type, String(g.name || "").toLowerCase(), String(g.city || "").toLowerCase(), String(g.zip || ""), !!(r.focus && r.focus.active_adult_55), !!(r.focus && r.focus.new_construction), String(r.keywords || "").toLowerCase(), r.dataFocus || "all", JSON.stringify(r.period || null), (r.uploadIds || []).slice().sort(), r.dataSource || "web"].concat(r.articleUrl ? [String(r.articleUrl).toLowerCase().replace(/\/+$/, "")] : [], r.articleText ? ["text", require("crypto").createHash("sha256").update(String(r.articleText)).digest("hex").slice(0, 32)] : [], r.articleText && r.articleDate ? [r.articleDate] : []));
+  return JSON.stringify([r.mode, r.audience, g.type, String(g.name || "").toLowerCase(), String(g.city || "").toLowerCase(), String(g.zip || ""), !!(r.focus && r.focus.active_adult_55), !!(r.focus && r.focus.new_construction), String(r.keywords || "").toLowerCase(), r.dataFocus || "all", JSON.stringify(r.period || null), (r.uploadIds || []).slice().sort(), r.dataSource || "web"].concat(r.articleUrl ? [String(r.articleUrl).toLowerCase().replace(/\/+$/, "")] : [], r.sourceTitle ? [r.sourceTitle] : [], r.articleText ? ["text", require("crypto").createHash("sha256").update(String(r.articleText)).digest("hex").slice(0, 32)] : [], r.articleText && r.articleDate ? [r.articleDate] : []));
 }
 
 // ── Provider request (Perplexity Agent API, POST /v1/agent) ────────────────────────────────────────────────────────

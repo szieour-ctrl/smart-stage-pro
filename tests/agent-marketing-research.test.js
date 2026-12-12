@@ -411,7 +411,7 @@ test("the research prompt asks for a short hook, not an article title", () => {
 });
 
 // ── ZIP required for a Local Market Update (Oct 27, 2026) ─────────────────────────────────────────────────────────
-test("zip: a Local Market Update needs a 5-digit ZIP for every market type except ZIP itself; Local Events does not", () => {
+test("zip: a Local Market Update needs a 5-digit ZIP for every market type except ZIP itself, Local Events included", () => {
   const base = { mode: "market_update", audience: "sellers" };
   for (const geography of [{ type: "city", name: "Roseville" }, { type: "neighborhood", name: "Crocker Ranch", city: "Roseville" }, { type: "county", name: "Placer" }, { type: "metro", name: "Sacramento" }]) {
     const missing = r.validateResearchRequest({ ...base, geography });
@@ -425,8 +425,8 @@ test("zip: a Local Market Update needs a 5-digit ZIP for every market type excep
   assert.strictEqual(r.validateResearchRequest({ ...base, geography: { type: "city", name: "Roseville", zip: "ABCDE" } }).ok, false);
   // a ZIP market is its own ZIP
   assert.strictEqual(r.validateResearchRequest({ ...base, geography: { type: "zip", name: "95746" } }).request.geography.zip, "95746");
-  // Local Events never needs one, but a malformed one is still refused and a good one is kept
-  assert.strictEqual(r.validateResearchRequest({ mode: "local_events", audience: "general", geography: { type: "city", name: "Roseville" } }).ok, true);
+  // Local Events needs one too (Sam, Dec 12, 2026)
+  assert.strictEqual(r.validateResearchRequest({ mode: "local_events", audience: "general", geography: { type: "city", name: "Roseville" } }).ok, false);
   assert.strictEqual(r.validateResearchRequest({ mode: "local_events", audience: "general", geography: { type: "city", name: "Roseville", zip: "12" } }).ok, false);
   // validateGeography alone (report upload check) does not require it
   assert.strictEqual(r.validateGeography({ type: "city", name: "Roseville" }).ok, true);

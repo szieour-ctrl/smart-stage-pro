@@ -140,7 +140,7 @@ function validateResearchRequest(body) {
   if (!MODES.includes(mode)) errors.push({ field: "mode", message: "Choose Local Market Update or Local Events." });
   const audience = String(b.audience || "");
   if (!AUDIENCE_KEYS.includes(audience)) errors.push({ field: "audience", message: "Choose who this is for." });
-  const geo = validateGeography(b.geography, { requireZip: mode === "market_update" }); // a Local Market Update always carries its ZIP
+  const geo = validateGeography(b.geography, { requireZip: true }); // every Reel research carries its ZIP
   if (!geo.ok) errors.push(...geo.errors);
   const f = b.focus && typeof b.focus === "object" ? b.focus : {};
   const focus = { active_adult_55: isTrue(f.active_adult_55), new_construction: isTrue(f.new_construction) };

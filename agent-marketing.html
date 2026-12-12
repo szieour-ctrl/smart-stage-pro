@@ -1563,7 +1563,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
     renderReel();
   }
   // Nov 29, 2026 (Sam): the seated-at-desk picture is offered for the opening and closing cards only when the subscriber has that pose approved on their Appearance Sheet,
-  // and only for the series templates (the others have no opening or closing card of this kind). The headshot circle is the default.
+  // on every template (Dec 12, 2026, Sam). The headshot circle is the default.
   // Nov 29, 2026 (Sam): per card the picture is the headshot circle (default), the seated-at-desk picture, or "My scene image": the Image of you approved for that scene, animated.
   function sceneIdxFor(role) {
     var sc = ((state.project && state.project.narrative && state.project.narrative.scenes) || []), idx = [];
@@ -1585,8 +1585,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
   function renderCardPick() {
     var box = $("reelCards"); if (!box) return;
     var has = (im.poses || []).some(function (p) { return p.id === "seated_desk"; });
-    var series = SERIES_TEMPLATES.indexOf(state.project && state.project.template) >= 0;
-    var show = series && (has || sceneAvail("opening") || sceneAvail("closing"));
+    var show = has || sceneAvail("opening") || sceneAvail("closing");
     fillCardSelect("reelCardOpening", "opening", has); fillCardSelect("reelCardClosing", "closing", has);
     box.classList.toggle("hidden", !show);
   }

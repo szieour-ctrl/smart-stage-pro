@@ -11,7 +11,7 @@ test("page: the Lip sync box exists, starts unchecked, and its value is sent wit
   assert.ok(!/checked/.test(box[0]), "unchecked by default");
   assert.match(html, /advertisingConfirmed: true, lipSync: !!\$\("reelLip"\)\.checked/);
   assert.match(html, /\$\("reelLip"\)\.disabled = on/);
-  // the per-card picture choice: sent with the render request, shown only with an approved seated pose on a series template
+  // the per-card picture choice: sent with the render request, shown only with an approved seated pose
   assert.match(html, /cards: cardsPick/); assert.match(html, /cardsPick = chosenCards\(\)/);
   assert.match(html, /p\.id === "seated_desk"/);
 });

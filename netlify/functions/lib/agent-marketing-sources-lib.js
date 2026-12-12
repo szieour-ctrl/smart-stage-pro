@@ -27,6 +27,21 @@ function shortTitle(title, max = TITLE_MAX) {
   return clause.length >= 25 && clause.length <= max ? clause : trimTitle(t, max);
 }
 
+/**
+ * A long title rewritten as a complete short one. A title that fits is kept; if the writer is unavailable or runs long, shortTitle() cuts it instead.
+ */
+async function writeShortTitle(title, { callFn, anthropicKey } = {}) {
+  const t = String(title || "").replace(/\s+/g, " ").trim();
+  if (t.length <= TITLE_MAX) return t;
+  try {
+    const call = callFn || require("./agent-marketing-plan-lib").callClaudeText;
+    const system = `Rewrite the article title as one complete headline of at most ${TITLE_MAX} characters, to be shown on screen. Keep the place or community, the main subject and what makes a reader curious. Add no fact the title does not contain. Never end with "..." or cut a thought off. Reply with the headline only.`;
+    const out = String(await call(system, t, anthropicKey || process.env.ANTHROPIC_API_KEY, null, { maxTokens: 100, timeoutMs: 5000 })).replace(/\s+/g, " ").trim().replace(/^["“]|["”]$/g, "");
+    if (out && out.length <= TITLE_MAX) return out;
+  } catch (e) { console.error("short title writer failed:", e.message); }
+  return shortTitle(t);
+}
+
 /** The usable sources: a real https url, a title and a publication date. */
 function usableSources(sources) {
   return (Array.isArray(sources) ? sources : []).filter((s) => s && /^https:\/\//.test(String(s.url || "")) && s.title && shortDate(s.published)).slice(0, 4);
@@ -79,4 +94,4 @@ function topicNumbers(topic) {
   return [...new Set(texts.flatMap(numTokens))];
 }
 
-module.exports = { MAX_LINE, TITLE_MAX, shortTitle, shortDate, usableSources, sourceLine, sourceLabel, topicNumbers };
+module.exports = { MAX_LINE, TITLE_MAX, shortTitle, writeShortTitle, shortDate, usableSources, sourceLine, sourceLabel, topicNumbers };

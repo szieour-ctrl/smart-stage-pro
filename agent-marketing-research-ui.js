@@ -43,6 +43,7 @@
     var lbl = $("upLabelNote");
     if (lbl) lbl.textContent = !market ? "(not used for Local Events)" : !m ? "(choose a Market Update type above)" : m.reportRequired ? "(required)" : "(not used: the article is the source)";
     var up = $("uploadBox"); if (up) up.classList.toggle("hidden", market && !!m && !m.reportRequired);
+    applyZip();
     var au = $("articleUrlBox"); if (au) au.classList.toggle("hidden", !(m && (m.key === "article_report" || m.key === "article_editorial")));
     // Option 1 (Agent Market Update): one button, no choice between new research and the library. Saved analyses stay under "Saved research".
     var opt1 = option1On();
@@ -79,9 +80,10 @@
     $("geoNameLbl").textContent = t === "zip" ? "ZIP code" : t === "neighborhood" ? "Neighborhood" : t === "county" ? "County" : t === "metro" ? "Metro area" : "City";
     $("geoName").placeholder = t === "zip" ? "e.g. 95678" : t === "neighborhood" ? "e.g. Crocker Ranch" : t === "county" ? "e.g. Placer" : t === "metro" ? "e.g. Sacramento" : "e.g. Roseville";
   }
-  // A Local Market Update needs the 5-digit ZIP (the market is pinned to it). A ZIP market already is its ZIP; Local Events does not need one.
+  // A Local Market Update with a report needs the 5-digit ZIP (the market is pinned to it). A ZIP market already is its ZIP; Local Events does not need one.
   function applyZip() {
-    var need = picked("mode") !== "local_events" && $("geoType").value !== "zip";
+    // The ZIP and report note belong to the two types that use a Trend or CMA report, not to the Editorial Perspective type.
+    var need = picked("mode") !== "local_events" && picked("muMode") !== "article_editorial" && $("geoType").value !== "zip";
     $("zipWrap").classList.toggle("hidden", !need);
   }
   // The subscriber's own article: used only by the two Article-Led types (Nov 14, 2026).
@@ -90,8 +92,10 @@
   function wireSourceTitle() {
     var url = $("articleUrl"), box = $("sourceTitle"); if (!url || !box) return;
     url.addEventListener("change", async function () {
-      var asked = url.value.trim(); box.value = ""; if (!asked) return;
+      var asked = url.value.trim(), hint = box.placeholder; box.value = ""; if (!asked) return;
+      box.placeholder = "Reading the article's title…";
       try { var r = await api(API, "POST", "", { action: "article_title", url: asked }); if (r.ok && url.value.trim() === asked && !box.value) box.value = r.json.title || ""; } catch (e) { /* the agent can type it */ }
+      box.placeholder = hint;
     });
   }
   // The article's text, pasted by the subscriber instead of a link (Nov 14, 2026).

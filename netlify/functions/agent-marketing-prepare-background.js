@@ -398,16 +398,15 @@ exports.handler = async (event) => {
     const brand = brandFromProfile(profile);
     // Nov 29, 2026 (Sam): the subscriber chooses, for each of the opening and closing cards, the headshot circle (the default) or the seated-at-desk picture from their Appearance Sheet.
     // The choice was made where the Reel is made (job.assets.cards). A card is only switched when the pose is approved; on any failure reading the sheet the headshot stays.
-    if (isSeries) {
-      try {
+    // Dec 12, 2026 (Sam): every Reel with opening and closing cards offers it, Article-Led ones included.
+    try {
         const cards = (job.assets && job.assets.cards) || {};
         const roles = ["opening", "closing"].filter((r) => cards[r] === "seated");
         if (roles.length) {
           const seated = await poseLib.seatedDesk(job.user_id, supabase);
           if (seated && seated.key) { brand.presenter_key = seated.key; brand.presenter_roles = roles; job.usage = { ...(job.usage || {}), presenter: { pose: "seated_desk", asset_id: seated.assetId, cards: roles } }; }
         }
-      } catch (e) { /* the sheet could not be read: the headshot stays */ }
-    }
+    } catch (e) { /* the sheet could not be read: the headshot stays */ }
     const formats = job.formats;
     job.music = project.music || "default";
 

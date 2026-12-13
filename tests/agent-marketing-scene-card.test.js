@@ -114,12 +114,10 @@ test("series scripts: the opening and closing scenes are cut at 24 words or fewe
   assert.match(src, /isSeriesTemplate\(project\.template\) \? \{ edgeCap: EDGE_SCENE_WORDS \}/); assert.match(src, /EDGE_SCENE_WORDS = 24/);
 });
 
-test("Article-Led Writer scripts: the opening and closing are their own scenes of at least 20 words", () => {
+test("Article-Led Writer scripts: a whole opening or closing sentence of about the right length stays whole; a long one is cut at a clause", () => {
   const P = require("../netlify/functions/lib/agent-marketing-plan-lib"), am = require("../netlify/functions/lib/agent-marketing-lib");
   const say = (n, w) => Array.from({ length: n }, (_, i) => w + i).join(" ");
-  const text = [`${say(9, "a")}: ${say(13, "b")}.`, `${say(20, "c")}.`, `${say(22, "d")}.`, `${say(18, "e")}.`, `${say(12, "f")}.`, `${say(11, "g")}.`].join(" ");
-  const counts = P.segmentNarration(text, 45, { writerEdges: true }).segments.map((x) => am.countWords(x));
-  assert.strictEqual(counts[0], 22, "a clause break under 20 words is passed over");
-  assert.strictEqual(counts[counts.length - 1], 23, "a short last sentence takes the one before it");
-  assert.strictEqual(P.segmentNarration(text, 45, { writerEdges: true }).segments.join(" "), text);
+  const run = (first, last) => { const text = [first, `${say(20, "c")}.`, `${say(22, "d")}.`, `${say(18, "e")}.`, `${say(12, "f")}.`, last].join(" "); const s = P.segmentNarration(text, 45, { writerEdges: true }).segments; assert.strictEqual(s.join(" "), text); const n = s.map((x) => am.countWords(x)); return [n[0], n[n.length - 1]]; };
+  assert.deepStrictEqual(run(`${say(19, "a")}.`, `${say(20, "g")}.`), [19, 20], "not cut mid-sentence to reach a number");
+  assert.deepStrictEqual(run(`${say(9, "a")}, ${say(15, "b")}, ${say(30, "h")}.`, `${say(26, "g")}.`), [24, 26]);
 });

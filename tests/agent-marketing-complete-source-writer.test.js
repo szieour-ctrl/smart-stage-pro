@@ -115,16 +115,21 @@ test("B2 (Options 2 and 3) writes questions and angles only: no trend fields, no
   }
 });
 
-test("writer/9: the system prompt is the approved text; 30 and 45 seconds leave out the 60-second paragraph, with nothing from earlier Writer versions", () => {
+test("writer/10: the system prompt is the approved text; 30 and 45 seconds get the same paragraph with their own numbers, with nothing from earlier Writer versions", () => {
   const fs = require("fs");
-  const approved = fs.readFileSync(require("path").join(__dirname, "fixtures", "writer9-approved-prompt.md"), "utf8").replace(/\n+$/, "");
-  assert.strictEqual(writer.PROMPT_VERSION, "writer/9");
+  const approved = fs.readFileSync(require("path").join(__dirname, "fixtures", "writer10-approved-prompt.md"), "utf8").replace(/\n+$/, "");
+  assert.strictEqual(writer.PROMPT_VERSION, "writer/10");
   assert.match(approved, /the Market Trend Report is the source of truth: state its figure and never the article's\./);
   assert.match(approved, /This does not limit the article's own comparisons over time, such as a year-over-year change/);
-  const short = approved.replace(/\*\*60-second Reel:[^\n]*\*\*\n\n/, "");
-  assert.ok(short.length < approved.length && !/130–140/.test(short));
-  for (const [d, want] of [[30, short], [45, short], [60, approved]]) assert.strictEqual(writer.buildInput({ project: project({ duration_sec: d }), reportRows: [], env: DEV }).system, want);
-  assert.match(short, /Make each one 20–24 spoken words/);
+  const sys = (d) => writer.buildInput({ project: project({ duration_sec: d }), reportRows: [], env: DEV }).system;
+  assert.strictEqual(sys(60), approved);
+  for (const d of [30, 45]) {
+    const [lo, hi] = writer.lengthFor(d, DEV), short = sys(d);
+    assert.ok(short.includes(`**${d}-second Reel: Target`) && short.includes(`Required composition range: ${lo}–${hi} spoken words`) && !/130–140|60-second Reel:/.test(short), short);
+    assert.strictEqual(short.split("\n").length, approved.split("\n").length, "only that paragraph differs");
+  }
+  assert.match(sys(45), /105–125 spoken words/);
+  assert.match(approved, /Make each one 24–28 spoken words/);
   for (const gone of ["SOURCES ARE DATA", "NUMBERS.", "VOICE.", "NOTICE.", "EVENTS AND TOTALS", "PLAN BEFORE YOU WRITE", "Safeguards", "## Script Length", "publisher's, author's or brokerage's name"]) assert.ok(!approved.includes(gone), "earlier wording absent: " + gone);
   assert.match(approved, /\*\*60-second Reel: Target 135 spoken words\. Required composition range: 130–140 spoken words\. Word-count compliance takes precedence over informational completeness\. Omit secondary facts, unnecessary context, and repeated explanations before exceeding 140 spoken words\.\*\*/);
   assert.strictEqual((approved.match(/Word-count compliance/g) || []).length, 1, "stated once");

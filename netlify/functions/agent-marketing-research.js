@@ -300,9 +300,9 @@ exports.handler = async (event) => {
     }
 
     const ins = await supabase("POST", "agent_marketing_research", {
-      project_id: project.id, user_id: userId, pool_user_id: pool.poolUserId, mode: v.request.mode, geography: v.request.geography, audience: v.request.audience, focus: { ...v.request.focus, keywords: v.request.keywords, dataFocus: v.request.dataFocus, period: v.request.period, ...(v.request.articleUrl ? { articleUrl: v.request.articleUrl } : {}), ...(v.request.articleText ? submittedFocus(v.request) : {}) },
+      project_id: project.id, user_id: userId, pool_user_id: pool.poolUserId, mode: v.request.mode, geography: v.request.geography, audience: v.request.audience, focus: { ...v.request.focus, keywords: v.request.keywords, dataFocus: v.request.dataFocus, period: v.request.period, ...(v.request.articleUrl ? { articleUrl: v.request.articleUrl, articlePermission: true } : {}), ...(v.request.articleText ? submittedFocus(v.request) : {}) },
       data_source: v.request.dataSource, upload_refs: refs, status: "running",
-      ...(v.request.marketUpdateMode ? { focus: { ...v.request.focus, keywords: v.request.keywords, dataFocus: v.request.dataFocus, period: v.request.period, marketUpdateMode: v.request.marketUpdateMode, ...(v.request.articleUrl ? { articleUrl: v.request.articleUrl } : {}), ...(v.request.articleText ? submittedFocus(v.request) : {}) } } : {}), model: rl.researchModel(), ...(alOn ? { usage: { pathway: "article_led" } } : {}),
+      ...(v.request.marketUpdateMode ? { focus: { ...v.request.focus, keywords: v.request.keywords, dataFocus: v.request.dataFocus, period: v.request.period, marketUpdateMode: v.request.marketUpdateMode, ...(v.request.articleUrl ? { articleUrl: v.request.articleUrl, articlePermission: true } : {}), ...(v.request.articleText ? submittedFocus(v.request) : {}) } } : {}), model: rl.researchModel(), ...(alOn ? { usage: { pathway: "article_led" } } : {}),
     });
     const row = Array.isArray(ins.data) ? ins.data[0] : null;
     if (v.request.marketUpdateMode && project.market_update_mode !== v.request.marketUpdateMode) {

@@ -177,6 +177,7 @@ function validateResearchRequest(body) {
     if (!(marketUpdateMode === "article_report" || marketUpdateMode === "article_editorial")) errors.push({ field: "articleUrl", message: "An article link is used by the two Article-Led Market Update types only." });
     else if (!u || rawArticleUrl.length > 500) errors.push({ field: "articleUrl", message: "Enter the article's full web address, starting with https://" });
     else articleUrlValue = u.href;
+    if (articleUrlValue && b.articlePermission !== true && b.articlePermission !== "true") errors.push({ field: "articlePermission", message: "Confirm that this is your article or you have permission to use it." });
   }
   // Nov 14, 2026: the subscriber may instead give the article's text (a site that blocks automated readers). The same B1 -> B2 -> Planner path reads it; it is
   // the subscriber's own source material, not verified fact. Title and the owns-or-may-submit confirmation are required; the original address is optional.
@@ -196,14 +197,14 @@ function validateResearchRequest(body) {
     const dateOk = /^\d{4}-\d{2}-\d{2}$/.test(dateRaw) && !Number.isNaN(Date.parse(dateRaw));
     if (dateRaw ? !dateOk : marketUpdateMode === "article_editorial") errors.push({ field: "articleDate", message: "Enter the date the article was published." });
     if (srcRaw && !srcUrl) errors.push({ field: "articleSourceUrl", message: "The original address must be a full web address starting with https://" });
-    if (b.articlePermission !== true && b.articlePermission !== "true") errors.push({ field: "articlePermission", message: "Confirm that you own this article or have permission to submit it." });
+    if (b.articlePermission !== true && b.articlePermission !== "true") errors.push({ field: "articlePermission", message: "Confirm that this is your article or you have permission to use it." });
     if (!errors.some((e) => /^article(Text|Title|Date|SourceUrl|Permission)$/.test(e.field))) submitted = { articleText: rawText, articleTitle: title, articlePermission: true, ...(dateRaw ? { articleDate: dateRaw } : {}), ...(srcUrl ? { articleSourceUrl: srcUrl.href } : {}) };
   } else if (b.articleTitle || b.articleSourceUrl) {
     // Nothing to read: the title or address alone is not an article.
     if (String(b.articleTitle || "").trim() || String(b.articleSourceUrl || "").trim()) errors.push({ field: "articleText", message: "Paste the article text, or clear the title and address." });
   }
   if (errors.length) return { ok: false, errors, request: null };
-  return { ok: true, errors: [], request: { mode, audience, geography: geo.geography, focus, keywords, dataFocus, period, dataSource, uploadIds: dataSource === "web" ? [] : uploadIds, ...(marketUpdateMode ? { marketUpdateMode } : {}), ...(articleUrlValue ? { articleUrl: articleUrlValue } : {}), ...(submitted || {}) } };
+  return { ok: true, errors: [], request: { mode, audience, geography: geo.geography, focus, keywords, dataFocus, period, dataSource, uploadIds: dataSource === "web" ? [] : uploadIds, ...(marketUpdateMode ? { marketUpdateMode } : {}), ...(articleUrlValue ? { articleUrl: articleUrlValue, articlePermission: true } : {}), ...(submitted || {}) } };
 }
 
 // A short, stable fingerprint of a request, so the same request is recognised (reuse saved results, never re-buy).

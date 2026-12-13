@@ -19,8 +19,8 @@ test("an Article URL is optional: with none, the request is the same as before",
 });
 
 test("an https Article URL is accepted for both Article-Led types", () => {
-  assert.strictEqual(req({ articleUrl: URL1 }).request.articleUrl, URL1);
-  const o2 = rl.validateResearchRequest({ ...base, dataFocus: "all", period: { days: 30 }, marketUpdateMode: "article_report", dataSource: "both", uploadIds: ["11111111-1111-4111-8111-111111111111"], articleUrl: URL1 });
+  assert.strictEqual(req({ articleUrl: URL1, articlePermission: true }).request.articleUrl, URL1);
+  const o2 = rl.validateResearchRequest({ ...base, dataFocus: "all", period: { days: 30 }, marketUpdateMode: "article_report", dataSource: "both", uploadIds: ["11111111-1111-4111-8111-111111111111"], articleUrl: URL1, articlePermission: true });
   assert.ok(o2.ok, JSON.stringify(o2.errors));
   assert.strictEqual(o2.request.articleUrl, URL1);
 });
@@ -30,15 +30,15 @@ test("an unusable Article URL is refused with a plain message; another type neve
     const r = req({ articleUrl: bad });
     assert.ok(!r.ok && r.errors.some((e) => e.field === "articleUrl"), bad);
   }
-  const t = rl.validateResearchRequest({ ...base, marketUpdateMode: "trend_report", dataSource: "upload", dataFocus: "all", period: { days: 30 }, uploadIds: ["11111111-1111-4111-8111-111111111111"], articleUrl: URL1 });
+  const t = rl.validateResearchRequest({ ...base, marketUpdateMode: "trend_report", dataSource: "upload", dataFocus: "all", period: { days: 30 }, uploadIds: ["11111111-1111-4111-8111-111111111111"], articleUrl: URL1, articlePermission: true });
   assert.ok(!t.ok && t.errors.some((e) => e.field === "articleUrl"));
 });
 
 test("the Article URL is part of the request identity: another article is never returned as the same session", () => {
   const k = (r) => rl.requestKey(r.request);
-  assert.notStrictEqual(k(req({})), k(req({ articleUrl: URL1 })));
-  assert.notStrictEqual(k(req({ articleUrl: URL1 })), k(req({ articleUrl: "https://example.com/blog/other-article" })));
-  assert.strictEqual(k(req({ articleUrl: URL1 })), k(req({ articleUrl: URL1 + "/" })), "a trailing slash is the same article");
+  assert.notStrictEqual(k(req({})), k(req({ articleUrl: URL1, articlePermission: true })));
+  assert.notStrictEqual(k(req({ articleUrl: URL1, articlePermission: true })), k(req({ articleUrl: "https://example.com/blog/other-article", articlePermission: true })));
+  assert.strictEqual(k(req({ articleUrl: URL1, articlePermission: true })), k(req({ articleUrl: URL1 + "/", articlePermission: true })), "a trailing slash is the same article");
   assert.strictEqual(k(req({})), k(req({ articleUrl: "" })), "no URL keeps the earlier identity");
 });
 
@@ -221,7 +221,7 @@ test("the form takes a title, an optional original address, the text and the per
   const html = fs.readFileSync(__dirname + "/../agent-marketing.html", "utf8");
   const ui = fs.readFileSync(__dirname + "/../agent-marketing-research-ui.js", "utf8");
   for (const id of ["articleTitle", "articleSourceUrl", "articleText", "articlePermission"]) { assert.ok(html.includes(`id="${id}"`), id); assert.ok(ui.includes(id), id); }
-  assert.match(html, /own this article or have permission/);
+  assert.match(html, /This is my article or I have permission to use it/);
   assert.match(ui, /articleText: t\.value/);
 });
 
@@ -247,4 +247,12 @@ test("a linked page's title and publication date are read for the source line", 
   assert.strictEqual(pageSourceFacts('<script type="application/ld+json">{"datePublished":"2026-10-01"}</script>').published, "2026-10-01");
   assert.strictEqual(pageSourceFacts("<title>x</title>").published, null);
   assert.ok(require("../netlify/functions/lib/agent-marketing-sources-lib").sourceLine([{ url: "https://example.com/a", title: "Age rules before an offer", published: "2026-11-24" }], ""));
+});
+
+test("a pasted link needs the confirmation that it is the agent's article or they have permission", () => {
+  for (const articlePermission of [undefined, false]) {
+    const r = req({ articleUrl: URL1, articlePermission });
+    assert.ok(!r.ok && r.errors.some((e) => e.field === "articlePermission"));
+  }
+  assert.strictEqual(req({ articleUrl: URL1, articlePermission: true }).request.articlePermission, true);
 });

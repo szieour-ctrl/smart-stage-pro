@@ -103,6 +103,7 @@
       dataSource: state.mlsTrend ? "upload" : reportSource().dataSource, uploadIds: reportSource().uploadIds,
       marketUpdateMode: picked("mode") !== "local_events" ? (state.mlsTrend ? "trend_report" : picked("muMode")) || undefined : undefined,
       articleUrl: articleUrlValue() || undefined,
+      articlePermission: articleUrlValue() ? !!($("articlePermission") && $("articlePermission").checked) : undefined,
       ...submittedArticle(),
     };
   }
@@ -887,6 +888,7 @@
     if (q.mode !== "local_events" && state.schema.marketUpdateModes && !q.marketUpdateMode) { say("startMsg", "Choose the type of Market Update first.", "err"); $("muModeBox").scrollIntoView({ block: "center" }); return; }
     var mdef = muModeDef(q.marketUpdateMode);
     if (mdef && mdef.reportRequired && !(q.uploadIds && q.uploadIds.length)) { say("startMsg", "This Market Update type uses your Trend or CMA report. Upload it and confirm it, then research.", "err"); $("uploadBox").scrollIntoView({ block: "center" }); return; }
+    if ((q.articleUrl || q.articleText) && !q.articlePermission) { say("startMsg", "Tick the box: this is your article or you have permission to use it.", "err"); $("articlePermission").focus(); return; }
     if (!q.mode || !q.geography.name.trim() || !q.audience) { say("startMsg", !q.audience ? "Choose who this is for." : "Enter the place to research.", "err"); return; }
     if (option1On() && q.marketUpdateMode === "trend_report") { start(); return; }   // the report was already confirmed ("This report covers… Correct?"); nothing else to confirm
     $("confirmList").innerHTML = confirmLines(q);

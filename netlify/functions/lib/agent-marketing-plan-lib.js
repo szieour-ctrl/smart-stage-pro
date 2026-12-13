@@ -1019,14 +1019,22 @@ function splitAtClause(unit) {
 // Series Reels (Sam, Nov 29, 2026): the opening and closing scenes may be animated, and a talking picture must not stop mid-scene, so each is at most this many spoken
 // words (about 10 seconds), and aims for about 8 seconds, the length of a good hook.
 const EDGE_SCENE_WORDS = 24, EDGE_SCENE_AIM = 22;
-// Article-Led Writer scripts (Sam, Dec 12, 2026): the opening and closing each run about 8-11 seconds. Each is its own scene of at least this many words,
-// ending at the first sentence or clause break that gets there, so a short first sentence takes what follows and a long one is cut.
-const EDGE_MIN_WORDS = 20;
+// Article-Led Writer scripts (Sam, Dec 12, 2026): the opening and closing each run about 8-11 seconds, and each is its own scene. A whole sentence of about
+// that length is kept whole; only when there is none is a sentence cut at a clause break.
+const EDGE_SENTENCE_MIN = 18, EDGE_MIN_WORDS = 22, EDGE_MAX_WORDS = 32;
 function writerEdges(text) {
   const words = text.split(" ");
-  const breaks = words.map((w, i) => (/[,;:—–.!?…]$/.test(w) && !ABBREV_END.test(w) ? i + 1 : 0)).filter(Boolean);
-  const head = breaks.find((i) => i >= EDGE_MIN_WORDS);
-  const tail = [...breaks].reverse().find((i) => words.length - i >= EDGE_MIN_WORDS);
+  const ends = (re) => words.map((w, i) => (re.test(w) && !ABBREV_END.test(w) ? i + 1 : 0)).filter(Boolean);
+  const sentences = ends(/[.!?…]$/), clauses = ends(/[,;:—–.!?…]$/);
+  // lengths = how long the edge would be for a cut after word i
+  const pick = (length) => {
+    const near = (list, min) => list.filter((i) => length(i) >= min).sort((a, b) => length(a) - length(b))[0];
+    const fits = (i) => i && length(i) <= EDGE_MAX_WORDS;
+    const whole = near(sentences, EDGE_SENTENCE_MIN);
+    return fits(whole) ? whole : near(clauses, EDGE_MIN_WORDS);
+  };
+  const head = pick((i) => i);
+  const tail = pick((i) => words.length - i);
   if (!head || !tail || tail <= head) return null;
   const part = (a, b) => words.slice(a, b).join(" ");
   return { head: part(0, head), middle: part(head, tail), tail: part(tail) };

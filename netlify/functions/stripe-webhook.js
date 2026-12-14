@@ -441,7 +441,7 @@ ${step(4, 'Generate Final &mdash; MLS Ready', 'Your compliant, watermark-free st
 <p style="font-size:13.5px;color:#888;margin:0;">SZ Real Estate Group &middot; DRE #01397303 &middot; smartstagepro.com</p>
 </div>
 <div style="background:#f5f0e8;padding:16px 32px;text-align:center;">
-<p style="font-size:11.5px;color:#888;margin:0;line-height:1.6;">California AB 723 &sect;10140.6 Compliant &middot; MetroList Rule 11.6.1<br>SZ Real Estate Group &middot; Sacramento, CA</p>
+<p style="font-size:11.5px;color:#888;margin:0;line-height:1.6;">California AB 723 &sect;10140.8 Compliant &middot; MetroList Rule 11.6.1<br>SZ Real Estate Group &middot; Sacramento, CA</p>
 </div></div>`;
   await postTransactionalEmail({
     to: email, kind: 'welcome',

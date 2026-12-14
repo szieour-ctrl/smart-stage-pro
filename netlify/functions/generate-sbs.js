@@ -22,6 +22,29 @@ function escSVG(s) {
   return String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 }
 
+// Icons are drawn as shapes: the function's runtime has no emoji font, so emoji print as boxes with hex codes.
+const ICONS = {
+  check:  '<path d="M-6 0 L-2 5 L7 -5" fill="none"/>',
+  pin:    '<path d="M0 7 C-3 2 -5 0 -5 -3 A5 5 0 1 1 5 -3 C5 0 3 2 0 7 Z" fill="none"/><circle cx="0" cy="-3" r="1.6"/>',
+  lock:   '<rect x="-6" y="-1" width="12" height="9" rx="1.5"/><path d="M-3.5 -1 V-4 A3.5 3.5 0 0 1 3.5 -4 V-1" fill="none"/>',
+  person: '<circle cx="0" cy="-3.5" r="3.5"/><path d="M-7 8 C-7 0 7 0 7 8 Z"/>',
+  doc:    '<path d="M-5 -8 H2 L6 -4 V8 H-5 Z M2 -8 V-4 H6 M-2 0 H3 M-2 3.5 H3" fill="none"/>',
+  info:   '<circle cx="0" cy="0" r="8" fill="none"/><path d="M0 -1 V4.5" fill="none"/><circle cx="0" cy="-4" r="0.6"/>',
+};
+const icon = (name, x, y) =>
+  `<g transform="translate(${x},${y})" fill="#b8975a" stroke="#b8975a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</g>`;
+
+// Breaks a line between words, never inside one.
+function wrapWords(text, max) {
+  const lines = [];
+  for (const word of String(text).split(" ")) {
+    const last = lines.length - 1;
+    if (last >= 0 && `${lines[last]} ${word}`.length <= max) lines[last] += ` ${word}`;
+    else lines.push(word);
+  }
+  return lines;
+}
+
 function formatDate() {
   return new Date().toLocaleDateString("en-US", { month:"long", day:"numeric", year:"numeric" });
 }
@@ -53,7 +76,7 @@ function buildAddressSVG(totalW, address) {
     <rect x="0" y="${BADGE_H-1}" width="${totalW}" height="1" fill="#e0d8ce"/>
     <!-- Pin icon -->
     <circle cx="28" cy="24" r="10" fill="#b8975a" opacity="0.15"/>
-    <text x="28" y="29" font-family="Arial,sans-serif" font-size="14" fill="#b8975a" text-anchor="middle">📍</text>
+    ${icon("pin", 28, 24)}
     <!-- Address -->
     <text x="52" y="20" font-family="Arial,sans-serif" font-size="15" font-weight="600" fill="#1a1714">${escSVG(address)}</text>
     <text x="52" y="38" font-family="Arial,sans-serif" font-size="10" font-weight="400" fill="#7a6f63" letter-spacing="0.04em">PROPERTY ADDRESS · VIRTUAL STAGING DISCLOSURE RECORD</text>
@@ -71,10 +94,10 @@ function buildLabelSVG(w, h, text, bgColor) {
 // ── COMPLIANCE SIDEBAR ───────────────────────────────────────────────────────
 function buildSidebarSVG(h, complianceUrl) {
   const items = [
-    { icon:"✓", title:"AB 723 Compliant", sub:"California Civil Code §10140.6" },
-    { icon:"🔒", title:"Transparent", sub:"Full disclosure of virtually staged images" },
-    { icon:"👤", title:"Consumer Protection", sub:"Clear and upfront information" },
-    { icon:"📄", title:"View Full Disclosure", sub:"Scan QR or visit compliance URL" },
+    { icon:"check", title:"AB 723 Compliant", sub:"Bus. & Prof. Code §10140.8" },
+    { icon:"lock", title:"Transparent", sub:"Full disclosure of virtually staged images" },
+    { icon:"person", title:"Consumer Protection", sub:"Clear and upfront information" },
+    { icon:"doc", title:"View Full Disclosure", sub:"Scan QR or visit compliance URL" },
   ];
 
   const itemH = 80;
@@ -83,10 +106,9 @@ function buildSidebarSVG(h, complianceUrl) {
     const y = startY + i * itemH;
     return `
     <circle cx="24" cy="${y+18}" r="16" fill="rgba(184,151,90,0.12)" stroke="rgba(184,151,90,0.3)" stroke-width="1"/>
-    <text x="24" y="${y+24}" font-family="Arial,sans-serif" font-size="14" fill="#b8975a" text-anchor="middle">${item.icon}</text>
+    ${icon(item.icon, 24, y+18)}
     <text x="50" y="${y+14}" font-family="Arial,sans-serif" font-size="13" font-weight="700" fill="#1a1714">${escSVG(item.title)}</text>
-    <text x="50" y="${y+30}" font-family="Arial,sans-serif" font-size="11" font-weight="400" fill="#7a6f63">${escSVG(item.sub.slice(0,26))}</text>
-    ${item.sub.length > 26 ? `<text x="50" y="${y+44}" font-family="Arial,sans-serif" font-size="11" fill="#7a6f63">${escSVG(item.sub.slice(26))}</text>` : ''}`;
+    ${wrapWords(item.sub, 30).map((line, n) => `<text x="50" y="${y+30+n*14}" font-family="Arial,sans-serif" font-size="11" fill="#7a6f63">${escSVG(line)}</text>`).join('')}`;
   }).join('');
 
   const urlShort = (complianceUrl||'').replace('https://','').slice(0,30);
@@ -118,7 +140,7 @@ function buildNoticeSVG(w) {
     <rect x="0" y="0" width="${w}" height="1" fill="#e0d8ce"/>
     <rect x="0" y="${NOTICE_H-1}" width="${w}" height="1" fill="#e0d8ce"/>
     <circle cx="30" cy="${NOTICE_H/2}" r="14" fill="rgba(184,151,90,0.15)" stroke="rgba(184,151,90,0.3)" stroke-width="1"/>
-    <text x="30" y="${NOTICE_H/2+5}" font-family="Arial,sans-serif" font-size="14" fill="#b8975a" text-anchor="middle">ⓘ</text>
+    ${icon("info", 30, NOTICE_H/2)}
     <text x="56" y="${NOTICE_H/2-6}" font-family="Arial,sans-serif" font-size="11" font-weight="700" fill="#1a1714" letter-spacing="0.04em">THIS IMAGE HAS BEEN VIRTUALLY STAGED</text>
     <text x="56" y="${NOTICE_H/2+10}" font-family="Arial,sans-serif" font-size="10" fill="#7a6f63">Furniture and décor have been digitally added. The property is sold unfurnished unless otherwise stated.</text>
   </svg>`;
@@ -134,7 +156,7 @@ function buildFooterSVG(totalW, complianceUrl) {
     <text x="190" y="22" font-family="Arial,sans-serif" font-size="11" fill="#5a5048">These images include virtual staging. Furniture, décor, and enhancements are digitally added and are not included in the sale of the property.</text>
     <text x="20" y="40" font-family="Arial,sans-serif" font-size="11" fill="#5a5048">AB 723 Compliance disclosures, original unaltered photos, and staged image pairs are available at:</text>
     <text x="20" y="58" font-family="Arial,sans-serif" font-size="12" font-weight="700" fill="#b8975a">${escSVG(urlDisplay)}</text>
-    <text x="${totalW - 20}" y="76" font-family="Arial,sans-serif" font-size="9" fill="#aaa098" text-anchor="end">Smart Stage PRO™  ·  California AB 723 §10140.6  ·  MetroList Rule 11.6.1  ·  smartstagepro.com</text>
+    <text x="${totalW - 20}" y="76" font-family="Arial,sans-serif" font-size="9" fill="#aaa098" text-anchor="end">Smart Stage PRO™  ·  California AB 723 §10140.8  ·  MetroList Rule 11.6.1  ·  smartstagepro.com</text>
   </svg>`;
 }
 

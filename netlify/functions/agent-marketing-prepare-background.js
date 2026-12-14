@@ -27,7 +27,7 @@ const rptLib = require("./lib/agent-marketing-repeat-lib");
 
 // Narration model. Eleven v4 (Oct 2026) by default; set AGENT_MARKETING_TTS_MODEL to change it without a code change.
 const TTS_MODEL = process.env.AGENT_MARKETING_TTS_MODEL || "eleven_v4";
-const IMAGE_MODEL = process.env.OPENAI_IMAGE_MODEL || "gpt-image-2";
+const IMAGE_MODEL = process.env.AGENT_MARKETING_IMAGE_MODEL || "gpt-image-2";
 const s3 = new S3Client({ region: process.env.S3_REGION, credentials: { accessKeyId: process.env.S3_ACCESS_KEY_ID, secretAccessKey: process.env.S3_SECRET_ACCESS_KEY } });
 const BUCKET = () => process.env.S3_BUCKET_NAME;
 const put = (Key, Body, ContentType) => s3.send(new PutObjectCommand({ Bucket: BUCKET(), Key, Body, ContentType }));

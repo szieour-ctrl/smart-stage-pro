@@ -10,7 +10,7 @@ const am = require("./lib/agent-marketing-lib");
 const img = require("./lib/agent-marketing-images-lib");
 const quota = require("./lib/reel-quota-lib");
 
-const IMAGE_MODEL = process.env.OPENAI_IMAGE_MODEL || "gpt-image-2";
+const IMAGE_MODEL = process.env.AGENT_MARKETING_IMAGE_MODEL || "gpt-image-2";
 const s3 = new S3Client({ region: process.env.S3_REGION, credentials: { accessKeyId: process.env.S3_ACCESS_KEY_ID, secretAccessKey: process.env.S3_SECRET_ACCESS_KEY } });
 
 async function s3Bytes(key) {

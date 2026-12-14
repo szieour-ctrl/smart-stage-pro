@@ -11,8 +11,8 @@
 //    ignores any call that doesn't carry the INTERNAL_API_KEY header that
 //    stage-openai.js now sends. Leave unset until stage-openai.js with the new
 //    code has been live for a bit.
-//  • Model name can be switched from the Netlify dashboard with OPENAI_IMAGE_MODEL
-//    (default "gpt-image-2", so nothing changes unless you set it).
+//  • Model and complexity come from lib/image-model.js (Netlify variables; default
+//    gpt-image-2, so nothing changes unless you set them).
 
 const https = require("https");
 const crypto = require("crypto");
@@ -21,7 +21,7 @@ const { getStore } = require("@netlify/blobs");
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SERVICE_KEY  = process.env.SUPABASE_SERVICE_ROLE_KEY;
-const IMAGE_MODEL  = process.env.OPENAI_IMAGE_MODEL || "gpt-image-2";
+const { imageSettingsFor } = require("./lib/image-model");
 
 // USD per 1M tokens — gpt-image-2 list prices (text in $5, image in $8, image out $30).
 // If prices or the model change, the token columns in staging_usage stay correct and
@@ -88,11 +88,12 @@ AB 723 COMPLIANCE: Virtual staging adds furniture only. Any alteration to perman
 
 `;
 
-function buildOpenAIMultipart(imageBuffer, imageMime, prompt, quality, size) {
+function buildOpenAIMultipart(imageBuffer, imageMime, prompt, quality, size, settings) {
   const boundary = "----OAIBoundary" + Math.random().toString(36).slice(2);
   const outputSize = size || "1536x1024";
   const parts = [];
-  parts.push(`--${boundary}\r\nContent-Disposition: form-data; name="model"\r\n\r\n${IMAGE_MODEL}`);
+  parts.push(`--${boundary}\r\nContent-Disposition: form-data; name="model"\r\n\r\n${settings.model}`);
+  if (settings.complexity) parts.push(`--${boundary}\r\nContent-Disposition: form-data; name="complexity"\r\n\r\n${settings.complexity}`);
   parts.push(`--${boundary}\r\nContent-Disposition: form-data; name="prompt"\r\n\r\n${prompt}`);
   parts.push(`--${boundary}\r\nContent-Disposition: form-data; name="n"\r\n\r\n1`);
   // Size auto-detected from input: landscape photos → 1536x1024, square inputs → 1024x1024
@@ -107,7 +108,7 @@ function buildOpenAIMultipart(imageBuffer, imageMime, prompt, quality, size) {
   return { body: Buffer.concat([textBuf, fileHdr, imageBuffer, closing]), boundary };
 }
 
-async function callOpenAI(imageBase64, mimeType, prompt, apiKey, quality) {
+async function callOpenAI(imageBase64, mimeType, prompt, apiKey, quality, settings) {
   // OpenAI edits endpoint requires PNG — convert regardless of input format
   const rawBuffer = Buffer.from(imageBase64, "base64");
   const imageBuffer = await sharp(rawBuffer).png().toBuffer();
@@ -127,7 +128,7 @@ async function callOpenAI(imageBase64, mimeType, prompt, apiKey, quality) {
   // ✅ LOCATION 4: Wrap prompt with AB 723 header
   const wrappedPrompt = AB723_HEADER + prompt;
   
-  const { body, boundary } = buildOpenAIMultipart(imageBuffer, "image/png", wrappedPrompt, quality, outputSize);
+  const { body, boundary } = buildOpenAIMultipart(imageBuffer, "image/png", wrappedPrompt, quality, outputSize, settings);
   return new Promise((resolve, reject) => {
     const req = https.request({
       hostname: "api.openai.com",
@@ -169,10 +170,13 @@ exports.handler = async (event) => {
   const startedAtMs = Date.now();
   let meta = { userId: null, authed: false, kind: null, projectId: null, imageKey: null, quality: null };
   let usage = null;
+  let settings = { model: null, complexity: null };
   try {
     const { jobId: jId, imageBase64, mimeType, stagingPrompt, quality, userId, authed, kind, projectId, imageKey } = JSON.parse(event.body);
     jobId = jId;
     meta = { userId: userId || null, authed: !!authed, kind: kind || null, projectId: projectId || null, imageKey: imageKey || null, quality: quality || "low" };
+    settings = imageSettingsFor({ kind: meta.kind, userId: meta.userId, authed: meta.authed, internal: internalKeyOk(event) });
+    console.log(`Job ${jobId}: model=${settings.model} complexity=${settings.complexity || "not sent"}`);
     console.log(`Job ${jobId} starting... siteID=${siteID ? "SET" : "MISSING"} token=${token ? "SET" : "MISSING"}`);
 
     if (!siteID) throw new Error("NETLIFY_SITE_ID not configured");
@@ -186,7 +190,7 @@ exports.handler = async (event) => {
     console.log(`Job ${jobId}: heartbeat written`);
 
     // Call GPT Image 2 with wrapped prompt
-    const result = await callOpenAI(imageBase64, mimeType, stagingPrompt, openAIKey, quality);
+    const result = await callOpenAI(imageBase64, mimeType, stagingPrompt, openAIKey, quality, settings);
     usage = result?.usage || null;
     const stagedBase64 = result?.data?.[0]?.b64_json;
     if (!stagedBase64) throw new Error("No image data in OpenAI response");
@@ -212,7 +216,7 @@ exports.handler = async (event) => {
     await logUsage({
       job_id: jobId, user_id: meta.userId, authed: meta.authed, kind: meta.kind,
       project_id: meta.projectId, image_key: meta.imageKey,
-      model: IMAGE_MODEL, quality: meta.quality, status: "done",
+      model: settings.model, quality: meta.quality, status: "done",
       input_text_tokens: d.text_tokens ?? null, input_image_tokens: d.image_tokens ?? null,
       output_tokens: usage ? (usage.output_tokens ?? null) : null,
       est_cost_usd: estimateCost(usage), duration_ms: Date.now() - startedAtMs,
@@ -228,7 +232,7 @@ exports.handler = async (event) => {
       await logUsage({
         job_id: jobId, user_id: meta.userId, authed: meta.authed, kind: meta.kind,
         project_id: meta.projectId, image_key: meta.imageKey,
-        model: IMAGE_MODEL, quality: meta.quality, status: "error",
+        model: settings.model, quality: meta.quality, status: "error",
         error: String(err.message || "").slice(0, 300), duration_ms: Date.now() - startedAtMs,
       });
     }

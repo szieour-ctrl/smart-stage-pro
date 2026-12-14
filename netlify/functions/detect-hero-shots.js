@@ -65,7 +65,8 @@ const HERO_SHOT_RULES = [
     disallow: ["do not change the exterior view", "do not add landscaping, pools, patio furniture, decks, balconies, skyline, water, or outdoor features not visible", "do not alter slider, door, window, or opening location"] },
 ];
 
-function callClaudeVision(imageBase64, mimeType, apiKey) {
+function callClaudeVision(imageBase64, mimeType, apiKey, size) {
+  const shape = size && size.w > 0 && size.h > 0 ? `This photo is ${Math.round(size.w)}×${Math.round(size.h)} pixels. ` : "";
   // Only send rule_id + use_when to the model — not full camera_technique/disallow
   // text — so Claude's job is just "pick the right rule," not "transcribe a large
   // object verbatim." This is what was causing truncated/invalid JSON: asking for
@@ -97,6 +98,11 @@ function callClaudeVision(imageBase64, mimeType, apiKey) {
           "- subject_bbox: tight around the COMPLETE primary subject only (for a fireplace, the mantel and firebox, not the whole wall it sits on). Never cut through the subject.\n" +
           "- context_bbox: the subject plus the nearby architecture that makes it read well (built-ins, window frame, ceiling detail). Same as subject_bbox if nothing adds to it.\n" +
           "- focal_point: the single point inside the subject a viewer's eye should land on.\n" +
+          shape + "The application frames each shot as a 3:2 LANDSCAPE photograph around subject_bbox, from the same viewpoint. A tall or very wide subject_bbox forces a wide frame in which the subject looks small, so box the part that identifies the subject (for a sliding door to a yard, the glass and the view through it, not floor-to-ceiling wall around it).\n\n" +
+          "SHOT QUALITY — the subscriber will usually accept your suggestions without adjusting them:\n" +
+          "- Each shot must stand on its own as a professionally composed photograph with a clear subject.\n" +
+          "- Each shot must be meaningfully different from the others. Do not offer the same subject twice unless one is a wide view and the other a true close-up.\n" +
+          '- Use confidence "high" only when the automatic 3:2 frame would be a strong photograph as it stands. A subject that is small, partly hidden, cut by the photo edge or indistinct is "medium" or "low".\n' +
           "- subject_key: a short lowercase noun for the physical thing featured (\"fireplace\", \"sliding-door\", \"kitchen-island\"). Two shots featuring the same thing must use the same subject_key.\n\n" +
           "RULE CATALOG (select the single best-fitting rule_id for each suggested shot by name/use_when; do not invent new rule_ids):\n" + rulesJson + "\n\n" +
           "Return ONLY valid JSON, no other text, no markdown fences, no explanation. Keep each field SHORT — reason must be one short sentence, not a paragraph. Exact shape:\n" +
@@ -216,14 +222,14 @@ exports.handler = async (event) => {
   };
 
   try {
-    const { imageBase64, mimeType } = JSON.parse(event.body);
+    const { imageBase64, mimeType, width, height } = JSON.parse(event.body);
     if (!imageBase64) return { statusCode: 400, headers, body: JSON.stringify({ error: "Missing imageBase64" }) };
 
     const apiKey = process.env.ANTHROPIC_API_KEY;
     if (!apiKey) return { statusCode: 500, headers, body: JSON.stringify({ error: "ANTHROPIC_API_KEY not configured" }) };
 
     console.log(`detect-hero-shots: image ${Math.round(imageBase64.length/1024)}KB, calling Claude Vision`);
-    const result = await callClaudeVision(imageBase64, mimeType || "image/jpeg", apiKey);
+    const result = await callClaudeVision(imageBase64, mimeType || "image/jpeg", apiKey, { w: width, h: height });
 
     const textBlock = result?.content?.find(b => b.type === "text");
     if (!textBlock) throw new Error("No text content in Claude response");

@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const F = require('../hero-framing');
 const { TV_SCREEN_RULE, withTvRule } = require('../netlify/functions/lib/tv-screen-rule');
-const { parseVerdict, handler: validateHandler } = require('../netlify/functions/validate-hero-shot');
+const { parseVerdict, qaRecord, handler: validateHandler } = require('../netlify/functions/validate-hero-shot');
 
 const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
 const W = 1499, H = 999;
@@ -70,10 +70,12 @@ const shot = (id, key, subject, capture) => ({ id, subject_key: key, subject_bbo
 test('similar needs same subject AND same frame; overlap alone never counts', () => {
   const s = B(.3, .3, .2, .2), frame = B(.2, .2, .5, .5);
   assert.deepStrictEqual(F.findSimilar([shot(1, 'fireplace', s, frame), shot(2, 'fireplace', s, frame)]), { 2: 1 });
-  // same frame, different subject
-  assert.deepStrictEqual(F.findSimilar([shot(1, 'fireplace', s, frame), shot(2, 'sofa', B(.55, .5, .1, .1), frame)]), {});
+  // overlapping frames, different subject: not the same photograph
+  assert.deepStrictEqual(F.findSimilar([shot(1, 'fireplace', s, frame), shot(2, 'sofa', B(.55, .5, .1, .1), B(.3, .3, .5, .5))]), {});
   // same subject, wide versus detail
   assert.deepStrictEqual(F.findSimilar([shot(1, 'fireplace', s, B(0, 0, 1, 1)), shot(2, 'fireplace', s, B(.3, .3, .3, .3))]), {});
+  // near-identical frames are the same photograph even with different labels
+  assert.deepStrictEqual(F.findSimilar([shot(1, 'fireplace', s, frame), shot(2, 'sofa', B(.55, .5, .1, .1), B(.21, .21, .5, .5))]), { 2: 1 });
   // contained frames (old shots 3 and 5 overlapped about 40%)
   assert.deepStrictEqual(F.findSimilar([shot(3, 'fireplace', DEMO[3], B(.30, .35, .35, .35)), shot(5, 'seating', B(.15, .35, .55, .55), B(.15, .35, .55, .55))]), {});
 });
@@ -88,12 +90,25 @@ test('TV rule: new screens off, existing screens preserved, appended to every st
 });
 
 test('validation verdicts', () => {
-  const ok = { subject_present: true, subject_prominent: true, architecture_preserved: true, no_obvious_defects: true, issues: [] };
+  const ok = { subject_present: true, subject_prominent: true, architecture_preserved: true, no_obvious_defects: true, composition_sound: true, issues: [] };
   assert.strictEqual(parseVerdict(JSON.stringify(ok)).passed, true);
   const bad = parseVerdict('```json\n' + JSON.stringify({ ...ok, architecture_preserved: false, issues: ['A window was added.'] }) + '\n```');
   assert.deepStrictEqual([bad.passed, bad.failed], [false, ['architecture_preserved']]);
   assert.strictEqual(parseVerdict('looks good'), null);
   assert.strictEqual(parseVerdict('{"subject_present":true}'), null);
+});
+
+test('QA record marks automatic versus adjusted shots and keeps only known fields', () => {
+  const verdict = { passed: false, failed: ['composition_sound'], issues: ['Cut at the edge.'] };
+  const row = qaRecord(verdict, { rule: 'R11', adjusted: false, cropWidth: 756, extra: 'x' });
+  assert.deepStrictEqual([row.adjusted, row.cropWidth, row.failed, 'extra' in row], [false, 756, ['composition_sound'], false]);
+});
+
+test('hero draft instructions: not a staging task, no lens or angle change, no new light', () => {
+  const draft = fn("async function generateDraftCollage", "function openHeroShotPreview");
+  assert.match(draft, /This is NOT a staging task/);
+  assert.match(draft, /add no new lamp, glow or flame/);
+  assert.doesNotMatch(draft, /ct\.lens_feel|ct\.camera_angle|ct\.composition/);
 });
 
 test('validation requires a signed-in user', async () => {

@@ -5578,7 +5578,7 @@ async function openHeroShotMapModal(roomId, reanalyze) {
     const res = await fetch('/.netlify/functions/detect-hero-shots', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ imageBase64: upload.base64, mimeType: upload.mimeType }),
+      body: JSON.stringify({ imageBase64: upload.base64, mimeType: upload.mimeType, width: size.w, height: size.h }),
     });
     detection = await res.json();
     if (!res.ok || !Array.isArray(detection.hero_shots)) {
@@ -5853,17 +5853,18 @@ async function generateDraftCollage(roomId, sourceClean, selectedShots) {
       // photographic DIRECTION ONLY (angle/lens/lighting/DOF) and must never be read
       // as a description of what's physically present or where fixtures are located.
       const groundedPrompt =
-        `This is a cropped detail from an already-staged real estate photo. Render ONLY what is ` +
+        `This is a cropped detail from an already-staged real estate photo. This is NOT a staging task: ` +
+        `the room is finished, so add no furniture or decor, whatever any general staging instruction says. Render ONLY what is ` +
         `actually visible in this crop — do not add, move, or relocate any fixture, material, ` +
         `furniture, or decor. The ground-truth description of what's actually in this crop is: ` +
         `${shot.reason}\n` +
         `If that description mentions anything that is not visible in this crop, do not add it.\n\n` +
         `Keep the camera viewpoint and framing exactly as this crop shows them. ` +
-        `Apply this photographic direction for lens, lighting, and depth of field ONLY — ` +
+        `Apply this photographic direction for lighting and depth of field ONLY, using the light sources ` +
+        `already in the crop (add no new lamp, glow or flame) — ` +
         `these describe HOW to shoot it, not WHAT is in it. If any wording below conflicts with the ` +
         `ground-truth description above (e.g. implies a different fixture location or layout), the ` +
         `ground-truth description above always wins: ` +
-        `lens feel — ${ct.lens_feel || 'natural'}; ` +
         `depth of field — ${ct.depth_of_field || 'natural'}; lighting — ${ct.lighting || 'as shown'}.\n\n` +
         `Constraints: ${(shot.render_constraints || []).join('; ')}.\n` +
         `Do not: ${(shot.disallow || []).join('; ')}.`;
@@ -5881,7 +5882,14 @@ async function generateDraftCollage(roomId, sourceClean, selectedShots) {
         validation: { state: 'checking', issues: [] },
       };
       renderRoomQueue();
-      validateHeroDraft(roomId, shot.id, cropBase64, result.clean, `${shot.name} — ${shot.reason}`);
+      validateHeroDraft(roomId, shot.id, cropBase64, result.clean, `${shot.name} — ${shot.reason}`, {
+        rule: shot.rule_id,
+        subjectKey: shot.subject_key,
+        adjusted: !!shot.framing?.userCapture,
+        frameShare: Math.round(shot.capture.w * 100) / 100,
+        cropWidth: HeroFraming.toPixels(shot.capture, shot.framing.imageW, shot.framing.imageH).w,
+        inputDim: heroCtx.inputDim || 768,
+      });
     } catch (err) {
       room.heroDetailShots[shot.id] = previous[shot.id] && previous[shot.id].draftBase64
         ? previous[shot.id]
@@ -5894,7 +5902,7 @@ async function generateDraftCollage(roomId, sourceClean, selectedShots) {
 }
 
 // Checks a new draft against its crop. Only flags: never regenerates, retries or charges.
-async function validateHeroDraft(roomId, shotId, sourceBase64, resultBase64, subject) {
+async function validateHeroDraft(roomId, shotId, sourceBase64, resultBase64, subject, context) {
   let validation = { state: 'unchecked', issues: [] };
   try {
     const source = await compressImageForUpload(sourceBase64, 'image/jpeg', 1024, 300);
@@ -5902,7 +5910,7 @@ async function validateHeroDraft(roomId, shotId, sourceBase64, resultBase64, sub
     const res = await fetch('/.netlify/functions/validate-hero-shot', {
       method: 'POST',
       headers: authJsonHeaders(),
-      body: JSON.stringify({ sourceBase64: source.base64, resultBase64: draft.base64, subject }),
+      body: JSON.stringify({ sourceBase64: source.base64, resultBase64: draft.base64, subject, context }),
     });
     const data = await res.json();
     if (res.ok && typeof data.passed === 'boolean') {

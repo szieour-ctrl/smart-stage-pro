@@ -16,6 +16,7 @@
   const CONTEXT_WIDEN_LIMIT = 1.5; // context may widen the subject's own frame by at most this much
   const SAME_SUBJECT_IOU = 0.6;
   const SAME_FRAME_IOU = 0.5;
+  const SAME_PHOTO_IOU = 0.8;      // frames this alike give the same photograph, whatever the subject label
 
   const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 
@@ -116,9 +117,9 @@
 
   const identity = s => String(s.subject_key || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
 
-  // A shot is "similar to" an earlier one only when it is BOTH the same subject (same
-  // identity, or nearly the same subject area) AND nearly the same frame. Overlap alone
-  // never counts, and nothing is removed — the caller only labels and un-preselects.
+  // A shot is "similar to" an earlier one when it is the same subject (same identity, or
+  // nearly the same subject area) in a like frame, or the frames are so alike that the
+  // photographs would be the same. Partial overlap alone never counts, and nothing is removed — the caller only labels and un-preselects.
   function findSimilar(shots) {
     const out = {};
     shots.forEach((s, i) => {
@@ -127,7 +128,8 @@
         if (out[t.id]) continue;
         const sameSubject = (identity(s) && identity(s) === identity(t)) ||
           overlap(s.subject_bbox || s.bbox, t.subject_bbox || t.bbox).iou >= SAME_SUBJECT_IOU;
-        if (sameSubject && overlap(s.capture, t.capture).iou >= SAME_FRAME_IOU) { out[s.id] = t.id; break; }
+        const frames = overlap(s.capture, t.capture).iou;
+        if (frames >= SAME_PHOTO_IOU || (sameSubject && frames >= SAME_FRAME_IOU)) { out[s.id] = t.id; break; }
       }
     });
     return out;

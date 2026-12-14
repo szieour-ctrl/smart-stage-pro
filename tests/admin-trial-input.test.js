@@ -13,7 +13,7 @@ Object.assign(process.env, {
 });
 const { handler } = require("../netlify/functions/stage-openai");
 
-async function run({ user, kind, statuses = [202] }) {
+async function run({ user, kind, statuses = [202], blur = 1.2 }) {
   const sent = [];
   const real = https.request;
   https.request = (options, cb) => {
@@ -36,7 +36,7 @@ async function run({ user, kind, statuses = [202] }) {
   try {
     // Random noise compresses badly, so this exercises the step-down.
     const image = await sharp(crypto.randomBytes(1536 * 1024 * 3), { raw: { width: 1536, height: 1024, channels: 3 } })
-      .blur(1.2).jpeg({ quality: 92 }).toBuffer();
+      .blur(blur).jpeg({ quality: 92 }).toBuffer();
     const out = await handler({ httpMethod: "POST", headers: { authorization: "Bearer t" }, body: JSON.stringify({
       imageBase64: image.toString("base64"), mimeType: "image/jpeg", stagingPrompt: "Stage it.".repeat(1500), ctx: { kind },
     }) });
@@ -71,7 +71,7 @@ test("admin revision gets the larger image but not the vacant-staging rule", asy
 });
 
 test("a failed 1536px hand-off retries at 1152px", async () => {
-  const { status, jobs } = await run({ user: "admin-1", kind: "stage", statuses: [500, 202] });
+  const { status, jobs } = await run({ user: "admin-1", kind: "stage", statuses: [500, 202], blur: 3 });
   assert.strictEqual(status, 200);
   assert.strictEqual(jobs.length, 2);
   assert.ok(jobs[1].width <= 1152 && jobs[1].width > 768, `width ${jobs[1].width}`);
@@ -79,7 +79,7 @@ test("a failed 1536px hand-off retries at 1152px", async () => {
 });
 
 test("if both larger hand-offs fail it uses the standard 768px input", async () => {
-  const { status, jobs } = await run({ user: "admin-1", kind: "stage", statuses: [500, 500, 202] });
+  const { status, jobs } = await run({ user: "admin-1", kind: "stage", statuses: [500, 500, 202], blur: 3 });
   assert.strictEqual(status, 200);
   assert.strictEqual(jobs.length, 3);
   assert.strictEqual(jobs[2].width, 768);

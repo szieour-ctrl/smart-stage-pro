@@ -8455,7 +8455,9 @@ function resetSession(){
   // Reset property search UI
   resetPropertySearch();
 }
-function showToast(msg,type=''){const t=document.getElementById('toast');t.textContent=msg;t.className='show '+(type||'');setTimeout(()=>{t.className='';},4000);}
+// Each message gets its own full time: an earlier message's timer must not hide a newer one.
+let _toastTimer=null;
+function showToast(msg,type=''){const t=document.getElementById('toast');t.textContent=msg;t.className='show '+(type||'');clearTimeout(_toastTimer);_toastTimer=setTimeout(()=>{t.className='';},type==='error'?5000:4000);}
 
 const IMAGE_PACKS = { individual_agent: { images: 20, price: 25 }, team_lead: { images: 50, price: 45 }, broker_admin: { images: 100, price: 75 } };
 function showOverageModal(balance, cost, actionLabel = 'Final') {

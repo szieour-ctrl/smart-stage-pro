@@ -34,6 +34,14 @@ test('admin test model reaches verified admins through the dispatcher only', () 
     assert.strictEqual(imageSettingsFor(job, env).model, 'gpt-image-2');
 });
 
+test('platform admins default to medium; a set variable still wins; subscribers stay on low', () => {
+  const env = { OPENAI_IMAGE_MODEL: FLARE, PLATFORM_ADMIN_USER_IDS: 'a1' };
+  for (const kind of STAGING_KINDS) assert.strictEqual(imageSettingsFor({ ...stage, userId: 'a1', kind }, env).complexity, 'medium');
+  assert.strictEqual(imageSettingsFor(stage, env).complexity, 'low');
+  assert.strictEqual(imageSettingsFor({ ...stage, userId: 'a1', internal: false }, env).complexity, 'low');
+  assert.strictEqual(imageSettingsFor({ ...stage, userId: 'a1' }, { ...env, STAGE_IMAGE_COMPLEXITY: 'low' }).complexity, 'low');
+});
+
 // Runs a real background handler with the network and Blobs stubbed, and returns what it would send to OpenAI.
 async function sentBy(file, kind, env) {
   const blobs = require.resolve('@netlify/blobs');

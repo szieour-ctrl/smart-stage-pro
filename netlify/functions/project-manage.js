@@ -639,6 +639,7 @@ async function addImage(projectId, imageData, userId, ab723Prompt, env) {
     sbsUrl:      imageData.sbsUrl      || null,
     stagedAt:    new Date().toISOString(),
     fileName:    imageData.fileName    || "",
+    ...(imageData.heroFraming ? { heroFraming: imageData.heroFraming } : {}),
   };
 
   // FIX (this session — confirmed real data-loss bug, not a hypothesis):

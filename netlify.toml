@@ -128,6 +128,9 @@
 [functions."stage-openai-background"]
   timeout = 900
 
+[functions."hero-openai-background"]
+  timeout = 900
+
 [functions."group-spatial-read-background"]
   timeout = 900
 
@@ -332,3 +335,6 @@
 # Nov 5, 2026: B1 Stage B job (DEVELOPMENT ONLY, behind AGENT_MARKETING_B1_EVIDENCE=dev): snapshot, reservation, mock provider, evidence gate.
 [functions."agent-marketing-stageb-background"]
   timeout = 900
+
+[functions."validate-hero-shot"]
+  timeout = 30

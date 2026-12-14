@@ -26,6 +26,7 @@ const https = require("https");
 const { selfBase } = require("./lib/self-dispatch-lib");   // Nov 5, 2026: background jobs stay on the deploy that received the request
 const sharp = require("sharp");
 const { withTvRule } = require("./lib/tv-screen-rule");
+const { STAGING_KINDS } = require("./lib/image-model");
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SERVICE_KEY  = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -83,6 +84,44 @@ async function prepareImage(imageBase64, mimeType, targetMaxDim = DEFAULT_INPUT_
 
   console.log(`Image OK: ${meta.width}x${meta.height} ${sizeKB}KB — no normalization needed`);
   return { base64: imageBase64, mimeType };
+}
+
+// ── Admin trial (Dec 14, 2026) — platform admins only, until approved for everyone ──
+//  1. Virtual staging input up to 1536px, stepped down until the whole background
+//     request is under LARGE_MAX_BYTES (Netlify's background limit is 256KB).
+//     If the hand-off fails, retries at 1152px, then the standard 768px input.
+//  2. Wall-controls rule added to vacant staging prompts.
+const LARGE_MAX_BYTES = 240000;
+const LARGE_DIMS      = [1536, 1344, 1152, 1024, 896];
+const LARGE_QUALITIES = [85, 80, 75, 70];
+const HANDOFF_DIMS    = [1536, 1152];   // tried in this order before the standard input
+const VACANT_KINDS    = new Set(["stage", "restage", "clean_stage"]);
+const WALL_CONTROLS_RULE =
+  "WALL CONTROLS: Light switches, thermostats and other functional wall controls stay exactly where they are. " +
+  "Never hang pictures, mirrors or other wall decor over them.";
+
+function isStagingAdmin(userId, kind) {
+  const admins = (process.env.PLATFORM_ADMIN_USER_IDS || "").split(",").map(s => s.trim()).filter(Boolean);
+  return !!userId && admins.includes(userId) && STAGING_KINDS.has(kind);
+}
+
+async function prepareLargeImage(imageBase64, maxBase64Length, maxDim) {
+  const buffer = Buffer.from(imageBase64, "base64");
+  for (const dim of LARGE_DIMS.filter(d => d <= maxDim)) {
+    for (const quality of LARGE_QUALITIES) {
+      const { data, info } = await sharp(buffer)
+        .rotate()
+        .flatten({ background: { r: 255, g: 255, b: 255 } })
+        .resize(dim, dim, { fit: "inside", withoutEnlargement: true })
+        .jpeg({ quality, mozjpeg: false })
+        .toBuffer({ resolveWithObject: true });
+      const base64 = data.toString("base64");
+      if (base64.length <= maxBase64Length) {
+        return { base64, mimeType: "image/jpeg", dim, quality, width: info.width, height: info.height };
+      }
+    }
+  }
+  return null;
 }
 
 // ── Login check (same approach as debit-credit.js) ────────────────────────────
@@ -187,7 +226,8 @@ exports.handler = async (event) => {
     // Non-generative check of the input size this caller would get. Starts no job.
     if (dryRun) {
       const caller = await verifyJWT(event.headers?.authorization || event.headers?.Authorization);
-      return { statusCode: 200, headers, body: JSON.stringify({ dryRun: true, inputDim: inputDimFor(caller && caller.id, ctx && ctx.kind, ctx) }) };
+      const dim = isStagingAdmin(caller && caller.id, ctx && ctx.kind) ? LARGE_DIMS[0] : inputDimFor(caller && caller.id, ctx && ctx.kind, ctx);
+      return { statusCode: 200, headers, body: JSON.stringify({ dryRun: true, inputDim: dim }) };
     }
     if (!imageBase64)   return { statusCode: 400, headers, body: JSON.stringify({ error: "Missing imageBase64" }) };
     if (!stagingPrompt) return { statusCode: 400, headers, body: JSON.stringify({ error: "Missing stagingPrompt" }) };
@@ -233,26 +273,50 @@ exports.handler = async (event) => {
     const siteUrl = selfBase(event, process.env.NETLIFY_URL || "https://smart-stage-pro.netlify.app");
     console.log(`Using trigger URL base: ${siteUrl}`);
 
-    // Compress if large — protects against subscriber uploading 10MB photos
-    const { base64: readyBase64, mimeType: readyMime } = await prepareImage(imageBase64, mimeType, inputDimFor(userId, kind, ctx));
-
     const jobId = "oai-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
 
-    // Retry up to 3 times — Netlify background functions intermittently return 500
+    const trial = isStagingAdmin(userId, kind);
+    const prompt = trial && VACANT_KINDS.has(kind) ? `${stagingPrompt}\n\n${WALL_CONTROLS_RULE}` : stagingPrompt;
+    const payloadFor = (image) => ({
+      jobId, imageBase64: image.base64, mimeType: image.mimeType, stagingPrompt: withTvRule(prompt, kind),
+      quality: QUALITY,
+      userId, authed: !!userId, kind, projectId, imageKey,
+    });
+
     let triggerStatus;
-    for (let attempt = 1; attempt <= 3; attempt++) {
-      triggerStatus = await triggerBackground({
-        jobId, imageBase64: readyBase64, mimeType: readyMime, stagingPrompt: withTvRule(stagingPrompt, kind),
-        quality: QUALITY,
-        userId, authed: !!userId, kind, projectId, imageKey,
-      }, siteUrl);
+    if (trial) {
+      let sentDim = Infinity;   // never resend a size that is not smaller than the one that failed
+      for (const maxDim of HANDOFF_DIMS) {
+        try {
+          const overhead = Buffer.byteLength(JSON.stringify(payloadFor({ base64: "", mimeType: "image/jpeg" })));
+          const large = await prepareLargeImage(imageBase64, LARGE_MAX_BYTES - overhead, maxDim);
+          if (!large || large.dim >= sentDim) continue;
+          sentDim = large.dim;
+          console.log(`Job ${jobId}: large input ${large.width}x${large.height} q${large.quality} (max ${large.dim})`);
+          triggerStatus = await triggerBackground(payloadFor(large), siteUrl);
+          console.log(`Job ${jobId}: ${large.dim}px trigger status = ${triggerStatus}`);
+          if (triggerStatus === 202) break;
+        } catch (err) {
+          console.warn(`Job ${jobId}: ${maxDim}px input failed (${err.message}) — stepping down`);
+        }
+      }
+    }
 
-      console.log(`Job ${jobId}: attempt ${attempt} background trigger status = ${triggerStatus}`);
+    if (triggerStatus !== 202) {
+      // Compress if large — protects against subscriber uploading 10MB photos
+      const { base64: readyBase64, mimeType: readyMime } = await prepareImage(imageBase64, mimeType, inputDimFor(userId, kind, ctx));
 
-      if (triggerStatus === 202) break;
-      if (attempt < 3) {
-        console.log(`Job ${jobId}: retrying in 2 seconds...`);
-        await new Promise(r => setTimeout(r, 2000));
+      // Retry up to 3 times — Netlify background functions intermittently return 500
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        triggerStatus = await triggerBackground(payloadFor({ base64: readyBase64, mimeType: readyMime }), siteUrl);
+
+        console.log(`Job ${jobId}: attempt ${attempt} background trigger status = ${triggerStatus}`);
+
+        if (triggerStatus === 202) break;
+        if (attempt < 3) {
+          console.log(`Job ${jobId}: retrying in 2 seconds...`);
+          await new Promise(r => setTimeout(r, 2000));
+        }
       }
     }
 

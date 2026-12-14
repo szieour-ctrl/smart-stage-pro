@@ -85,7 +85,7 @@ test('TV rule: new screens off, existing screens preserved, appended to every st
   assert.match(TV_SCREEN_RULE, /already visible in the source photograph must keep its screen/);
   assert.ok(withTvRule('Stage it.').startsWith('Stage it.'));
   const src = fs.readFileSync(path.join(__dirname, '../netlify/functions/stage-openai.js'), 'utf8');
-  assert.match(src, /stagingPrompt: withTvRule\(stagingPrompt, kind\)/);
+  assert.match(src, /stagingPrompt: withTvRule\(prompt, kind\)/);
   assert.ok(withTvRule('x', 'hero').endsWith(HERO_TV_RULE) && !/add/i.test(HERO_TV_RULE));
   assert.match(src, /const DEFAULT_INPUT_DIM = 768;/);
 });

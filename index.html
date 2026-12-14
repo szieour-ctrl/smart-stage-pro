@@ -4055,6 +4055,7 @@ function renderRoomQueue(){
         <div style="display:flex;flex-direction:column;gap:6px;">
           <button class="btn btn-primary btn-sm" onclick="reStageRoom('${room.id}')">Re-Stage Draft</button>
           <button class="btn btn-outline btn-sm" onclick="openLightboxRefine('${room.id}','revise')">Make Revision →</button>
+          ${previousDraftButton(room)}
         </div>
       </div>`:'';
       const finalHtml=isDone&&room.stagedBase64?renderFinalPanel(room.id,null):'';
@@ -4153,6 +4154,7 @@ function renderRoomQueue(){
       <div style="display:flex;flex-direction:column;gap:6px;">
         <button class="btn btn-primary btn-sm" onclick="iterateRoom('${room.id}')">Re-Stage Draft</button>
         <button class="btn btn-outline btn-sm" onclick="openLightboxRefine('${room.id}','revise')">Make Revision →</button>
+          ${previousDraftButton(room)}
       </div>
     </div>`:'';
     const finalHtml=room.status==='done'?renderFinalPanel(room.id,null):'';
@@ -6533,6 +6535,7 @@ async function iterateRoom(roomId) {
   const orig = SESSION.originals.find(o => o.id === room.originalId);
   if (!orig) return;
 
+  const draftBefore = snapshotDraft(room);   // taken before anything below changes the room
   // Capture the CURRENT staged result (unwatermarked) BEFORE anything below clears it —
   // this is the actual photo GPT2 will edit, so revisions are true surgical edits on
   // what was actually produced, not a from-scratch re-imagining of the empty room.
@@ -6602,6 +6605,7 @@ async function iterateRoom(roomId) {
     // silently showing a mismatched preset thumbnail.
     room.presetCleanBase64 = null;
     room.presetKey = null;
+    room.previousDraft = draftBefore;
     room.status = 'done';
     room.promptStatus = null;
     await resizeToMatch(room, orig, null, 'stagedBase64', stagedBase64);
@@ -6637,6 +6641,7 @@ async function reStageRoom(roomId) {
   if (!room.lastPrompt) { showToast('No prior prompt found — run Clean + Stage first.', 'error'); return; }
   if (!room.declutteredBase64) { showToast('No cleaned image found — run Clean + Stage first.', 'error'); return; }
 
+  const draftBefore = snapshotDraft(room);   // taken before anything below changes the room
   // Capture the CURRENT staged result (unwatermarked) BEFORE it gets cleared below —
   // this is the actual photo GPT2 will edit, so revisions are true surgical edits on
   // what was actually produced, not a from-scratch re-imagining of an empty room.
@@ -6703,6 +6708,7 @@ async function reStageRoom(roomId) {
     // photo, so any preset applied to the OLD staged photo no longer matches.
     room.presetCleanBase64 = null;
     room.presetKey = null;
+    room.previousDraft = draftBefore;
     room.status = 'done';
     room.promptStatus = null;
     const orig = SESSION.originals.find(o => o.id === room.originalId);
@@ -6731,9 +6737,27 @@ async function reStageRoom(roomId) {
     showToast('Re-stage error: ' + err.message, 'error');
   }
 }
+// Back to previous draft (Dec 14, 2026): one step back after a revision, for comparing wording.
+// Held in the open page only. Shown when the address has ?previousDraft=1. No server or AI call.
+const DRAFT_FIELDS = ['stagedBase64','stagedCleanBase64','lastPrompt','finalBase64','finalStatus','finalCleanBase64',
+  'presetCleanBase64','presetKey','presetStatus','complianceAttachStatus','complianceAttachError'];
+function snapshotDraft(room){ return Object.fromEntries(DRAFT_FIELDS.map(f => [f, room[f]])); }
+function previousDraftButton(room){
+  if (!room.previousDraft || new URLSearchParams(location.search).get('previousDraft') !== '1') return '';
+  return `<button class="btn btn-ghost btn-sm" onclick="restorePreviousDraft('${room.id}')">Back to previous draft</button>`;
+}
+function restorePreviousDraft(roomId){
+  const room = SESSION.rooms.find(r => r.id === roomId);
+  if (!room?.previousDraft || room.status !== 'done') return;
+  if (room.finalStatus === 'generating' || room.complianceAttachStatus === 'pending') { showToast('Wait for the Final to finish saving.', 'error'); return; }
+  Object.assign(room, room.previousDraft);
+  room.previousDraft = null;
+  renderRoomQueue();
+  showToast('Previous draft restored.', 'success');
+}
 function resetRoom(roomId){
   const room=SESSION.rooms.find(r=>r.id===roomId);
-  if(room){room.status='pending';room.stagedBase64=null;room.finalBase64=null;room.finalStatus=null;room.approvedDNA=null;room.presetCleanBase64=null;room.presetKey=null;room.presetStatus=null;if(SESSION.anchorRoomId===roomId)SESSION.anchorRoomId=null;renderRoomQueue();}
+  if(room){room.status='pending';room.stagedBase64=null;room.finalBase64=null;room.finalStatus=null;room.approvedDNA=null;room.presetCleanBase64=null;room.presetKey=null;room.presetStatus=null;room.previousDraft=null;if(SESSION.anchorRoomId===roomId)SESSION.anchorRoomId=null;renderRoomQueue();}
 }
 
 // ══════════════════════════════════════════
@@ -6789,6 +6813,12 @@ async function generateFinal(roomId,enhId){
     _sbUser = readStoredSessionDirect()?.user;
   } catch (stallErr) {
     showToast('Credit check failed — please try again.', 'error');
+    return;
+  }
+  // Dec 14, 2026: with an expired sign-in the Final went through with no image charge and no
+  // PRO Plus Video record. Stop here, without signing out, so the open draft is not lost.
+  if (!_sbUser?.id) {
+    showToast('Your sign-in expired. Sign in again in a new tab, then click Generate Final here.', 'error');
     return;
   }
   if (_sbUser) {

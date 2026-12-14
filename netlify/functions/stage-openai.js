@@ -100,6 +100,14 @@ const WALL_CONTROLS_RULE =
   "WALL CONTROLS: Light switches, thermostats and other functional wall controls stay exactly where they are. " +
   "Never hang pictures, mirrors or other wall decor over them.";
 
+// Placed right after the style furnishing list (which ends before OUTPUT REQUIREMENTS).
+const OPTIONAL_PROPS_RULE =
+  "Greenery and styling accessories are available to use but are not mandatory. If the room and zone instructions say not to place an item, do not place it.";
+const withOptionalProps = (prompt) => {
+  const at = prompt.indexOf("\n\nOUTPUT REQUIREMENTS");
+  return at < 0 ? `${prompt}\n\n${OPTIONAL_PROPS_RULE}` : `${prompt.slice(0, at)}\n\n${OPTIONAL_PROPS_RULE}${prompt.slice(at)}`;
+};
+
 function isStagingAdmin(userId, kind) {
   const admins = (process.env.PLATFORM_ADMIN_USER_IDS || "").split(",").map(s => s.trim()).filter(Boolean);
   return !!userId && admins.includes(userId) && STAGING_KINDS.has(kind);
@@ -276,7 +284,7 @@ exports.handler = async (event) => {
     const jobId = "oai-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
 
     const trial = isStagingAdmin(userId, kind);
-    const prompt = trial && VACANT_KINDS.has(kind) ? `${stagingPrompt}\n\n${WALL_CONTROLS_RULE}` : stagingPrompt;
+    const prompt = trial && VACANT_KINDS.has(kind) ? `${withOptionalProps(stagingPrompt)}\n\n${WALL_CONTROLS_RULE}` : stagingPrompt;
     const payloadFor = (image) => ({
       jobId, imageBase64: image.base64, mimeType: image.mimeType, stagingPrompt: withTvRule(prompt, kind),
       quality: QUALITY,

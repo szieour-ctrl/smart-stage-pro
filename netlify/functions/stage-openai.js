@@ -89,11 +89,12 @@ async function prepareImage(imageBase64, mimeType, targetMaxDim = DEFAULT_INPUT_
 // ── Admin trial (Dec 14, 2026) — platform admins only, until approved for everyone ──
 //  1. Virtual staging input up to 1536px, stepped down until the whole background
 //     request is under LARGE_MAX_BYTES (Netlify's background limit is 256KB).
-//     Falls back to the standard 768px input if nothing fits or the hand-off fails.
+//     If the hand-off fails, retries at 1152px, then the standard 768px input.
 //  2. Wall-controls rule added to vacant staging prompts.
 const LARGE_MAX_BYTES = 240000;
 const LARGE_DIMS      = [1536, 1344, 1152, 1024, 896];
 const LARGE_QUALITIES = [85, 80, 75, 70];
+const HANDOFF_DIMS    = [1536, 1152];   // tried in this order before the standard input
 const VACANT_KINDS    = new Set(["stage", "restage", "clean_stage"]);
 const WALL_CONTROLS_RULE =
   "WALL CONTROLS: Light switches, thermostats and other functional wall controls stay exactly where they are. " +
@@ -104,9 +105,9 @@ function isStagingAdmin(userId, kind) {
   return !!userId && admins.includes(userId) && STAGING_KINDS.has(kind);
 }
 
-async function prepareLargeImage(imageBase64, maxBase64Length) {
+async function prepareLargeImage(imageBase64, maxBase64Length, maxDim) {
   const buffer = Buffer.from(imageBase64, "base64");
-  for (const dim of LARGE_DIMS) {
+  for (const dim of LARGE_DIMS.filter(d => d <= maxDim)) {
     for (const quality of LARGE_QUALITIES) {
       const { data, info } = await sharp(buffer)
         .rotate()
@@ -284,18 +285,20 @@ exports.handler = async (event) => {
 
     let triggerStatus;
     if (trial) {
-      try {
-        const overhead = Buffer.byteLength(JSON.stringify(payloadFor({ base64: "", mimeType: "image/jpeg" })));
-        const large = await prepareLargeImage(imageBase64, LARGE_MAX_BYTES - overhead);
-        if (large) {
+      let sentDim = Infinity;   // never resend a size that is not smaller than the one that failed
+      for (const maxDim of HANDOFF_DIMS) {
+        try {
+          const overhead = Buffer.byteLength(JSON.stringify(payloadFor({ base64: "", mimeType: "image/jpeg" })));
+          const large = await prepareLargeImage(imageBase64, LARGE_MAX_BYTES - overhead, maxDim);
+          if (!large || large.dim >= sentDim) continue;
+          sentDim = large.dim;
           console.log(`Job ${jobId}: large input ${large.width}x${large.height} q${large.quality} (max ${large.dim})`);
           triggerStatus = await triggerBackground(payloadFor(large), siteUrl);
-          console.log(`Job ${jobId}: large input trigger status = ${triggerStatus}`);
-        } else {
-          console.warn(`Job ${jobId}: no large input fits — using standard input`);
+          console.log(`Job ${jobId}: ${large.dim}px trigger status = ${triggerStatus}`);
+          if (triggerStatus === 202) break;
+        } catch (err) {
+          console.warn(`Job ${jobId}: ${maxDim}px input failed (${err.message}) — stepping down`);
         }
-      } catch (err) {
-        console.warn(`Job ${jobId}: large input failed (${err.message}) — using standard input`);
       }
     }
 

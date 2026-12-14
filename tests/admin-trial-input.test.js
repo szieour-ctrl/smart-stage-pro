@@ -70,9 +70,17 @@ test("admin revision gets the larger image but not the vacant-staging rule", asy
   assert.doesNotMatch(jobs[0].prompt, /WALL CONTROLS:/);
 });
 
-test("a failed large hand-off falls back to the standard 768px input", async () => {
+test("a failed 1536px hand-off retries at 1152px", async () => {
   const { status, jobs } = await run({ user: "admin-1", kind: "stage", statuses: [500, 202] });
   assert.strictEqual(status, 200);
   assert.strictEqual(jobs.length, 2);
-  assert.strictEqual(jobs[1].width, 768);
+  assert.ok(jobs[1].width <= 1152 && jobs[1].width > 768, `width ${jobs[1].width}`);
+  assert.ok(jobs[1].width < jobs[0].width);
+});
+
+test("if both larger hand-offs fail it uses the standard 768px input", async () => {
+  const { status, jobs } = await run({ user: "admin-1", kind: "stage", statuses: [500, 500, 202] });
+  assert.strictEqual(status, 200);
+  assert.strictEqual(jobs.length, 3);
+  assert.strictEqual(jobs[2].width, 768);
 });

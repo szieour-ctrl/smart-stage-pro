@@ -56,6 +56,7 @@ The agent's short note: "${note.trim()}"
 
 Expand this into a clear, specific revision instruction the staging engine can act on directly. Rules:
 - Stay strictly within what the agent actually asked for — do not invent additional changes they didn't request.
+- Name the exact piece of furniture in every sentence that refers to it: coffee table, end table, dining table. Never write only "table" or "the table top".
 - Reference the design style and color palette naturally, so the revision stays visually consistent with the rest of the space, the way a stylist would phrase it — not as a checklist.
 - Keep it tight — 2-4 sentences, not a full paragraph of filler.
 - Write it as an instruction ("Please replace... add... maintain...") not a description of the room as it currently is.

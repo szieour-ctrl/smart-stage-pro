@@ -254,7 +254,7 @@ async function buildSBS(originalBase64, stagedBase64, address, roomName, tier, c
     // Sidebar
     { input: sidebarBuf,     top: HEADER_H,                        left: sideX },
     // QR code in sidebar
-    { input: qrBuffer,       top: HEADER_H + sidebarH - QR_SZ - 56, left: sideX + Math.round((SIDEBAR_W - QR_SZ) / 2) },
+    { input: qrBuffer,       top: HEADER_H + sidebarH - QR_SZ - 86, left: sideX + Math.round((SIDEBAR_W - QR_SZ) / 2) },
     // Notice strip
     { input: noticeBuf,      top: panelY + PANEL_H + PAD,         left: 0 },
     // Footer

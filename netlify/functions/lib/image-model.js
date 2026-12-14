@@ -3,7 +3,7 @@
 // Netlify variables (all optional; with none set every job stays on gpt-image-2, as before):
 //   OPENAI_IMAGE_MODEL        virtual staging jobs, for everyone
 //   STAGE_ADMIN_IMAGE_MODEL   virtual staging jobs, platform admins only (PLATFORM_ADMIN_USER_IDS), to test before switching everyone
-//   STAGE_IMAGE_COMPLEXITY    low | medium | high. Sent only to GPT-Image-2.6 models. Unset or unrecognised = low (platform admins' staging = medium).
+//   STAGE_IMAGE_COMPLEXITY    low | medium | high. Sent only to GPT-Image-2.6 models. Unset or unrecognised = low (platform admins' staging = high).
 //   STAGE_EDIT_IMAGE_MODEL    presets, declutter, AI Enhance, remove objects
 //   HERO_IMAGE_MODEL          Hero Shots
 // STAGE_QUALITY is separate and unchanged (read by stage-openai.js).
@@ -32,7 +32,7 @@ function imageSettingsFor(job, env = process.env) {
   if (/^gpt-image-2\.6-(flare|sunburst)/.test(model)) {
     const c = clean(env.STAGE_IMAGE_COMPLEXITY).toLowerCase();
     if (c && !COMPLEXITY.includes(c)) console.warn(`STAGE_IMAGE_COMPLEXITY "${c}" is not low, medium or high — using the default`);
-    complexity = COMPLEXITY.includes(c) ? c : isAdmin ? "medium" : "low";
+    complexity = COMPLEXITY.includes(c) ? c : isAdmin ? "high" : "low";
   }
   return { model, complexity };
 }

@@ -14,7 +14,9 @@
   .hr-frame:focus-visible{border-color:#ffd54a;}
   .hr-handle{position:absolute;width:32px;height:32px;display:flex;align-items:center;justify-content:center;}
   .hr-handle::after{content:'';width:14px;height:14px;background:#fff;border:1px solid #333;border-radius:2px;}
-  .hr-frame.hr-small .hr-handle{display:none;} /* too small for corners: drag to move, zoom or pinch to resize */
+  /* Small frame: corners would cover it, so keep one resize grip just outside it. */
+  .hr-frame.hr-small .hr-handle{display:none;}
+  .hr-frame.hr-small .hr-handle[data-corner=se]{display:flex;right:-30px!important;bottom:-30px!important;}
   .hr-side{flex:2 1 240px;min-width:0;display:flex;flex-direction:column;gap:8px;}
   .hr-side canvas{width:100%;aspect-ratio:3/2;background:#eee;border-radius:4px;}
   .hr-zoom{display:flex;align-items:center;gap:6px;font-size:.75rem;}

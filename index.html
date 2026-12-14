@@ -5829,6 +5829,9 @@ async function generateDraftCollage(roomId, sourceClean, selectedShots) {
 
   room.heroDetailShots = room.heroDetailShots || {};
   const previous = {}; // a retry must not lose the draft already paid for
+  // A purchased final is never overwritten: a new draft of that shot gets its own number.
+  let nextId = Math.max(0, ...Object.keys(room.heroDetailShots).map(Number), ...selectedShots.map(s => s.id));
+  selectedShots = selectedShots.map(s => /^final/.test(room.heroDetailShots[s.id]?.status || '') ? { ...s, id: ++nextId } : s);
   selectedShots.forEach(s => {
     previous[s.id] = room.heroDetailShots[s.id];
     const { draftBase64, validation, error, status, ...shot } = s;

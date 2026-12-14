@@ -56,12 +56,14 @@ test("admin staging sends a larger image under 240KB with the wall-controls rule
   assert.ok(jobs[0].width > 768, `width ${jobs[0].width}`);
   assert.ok(jobs[0].bytes <= 240000, `bytes ${jobs[0].bytes}`);
   assert.match(jobs[0].prompt, /WALL CONTROLS:/);
+  assert.match(jobs[0].prompt, /must sit fully above light switches, thermostats and outlets/);
+  assert.match(jobs[0].prompt, /A mounted TV covers any outlet box behind it/);
 });
 
 test("subscribers are unchanged: 768px input and no added rule", async () => {
   const { jobs } = await run({ user: "someone-else", kind: "stage" });
   assert.strictEqual(jobs[0].width, 768);
-  assert.doesNotMatch(jobs[0].prompt, /WALL CONTROLS:/);
+  assert.doesNotMatch(jobs[0].prompt, /WALL CONTROLS:|A mounted TV covers/);
 });
 
 test("admin revision gets the larger image but not the vacant-staging rule", async () => {

@@ -98,7 +98,11 @@ const HANDOFF_DIMS    = [1536, 1152];   // tried in this order before the standa
 const VACANT_KINDS    = new Set(["stage", "restage", "clean_stage"]);
 const WALL_CONTROLS_RULE =
   "WALL CONTROLS: Light switches, thermostats and other functional wall controls stay exactly where they are. " +
-  "Never hang pictures, mirrors or other wall decor over them.";
+  "Hung pictures, mirrors and decor must sit fully above light switches, thermostats and outlets so they remain usable in their current location. " +
+  "Resize the art, or the furniture below it, so the arrangement fits, such as a smaller picture centered over a console. " +
+  "Size all furniture and props to fit the available space.";
+const TV_COVER_RULE =
+  "A mounted TV covers any outlet box behind it; nothing behind the TV shows through the screen.";
 
 // Placed right after the style furnishing list (which ends before OUTPUT REQUIREMENTS).
 const OPTIONAL_PROPS_RULE =
@@ -284,7 +288,7 @@ exports.handler = async (event) => {
     const jobId = "oai-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
 
     const trial = isStagingAdmin(userId, kind);
-    const prompt = trial && VACANT_KINDS.has(kind) ? `${withOptionalProps(stagingPrompt)}\n\n${WALL_CONTROLS_RULE}` : stagingPrompt;
+    const prompt = trial && VACANT_KINDS.has(kind) ? `${withOptionalProps(stagingPrompt)}\n\n${WALL_CONTROLS_RULE}\n\n${TV_COVER_RULE}` : stagingPrompt;
     const payloadFor = (image) => ({
       jobId, imageBase64: image.base64, mimeType: image.mimeType, stagingPrompt: withTvRule(prompt, kind),
       quality: QUALITY,

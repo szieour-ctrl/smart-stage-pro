@@ -25,6 +25,7 @@
 const https = require("https");
 const { selfBase } = require("./lib/self-dispatch-lib");   // Nov 5, 2026: background jobs stay on the deploy that received the request
 const sharp = require("sharp");
+const { withTvRule } = require("./lib/tv-screen-rule");
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SERVICE_KEY  = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -38,7 +39,16 @@ const EXEMPT_IDS = new Set((process.env.STAGE_LIMIT_EXEMPT_USER_IDS || "").split
 // Compress image if needed — keeps payload under Netlify's 6MB limit
 // and reduces OpenAI processing time on large inputs
 // Target: max 1536px on longest side, max 1.5MB file size
-async function prepareImage(imageBase64, mimeType) {
+// 768px is the production input size. 1024px exists only for the controlled Hero Shot
+// comparison: a platform admin (PLATFORM_ADMIN_USER_IDS) can ask for it per request.
+const DEFAULT_INPUT_DIM = 768;
+function inputDimFor(userId, kind, ctx) {
+  const admins = (process.env.PLATFORM_ADMIN_USER_IDS || "").split(",").map(s => s.trim()).filter(Boolean);
+  return kind === "hero" && ctx && ctx.inputDim === 1024 && userId && admins.includes(userId)
+    ? 1024 : DEFAULT_INPUT_DIM;
+}
+
+async function prepareImage(imageBase64, mimeType, targetMaxDim = DEFAULT_INPUT_DIM) {
   const buffer = Buffer.from(imageBase64, "base64");
   const meta = await sharp(buffer).metadata();
   const sizeKB = Math.round(buffer.length / 1024);
@@ -48,8 +58,8 @@ async function prepareImage(imageBase64, mimeType) {
 
   // Netlify function-to-function payload limit is ~300KB
   // Target: max 1024px longest side, max 200KB — ensures payload stays under 280KB
-  const TARGET_MAX_DIM = 768;  // Background function payload limit ~100KB — keep well under
-  const TARGET_MAX_KB  = 80;
+  const TARGET_MAX_DIM = targetMaxDim;  // Background function payload limit ~100KB — keep well under
+  const TARGET_MAX_KB  = targetMaxDim > DEFAULT_INPUT_DIM ? 150 : 80;
 
   const needsResize = maxDim > TARGET_MAX_DIM || sizeKB > TARGET_MAX_KB;
   const hasAlpha    = meta.hasAlpha || meta.channels === 4;
@@ -216,7 +226,7 @@ exports.handler = async (event) => {
     console.log(`Using trigger URL base: ${siteUrl}`);
 
     // Compress if large — protects against subscriber uploading 10MB photos
-    const { base64: readyBase64, mimeType: readyMime } = await prepareImage(imageBase64, mimeType);
+    const { base64: readyBase64, mimeType: readyMime } = await prepareImage(imageBase64, mimeType, inputDimFor(userId, kind, ctx));
 
     const jobId = "oai-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
 
@@ -224,7 +234,7 @@ exports.handler = async (event) => {
     let triggerStatus;
     for (let attempt = 1; attempt <= 3; attempt++) {
       triggerStatus = await triggerBackground({
-        jobId, imageBase64: readyBase64, mimeType: readyMime, stagingPrompt,
+        jobId, imageBase64: readyBase64, mimeType: readyMime, stagingPrompt: withTvRule(stagingPrompt),
         quality: QUALITY,
         userId, authed: !!userId, kind, projectId, imageKey,
       }, siteUrl);

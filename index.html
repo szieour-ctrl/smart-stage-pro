@@ -391,6 +391,8 @@ body{font-family:'DM Sans',sans-serif;background:var(--cream);color:var(--ink);m
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.90.0/dist/umd/supabase.min.js"></script>
 <script src="/ssp-public-config.js"></script>  <!-- Supabase config per deployment (Nov 5, 2026) -->
+<script src="/hero-framing.js"></script>  <!-- Hero Shot composition geometry -->
+<script src="/hero-refine.js"></script>   <!-- Hero Shot "Refine Composition" dialog -->
 <script src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js"></script>
 <script>
 // MOBILE DEBUG CONSOLE (added this session) — lets Sam see real console.log/
@@ -5554,20 +5556,29 @@ async function applyPreset(roomId, presetKey, enhId) {
 //
 // REPLACES the single-step version from the previous round entirely.
 
-async function openHeroShotMapModal(roomId) {
+async function openHeroShotMapModal(roomId, reanalyze) {
   const room = SESSION.rooms.find(r => r.id === roomId);
   if (!room) return;
   const sourceClean = room.presetCleanBase64 || room.stagedCleanBase64 || room.stagedBase64;
   if (!sourceClean) { showToast('No staged draft found — stage this room first.', 'error'); return; }
 
+  // Reuse the last analysis of this exact image, so manual framing is not lost.
+  if (!reanalyze && room.heroSelection && room.heroSelection.source === sourceClean) {
+    renderHeroShotMapUI(roomId, sourceClean, room.heroSelection);
+    return;
+  }
+
   showToast('Analyzing staged image for hero shot opportunities…', '');
 
-  let detection;
+  let detection, size;
   try {
+    size = await heroImageSize(sourceClean);
+    // Coordinates come back as fractions, so a smaller upload copy is safe.
+    const upload = await compressImageForUpload(sourceClean, 'image/jpeg');
     const res = await fetch('/.netlify/functions/detect-hero-shots', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ imageBase64: sourceClean, mimeType: 'image/jpeg' }),
+      body: JSON.stringify({ imageBase64: upload.base64, mimeType: upload.mimeType }),
     });
     detection = await res.json();
     if (!res.ok || !Array.isArray(detection.hero_shots)) {
@@ -5583,13 +5594,70 @@ async function openHeroShotMapModal(roomId) {
     return;
   }
 
-  renderHeroShotMapUI(roomId, sourceClean, detection);
+  room.heroSelection = buildHeroSelection(room, sourceClean, detection, size);
+  renderHeroShotMapUI(roomId, sourceClean, room.heroSelection);
+}
+
+function heroImageSize(base64) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve({ w: img.naturalWidth, h: img.naturalHeight });
+    img.onerror = () => reject(new Error('Could not read the staged image'));
+    img.src = 'data:image/jpeg;base64,' + base64;
+  });
+}
+
+// Keeps what Vision saw (framing.vision), what SSP recommends (framing.aiCapture)
+// and what the subscriber chose (framing.userCapture) as three separate things.
+function buildHeroSelection(room, sourceClean, detection, size) {
+  // Number after any existing shots so a new analysis never overwrites a paid draft or final.
+  const offset = Math.max(0, ...Object.keys(room.heroDetailShots || {}).map(Number));
+  const shots = detection.hero_shots.map(s => {
+    const vision = { subject: s.subject_bbox || s.bbox, context: s.context_bbox || null, focal: s.focal_point || null };
+    const ai = HeroFraming.computeCapture(s, size.w, size.h);
+    return { ...s, id: s.id + offset, capture: ai.box, framing: { vision, aiCapture: ai.box, userCapture: null, imageW: size.w, imageH: size.h } };
+  });
+  return { source: sourceClean, room_type: detection.room_type, size, shots };
+}
+
+// The exact source pixels inside the capture frame — cut in the browser, at full
+// source resolution, identical to the Refine Composition preview.
+function cropHeroCapture(base64, box) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const p = HeroFraming.toPixels(box, img.naturalWidth, img.naturalHeight);
+      const canvas = document.createElement('canvas');
+      canvas.width = p.w;
+      canvas.height = p.h;
+      canvas.getContext('2d').drawImage(img, p.x, p.y, p.w, p.h, 0, 0, p.w, p.h);
+      resolve(canvas.toDataURL('image/jpeg', 0.95).split(',')[1]);
+    };
+    img.onerror = () => reject(new Error('Crop failed'));
+    img.src = 'data:image/jpeg;base64,' + base64;
+  });
+}
+
+function setHeroUserCapture(shot, box) {
+  const ai = shot.framing.aiCapture;
+  const same = ['x', 'y', 'w', 'h'].every(k => Math.abs(box[k] - ai[k]) < 0.002);
+  shot.framing.userCapture = same ? null : box;
+  shot.capture = same ? ai : box;
+}
+
+function heroFramingNote(shot) {
+  const f = shot.framing;
+  const fits = HeroFraming.contains(shot.capture, f.vision.subject, f.imageW, f.imageH);
+  return [
+    f.userCapture ? 'Your framing.' : '',
+    fits ? '' : (f.userCapture ? 'Cuts into the detected subject.' : 'The subject does not fit a 3:2 frame — check the framing.'),
+  ].filter(Boolean).join(' ');
 }
 
 const _CAG_BOX_COLORS = ['#e94f37','#2a6bab','#3aa76d','#e0a800','#8a4fd1','#d15fa8','#4fb8d1','#c97b3a','#5f7fd1','#a3a83a'];
 
 function renderHeroShotMapUI(roomId, sourceClean, detection) {
-  const shots = detection.hero_shots;
+  const shots = detection.shots;
 
   const overlay = document.createElement('div');
   overlay.id = 'cag-heromap-overlay';
@@ -5615,7 +5683,7 @@ function renderHeroShotMapUI(roomId, sourceClean, detection) {
     shots.forEach((s, i) => {
       const color = _CAG_BOX_COLORS[i % _CAG_BOX_COLORS.length];
       const b = document.createElement('div');
-      b.style.cssText = `position:absolute;left:${s.bbox.x*w}px;top:${s.bbox.y*h}px;width:${s.bbox.w*w}px;height:${s.bbox.h*h}px;border:2px solid ${color};box-sizing:border-box;`;
+      b.style.cssText = `position:absolute;left:${s.capture.x*w}px;top:${s.capture.y*h}px;width:${s.capture.w*w}px;height:${s.capture.h*h}px;border:2px solid ${color};box-sizing:border-box;`;
       const label = document.createElement('div');
       label.textContent = s.id;
       label.style.cssText = `position:absolute;top:-2px;left:-2px;background:${color};color:#fff;font-size:0.7rem;font-weight:700;padding:2px 6px;border-radius:2px;`;
@@ -5640,21 +5708,40 @@ function renderHeroShotMapUI(roomId, sourceClean, detection) {
   const title = document.createElement('div');
   title.innerHTML = `<div style="font-size:1rem;font-weight:600;">Hero Shot Selector</div>
     <div style="font-size:0.75rem;color:var(--muted);margin-top:2px;">${detection.room_type || ''} — recommended shots preselected.</div>
-    <div style="font-size:0.7rem;color:var(--muted);margin-top:4px;">Drafts are 1 credit total for this whole batch. You only pay per-shot to unlock a full-resolution final.</div>`;
+    <div style="font-size:0.7rem;color:var(--muted);margin-top:4px;">The boxes show exactly what each shot will capture. Drafts are 1 credit total for this whole batch. You only pay per-shot to unlock a full-resolution final.</div>`;
   right.appendChild(title);
 
   const list = document.createElement('div');
   list.style.cssText = 'display:flex;flex-direction:column;gap:6px;max-height:50vh;overflow:auto;';
+  const similar = HeroFraming.findSimilar(shots);
   shots.forEach((s, i) => {
     const color = _CAG_BOX_COLORS[i % _CAG_BOX_COLORS.length];
-    const row = document.createElement('label');
-    row.style.cssText = 'display:flex;align-items:flex-start;gap:8px;padding:8px;border:1px solid var(--border);border-radius:4px;cursor:pointer;';
-    row.innerHTML = `<input type="checkbox" data-shot-id="${s.id}" ${s.confidence === 'high' ? 'checked' : ''} style="margin-top:2px;">
+    const row = document.createElement('div');
+    row.style.cssText = 'padding:8px;border:1px solid var(--border);border-radius:4px;';
+    const preselect = s.confidence === 'high' && !similar[s.id];
+    row.innerHTML = `<label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;">
+      <input type="checkbox" data-shot-id="${s.id}" ${preselect ? 'checked' : ''} style="margin-top:2px;">
       <span style="width:10px;height:10px;border-radius:50%;background:${color};display:inline-block;margin-top:4px;flex-shrink:0;"></span>
       <span>
         <div style="font-weight:600;font-size:0.85rem;">${s.id}. ${s.name} <span style="font-weight:400;font-size:0.7rem;color:var(--muted);">(${s.confidence})</span></div>
         <div style="font-size:0.72rem;color:var(--muted);">${s.reason}</div>
-      </span>`;
+        ${similar[s.id] ? `<div style="font-size:0.7rem;color:#7a6000;">Similar to shot ${similar[s.id]} — tick it if you want both.</div>` : ''}
+        <div class="hero-framing-note" style="font-size:0.7rem;color:#7a6000;">${heroFramingNote(s)}</div>
+      </span></label>
+      <button type="button" class="btn btn-outline btn-sm hero-refine-btn" data-refine-id="${s.id}" style="margin-top:6px;">Refine Composition</button>`;
+    row.querySelector('.hero-refine-btn').onclick = () => HeroRefine.open({
+      src: 'data:image/jpeg;base64,' + sourceClean,
+      title: s.name,
+      box: s.capture,
+      aiBox: s.framing.aiCapture,
+      onConfirm: box => {
+        setHeroUserCapture(s, box);
+        row.querySelector('.hero-framing-note').textContent = heroFramingNote(s);
+        row.querySelector('input').checked = true;
+        updateGenLabel();
+        drawBoxes();
+      },
+    });
     list.appendChild(row);
   });
   right.appendChild(list);
@@ -5664,6 +5751,9 @@ function renderHeroShotMapUI(roomId, sourceClean, detection) {
   const cancelBtn = document.createElement('button');
   cancelBtn.className = 'btn btn-ghost btn-sm';
   cancelBtn.textContent = 'Cancel';
+  const againBtn = document.createElement('button');
+  againBtn.className = 'btn btn-ghost btn-sm';
+  againBtn.textContent = 'Analyze again';
   const genBtn = document.createElement('button');
   genBtn.className = 'btn btn-primary btn-sm';
   function updateGenLabel() {
@@ -5674,6 +5764,7 @@ function renderHeroShotMapUI(roomId, sourceClean, detection) {
   list.addEventListener('change', updateGenLabel);
   updateGenLabel();
   footer.appendChild(cancelBtn);
+  footer.appendChild(againBtn);
   footer.appendChild(genBtn);
   right.appendChild(footer);
 
@@ -5694,7 +5785,8 @@ function renderHeroShotMapUI(roomId, sourceClean, detection) {
     img.onload = drawBoxes;
   }
 
-  function closeModal() { document.body.removeChild(overlay); }
+  function closeModal() { window.removeEventListener('resize', drawBoxes); document.body.removeChild(overlay); }
+  againBtn.onclick = () => { closeModal(); openHeroShotMapModal(roomId, true); };
   cancelBtn.onclick = closeModal;
   genBtn.onclick = async () => {
     const selectedIds = Array.from(list.querySelectorAll('input[type=checkbox]:checked')).map(el => parseInt(el.dataset.shotId));
@@ -5736,25 +5828,17 @@ async function generateDraftCollage(roomId, sourceClean, selectedShots) {
   }
 
   room.heroDetailShots = room.heroDetailShots || {};
+  const previous = {}; // a retry must not lose the draft already paid for
   selectedShots.forEach(s => {
-    room.heroDetailShots[s.id] = { status: 'draft_processing', ...s };
+    previous[s.id] = room.heroDetailShots[s.id];
+    const { draftBase64, validation, error, status, ...shot } = s;
+    room.heroDetailShots[s.id] = { ...shot, sourceClean, status: 'draft_processing' };
   });
   renderRoomQueue();
 
   for (const shot of selectedShots) {
     try {
-      const cropRes = await fetch('/.netlify/functions/crop-and-upscale-image', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          imageBase64: sourceClean,
-          mimeType: 'image/jpeg',
-          crop: { x: shot.bbox.x, y: shot.bbox.y, width: shot.bbox.w, height: shot.bbox.h },
-          scaleFactor: 1,
-        }),
-      });
-      const cropData = await cropRes.json();
-      if (!cropRes.ok || !cropData.croppedUpscaledBase64) throw new Error(cropData.error || 'Crop failed');
+      const cropBase64 = await cropHeroCapture(sourceClean, shot.capture);
 
       const ct = shot.camera_technique || {};
       // PRECEDENCE FIX (July 2026 — rule-mismatch investigation): the rule catalog's
@@ -5769,31 +5853,82 @@ async function generateDraftCollage(roomId, sourceClean, selectedShots) {
         `This is a cropped detail from an already-staged real estate photo. Render ONLY what is ` +
         `actually visible in this crop — do not add, move, or relocate any fixture, material, ` +
         `furniture, or decor. The ground-truth description of what's actually in this crop is: ` +
-        `${shot.reason}\n\n` +
-        `Apply this photographic direction for camera angle, lens, lighting, and depth of field ONLY — ` +
+        `${shot.reason}\n` +
+        `If that description mentions anything that is not visible in this crop, do not add it.\n\n` +
+        `Keep the camera viewpoint and framing exactly as this crop shows them. ` +
+        `Apply this photographic direction for lens, lighting, and depth of field ONLY — ` +
         `these describe HOW to shoot it, not WHAT is in it. If any wording below conflicts with the ` +
         `ground-truth description above (e.g. implies a different fixture location or layout), the ` +
-        `ground-truth description above always wins: camera angle — ${ct.camera_angle || 'as shown'}; ` +
-        `lens feel — ${ct.lens_feel || 'natural'}; general framing style — ${ct.composition || 'as framed'}; ` +
+        `ground-truth description above always wins: ` +
+        `lens feel — ${ct.lens_feel || 'natural'}; ` +
         `depth of field — ${ct.depth_of_field || 'natural'}; lighting — ${ct.lighting || 'as shown'}.\n\n` +
         `Constraints: ${(shot.render_constraints || []).join('; ')}.\n` +
         `Do not: ${(shot.disallow || []).join('; ')}.`;
 
-      const result = await callStageAPI(cropData.croppedUpscaledBase64, 'image/jpeg', groundedPrompt, 'low', stageCtx('hero', roomId));
+      // ?heroInput=1024 is the controlled input-size comparison; the server honors it for platform admins only.
+      const heroCtx = stageCtx('hero', roomId);
+      if (new URLSearchParams(location.search).get('heroInput') === '1024') heroCtx.inputDim = 1024;
+      const result = await callStageAPI(cropBase64, 'image/jpeg', groundedPrompt, 'low', heroCtx);
       if (!result) throw new Error('Draft rendering failed — no image returned');
 
       room.heroDetailShots[shot.id] = {
         ...room.heroDetailShots[shot.id],
         status: 'draft',
         draftBase64: result.clean,
+        validation: { state: 'checking', issues: [] },
       };
       renderRoomQueue();
+      validateHeroDraft(roomId, shot.id, cropBase64, result.clean, `${shot.name} — ${shot.reason}`);
     } catch (err) {
-      room.heroDetailShots[shot.id] = { ...room.heroDetailShots[shot.id], status: 'error', error: err.message };
+      room.heroDetailShots[shot.id] = previous[shot.id] && previous[shot.id].draftBase64
+        ? previous[shot.id]
+        : { ...room.heroDetailShots[shot.id], status: 'error', error: err.message };
       renderRoomQueue();
+      showToast(`${shot.name} error: ${err.message}`, 'error');
     }
   }
   showToast(`✓ Draft collage ready for ${room.roomName}.`, 'success');
+}
+
+// Checks a new draft against its crop. Only flags: never regenerates, retries or charges.
+async function validateHeroDraft(roomId, shotId, sourceBase64, resultBase64, subject) {
+  let validation = { state: 'unchecked', issues: [] };
+  try {
+    const source = await compressImageForUpload(sourceBase64, 'image/jpeg', 1024, 300);
+    const draft = await compressImageForUpload(resultBase64, 'image/jpeg', 1024, 300);
+    const res = await fetch('/.netlify/functions/validate-hero-shot', {
+      method: 'POST',
+      headers: authJsonHeaders(),
+      body: JSON.stringify({ sourceBase64: source.base64, resultBase64: draft.base64, subject }),
+    });
+    const data = await res.json();
+    if (res.ok && typeof data.passed === 'boolean') {
+      validation = { state: data.passed ? 'passed' : 'flagged', issues: data.issues || [] };
+    }
+  } catch (err) {
+    console.warn('Hero shot check unavailable:', err.message);
+  }
+  const shot = SESSION.rooms.find(r => r.id === roomId)?.heroDetailShots?.[shotId];
+  if (!shot || shot.draftBase64 !== resultBase64) return; // replaced meanwhile
+  shot.validation = validation;
+  renderRoomQueue();
+}
+
+function refineAndRetryHeroShot(roomId, shotId) {
+  const shot = SESSION.rooms.find(r => r.id === roomId)?.heroDetailShots?.[shotId];
+  if (!shot?.sourceClean || !shot.framing) return;
+  HeroRefine.open({
+    src: 'data:image/jpeg;base64,' + shot.sourceClean,
+    title: shot.name,
+    box: shot.capture,
+    aiBox: shot.framing.aiCapture,
+    confirmLabel: 'Generate new draft (1 credit)',
+    onConfirm: box => {
+      const next = { ...shot, framing: { ...shot.framing } };
+      setHeroUserCapture(next, box);
+      generateDraftCollage(roomId, shot.sourceClean, [next]);
+    },
+  });
 }
 
 // ── Preview modal — opened on thumbnail click instead of downloading directly ──
@@ -5829,6 +5964,17 @@ function openHeroShotPreview(roomId, shotId) {
   info.textContent = `${shot.name} — ${(shot.camera_technique||{}).composition || ''}`;
   panel.appendChild(info);
 
+  if (!isFinal && shot.validation) {
+    const check = document.createElement('div');
+    check.style.cssText = 'font-size:0.75rem;text-align:center;max-width:500px;';
+    const v = shot.validation;
+    check.textContent = v.state === 'flagged' ? 'Check this draft before you buy the final: ' + v.issues.join(' ')
+      : v.state === 'checking' ? 'Checking this draft…'
+      : v.state === 'unchecked' ? 'This draft could not be checked automatically.' : '';
+    if (v.state === 'flagged') check.style.color = '#a03030';
+    panel.appendChild(check);
+  }
+
   const footer = document.createElement('div');
   footer.style.cssText = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center;';
 
@@ -5853,6 +5999,13 @@ function openHeroShotPreview(roomId, shotId) {
       await generateHeroShotFinal(roomId, shotId, quality);
     };
     footer.appendChild(finalBtn);
+    if (shot.sourceClean) {
+      const retryBtn = document.createElement('button');
+      retryBtn.className = 'btn btn-outline btn-sm';
+      retryBtn.textContent = 'Refine Composition & retry';
+      retryBtn.onclick = () => { document.body.removeChild(overlay); refineAndRetryHeroShot(roomId, shotId); };
+      footer.appendChild(retryBtn);
+    }
   }
 
   const closeBtn = document.createElement('button');
@@ -6125,6 +6278,7 @@ async function attachHeroShotToProject(finalBase64, room, shot, shotId) {
             // room-group merging (not a Claude Vision guess).
             isHeroShot: true,
             parentRoomLabel: room.roomName || 'Room',
+            heroFraming: shot.framing || null, // Vision coordinates and subscriber framing, kept separately
           }
         })
       });
@@ -6218,6 +6372,7 @@ function renderCinematicAssetPanel(roomId) {
       return `<div class="result-img-wrap" style="position:relative;cursor:pointer;" onclick="openHeroShotPreview('${roomId}','${shotId}')">
         <img src="data:image/jpeg;base64,${shot.draftBase64}" title="Click to preview" />
         <div style="position:absolute;top:4px;left:4px;background:rgba(0,0,0,0.65);color:#fff;font-size:0.6rem;font-weight:700;padding:2px 6px;border-radius:2px;">DRAFT</div>
+        ${shot.validation?.state === 'flagged' ? '<div style="position:absolute;top:4px;right:4px;background:#a03030;color:#fff;font-size:0.6rem;font-weight:700;padding:2px 6px;border-radius:2px;">CHECK</div>' : ''}
         <div style="position:absolute;bottom:4px;left:4px;right:4px;background:rgba(0,0,0,0.55);color:#fff;font-size:0.6rem;padding:2px 4px;border-radius:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${shot.name}</div>
       </div>`;
     }
@@ -6237,6 +6392,7 @@ function renderCinematicAssetPanel(roomId) {
 
     return `<div class="result-img-wrap" style="display:flex;flex-direction:column;align-items:center;justify-content:center;background:#fff8e7;min-height:110px;border:1px solid #f0d080;border-radius:3px;gap:4px;padding:8px;text-align:center;">
       <span style="font-size:0.65rem;color:#7a6000;">${shot.name || 'Shot'} failed</span>
+      ${shot.sourceClean ? `<button class="btn btn-outline btn-sm" style="font-size:0.6rem;" onclick="refineAndRetryHeroShot('${roomId}','${shotId}')">Refine &amp; retry</button>` : ''}
     </div>`;
   }).join('');
 

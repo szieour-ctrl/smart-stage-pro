@@ -19,6 +19,7 @@
 // env var name (ANTHROPIC_API_KEY) confirmed against declutter-prompt-background.js,
 // which uses the same one.
 
+const HeroFraming = require("../../hero-framing");
 const https = require("https");
 
 // Condensed from Smart Stage PRO™ Hero Shot Photographer-Direction Rules v1.
@@ -81,7 +82,7 @@ function callClaudeVision(imageBase64, mimeType, apiKey) {
     // (invented window/sink) already mitigated with the window_visible gate below.
     // Same escalation reasoning as declutter-prompt-background.js: real product-
     // quality stakes since this drives what GPT Image 2 actually renders.
-    max_tokens: 2048,
+    max_tokens: 3000,
     messages: [{
       role: "user",
       content: [
@@ -92,7 +93,11 @@ function callClaudeVision(imageBase64, mimeType, apiKey) {
           "IMPORTANT FRAMING NOTE — read carefully, this depends on shot type:\n" +
           "For WIDE/ROOM shots (R01 Room Master, R02 Open Plan Lifestyle, R03 Foreground Depth): do not cluster your suggested crops toward the ceiling or upper portion of the frame — there is rarely anything worth featuring on blank ceiling. Bias these bboxes toward the foreground and floor-level two-thirds of the image, where furniture, fixtures, cabinetry, and staged assets actually are.\n" +
           "For FIXTURE/DETAIL shots where the fixture itself is mounted at or near the ceiling or extends toward the top of the frame — R11 Fixture Detail (chandeliers, pendant lights, ceiling fans, sconces mounted high), and any shot of a tall or arched window (R12, R01) — the OPPOSITE applies: the bbox MUST fully contain the entire fixture or window, including its topmost point, even if that means a y-origin near 0. A cropped-off chandelier, a pendant light cut off above the shade, or an arched window with the arch cut off is a failed shot, not a well-composed one. Never sacrifice showing the complete subject to satisfy a 'avoid the ceiling' bias — that bias only applies to wide/room shots, never to a shot whose entire purpose is that specific fixture.\n\n" +
-          "GENERAL RULE: whatever the primary subject of a suggested shot is (a fixture, a window, an island, a furniture grouping), the bbox must fully contain that subject with reasonable margin on all sides — never crop through the middle of the actual subject the rule calls for.\n\n" +
+          "SUBJECT, CONTEXT AND FOCAL POINT — report these separately; you are locating things, not choosing the final photo frame (the application composes the 3:2 photograph itself):\n" +
+          "- subject_bbox: tight around the COMPLETE primary subject only (for a fireplace, the mantel and firebox, not the whole wall it sits on). Never cut through the subject.\n" +
+          "- context_bbox: the subject plus the nearby architecture that makes it read well (built-ins, window frame, ceiling detail). Same as subject_bbox if nothing adds to it.\n" +
+          "- focal_point: the single point inside the subject a viewer's eye should land on.\n" +
+          "- subject_key: a short lowercase noun for the physical thing featured (\"fireplace\", \"sliding-door\", \"kitchen-island\"). Two shots featuring the same thing must use the same subject_key.\n\n" +
           "RULE CATALOG (select the single best-fitting rule_id for each suggested shot by name/use_when; do not invent new rule_ids):\n" + rulesJson + "\n\n" +
           "Return ONLY valid JSON, no other text, no markdown fences, no explanation. Keep each field SHORT — reason must be one short sentence, not a paragraph. Exact shape:\n" +
           "{\n" +
@@ -103,13 +108,16 @@ function callClaudeVision(imageBase64, mimeType, apiKey) {
           '      "rule_id": "<one rule_id from the catalog above>",\n' +
           '      "name": "<short user-facing shot name>",\n' +
           '      "confidence": "high" | "medium" | "low",\n' +
-          '      "bbox": { "x": <0-1>, "y": <0-1>, "w": <0-1>, "h": <0-1> },\n' +
-          '      "window_visible": <true if a window is actually visible within this specific bbox crop, false otherwise — a forced explicit judgment, do not default to true>,\n' +
+          '      "subject_key": "<short lowercase noun>",\n' +
+          '      "subject_bbox": { "x": <0-1>, "y": <0-1>, "w": <0-1>, "h": <0-1> },\n' +
+          '      "context_bbox": { "x": <0-1>, "y": <0-1>, "w": <0-1>, "h": <0-1> },\n' +
+          '      "focal_point": { "x": <0-1>, "y": <0-1> },\n' +
+          '      "window_visible": <true if a window is actually visible within this specific context_bbox, false otherwise — a forced explicit judgment, do not default to true>,\n' +
           '      "reason": "<one short sentence: what specific materials/colors/objects are visible in this crop>"\n' +
           "    }\n" +
           "  ]\n" +
           "}\n\n" +
-          "bbox values are fractions of the image width/height (0-1), x/y is the top-left corner. Only suggest a shot where its rule's use_when condition is clearly satisfied by what is actually visible. Suggest between 3 and 8 hero shots — fewer, well-chosen shots are better than many marginal ones."
+          "All coordinates are fractions of the image width/height (0-1), x/y is the top-left corner. Only suggest a shot where its rule's use_when condition is clearly satisfied by what is actually visible. Suggest between 3 and 8 hero shots — fewer, well-chosen shots are better than many marginal ones."
         }
       ]
     }]
@@ -144,6 +152,17 @@ function callClaudeVision(imageBase64, mimeType, apiKey) {
     req.write(body);
     req.end();
   });
+}
+
+// bbox stays in the response as the subject box, so anything reading the old
+// shape keeps working. Shots with no usable subject area are dropped.
+function normalizeGeometry(heroShots) {
+  return heroShots.map(shot => {
+    const subject = HeroFraming.cleanBox(shot.subject_bbox) || HeroFraming.cleanBox(shot.bbox);
+    if (!subject) return null;
+    const context = HeroFraming.cleanBox(shot.context_bbox);
+    return { ...shot, bbox: subject, subject_bbox: subject, context_bbox: context };
+  }).filter(Boolean).map((shot, i) => ({ ...shot, id: i + 1 }));
 }
 
 // Attaches the full camera_technique/disallow from the matched rule — done
@@ -230,7 +249,7 @@ exports.handler = async (event) => {
       parsed.hero_shots.map(s => ({ id: s.id, rule_id: s.rule_id, name: s.name, reason: s.reason, window_visible: s.window_visible, confidence: s.confidence }))
     ));
 
-    parsed.hero_shots = gateWindowClaims(parsed.hero_shots);
+    parsed.hero_shots = gateWindowClaims(normalizeGeometry(parsed.hero_shots));
     parsed.hero_shots = enrichWithRuleData(parsed.hero_shots);
 
     console.log(`detect-hero-shots: ${parsed.hero_shots.length} shots suggested for ${parsed.room_type}`);

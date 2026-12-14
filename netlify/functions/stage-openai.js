@@ -135,9 +135,12 @@ function countUsage(query) {
 }
 
 async function triggerBackground(payload, siteUrl) {
+  // Hero Shot has its own renderer so the staging header never reaches it.
   const body = Buffer.from(JSON.stringify(payload));
   console.log(`Triggering background: payload ${Math.round(body.length / 1024)}KB`);
-  const url = new URL(`${siteUrl}/.netlify/functions/stage-openai-background`);
+  const url = new URL(payload.kind === "hero"
+    ? `${siteUrl}/.netlify/functions/hero-openai-background`
+    : `${siteUrl}/.netlify/functions/stage-openai-background`);
   const headers = {
     "Content-Type": "application/json",
     "Content-Length": body.length,
@@ -180,7 +183,12 @@ exports.handler = async (event) => {
 
   try {
     // NOTE: `quality` in the request body is deliberately ignored — see header comment.
-    const { imageBase64, mimeType, stagingPrompt, ctx } = JSON.parse(event.body);
+    const { imageBase64, mimeType, stagingPrompt, ctx, dryRun } = JSON.parse(event.body);
+    // Non-generative check of the input size this caller would get. Starts no job.
+    if (dryRun) {
+      const caller = await verifyJWT(event.headers?.authorization || event.headers?.Authorization);
+      return { statusCode: 200, headers, body: JSON.stringify({ dryRun: true, inputDim: inputDimFor(caller && caller.id, ctx && ctx.kind, ctx) }) };
+    }
     if (!imageBase64)   return { statusCode: 400, headers, body: JSON.stringify({ error: "Missing imageBase64" }) };
     if (!stagingPrompt) return { statusCode: 400, headers, body: JSON.stringify({ error: "Missing stagingPrompt" }) };
 
@@ -234,7 +242,7 @@ exports.handler = async (event) => {
     let triggerStatus;
     for (let attempt = 1; attempt <= 3; attempt++) {
       triggerStatus = await triggerBackground({
-        jobId, imageBase64: readyBase64, mimeType: readyMime, stagingPrompt: withTvRule(stagingPrompt),
+        jobId, imageBase64: readyBase64, mimeType: readyMime, stagingPrompt: withTvRule(stagingPrompt, kind),
         quality: QUALITY,
         userId, authed: !!userId, kind, projectId, imageKey,
       }, siteUrl);

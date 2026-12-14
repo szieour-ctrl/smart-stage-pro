@@ -252,12 +252,14 @@ exports.handler = async (event) => {
     // judgment, before the fixed catalog's composition/camera_technique gets
     // bolted on and before the window-claim gate runs.
     console.log("detect-hero-shots: RAW pre-enrichment picks:", JSON.stringify(
-      parsed.hero_shots.map(s => ({ id: s.id, rule_id: s.rule_id, name: s.name, reason: s.reason, window_visible: s.window_visible, confidence: s.confidence }))
+      parsed.hero_shots.map(s => ({ id: s.id, rule_id: s.rule_id, subject_key: s.subject_key, subject_bbox: s.subject_bbox, context_bbox: s.context_bbox, focal_point: s.focal_point, name: s.name, reason: s.reason, window_visible: s.window_visible, confidence: s.confidence }))
     ));
 
     parsed.hero_shots = gateWindowClaims(normalizeGeometry(parsed.hero_shots));
     parsed.hero_shots = enrichWithRuleData(parsed.hero_shots);
 
+    parsed.usage = result.usage || null;
+    console.log(`HERO_DETECT_USAGE ${JSON.stringify(parsed.usage)}`);
     console.log(`detect-hero-shots: ${parsed.hero_shots.length} shots suggested for ${parsed.room_type}`);
     return { statusCode: 200, headers, body: JSON.stringify(parsed) };
 

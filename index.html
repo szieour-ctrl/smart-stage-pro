@@ -5595,6 +5595,7 @@ async function openHeroShotMapModal(roomId, reanalyze) {
   }
 
   room.heroSelection = buildHeroSelection(room, sourceClean, detection, size);
+  room.heroSelection.usage = detection.usage || null; // token counts, for cost records
   renderHeroShotMapUI(roomId, sourceClean, room.heroSelection);
 }
 
@@ -5854,7 +5855,7 @@ async function generateDraftCollage(roomId, sourceClean, selectedShots) {
       // as a description of what's physically present or where fixtures are located.
       const groundedPrompt =
         `This is a cropped detail from an already-staged real estate photo. This is NOT a staging task: ` +
-        `the room is finished, so add no furniture or decor, whatever any general staging instruction says. Render ONLY what is ` +
+        `the room is finished, so add no furniture or decor. Render ONLY what is ` +
         `actually visible in this crop — do not add, move, or relocate any fixture, material, ` +
         `furniture, or decor. The ground-truth description of what's actually in this crop is: ` +
         `${shot.reason}\n` +

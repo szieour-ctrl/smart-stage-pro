@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const F = require('../hero-framing');
-const { TV_SCREEN_RULE, withTvRule } = require('../netlify/functions/lib/tv-screen-rule');
+const { TV_SCREEN_RULE, HERO_TV_RULE, withTvRule } = require('../netlify/functions/lib/tv-screen-rule');
 const { parseVerdict, qaRecord, handler: validateHandler } = require('../netlify/functions/validate-hero-shot');
 
 const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
@@ -85,8 +85,30 @@ test('TV rule: new screens off, existing screens preserved, appended to every st
   assert.match(TV_SCREEN_RULE, /already visible in the source photograph must keep its screen/);
   assert.ok(withTvRule('Stage it.').startsWith('Stage it.'));
   const src = fs.readFileSync(path.join(__dirname, '../netlify/functions/stage-openai.js'), 'utf8');
-  assert.match(src, /stagingPrompt: withTvRule\(stagingPrompt\)/);
+  assert.match(src, /stagingPrompt: withTvRule\(stagingPrompt, kind\)/);
+  assert.ok(withTvRule('x', 'hero').endsWith(HERO_TV_RULE) && !/add/i.test(HERO_TV_RULE));
   assert.match(src, /const DEFAULT_INPUT_DIM = 768;/);
+});
+
+test('Hero Shot never receives the staging header; every other job is unchanged', () => {
+  const read = n => fs.readFileSync(path.join(__dirname, '../netlify/functions', n), 'utf8');
+  const staging = read('stage-openai-background.js'), hero = read('hero-openai-background.js');
+  assert.doesNotMatch(hero, /Stage furniture|virtual staging assistant|adds furniture/i);
+  assert.match(hero, /This is not a staging or decorating task/);
+  assert.match(hero, /IMMUTABLE LOCK/);
+  assert.match(hero, /HERO_HEADER \+ prompt/);
+  assert.match(staging, /Stage furniture and decor ONLY/);
+  // identical apart from the header
+  const code = s => (s.slice(s.indexOf('const https'), s.search(/(\/\/[^\n]*\n)*const (AB723|HERO)_HEADER/)) +
+    s.slice(s.indexOf('function buildOpenAIMultipart'))).replace(/(AB723|HERO)_HEADER \+/, 'HEADER +').replace(/\/\/[^\n]*\n/g, '').replace(/\s+/g, ' ');
+  assert.strictEqual(code(hero), code(staging));
+  assert.match(read('stage-openai.js'), /payload\.kind === "hero"\s*\? `[^`]*hero-openai-background`\s*: `[^`]*stage-openai-background`/);
+});
+
+test('input-size dry run starts no job and gives 768 without an admin sign-in', async () => {
+  const { handler } = require('../netlify/functions/stage-openai');
+  const res = await handler({ httpMethod: 'POST', headers: {}, body: JSON.stringify({ dryRun: true, ctx: { kind: 'hero', inputDim: 1024 } }) });
+  assert.deepStrictEqual(JSON.parse(res.body), { dryRun: true, inputDim: 768 });
 });
 
 test('validation verdicts', () => {

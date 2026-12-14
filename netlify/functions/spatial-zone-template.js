@@ -139,7 +139,6 @@ const SPATIAL_ZONE_TEMPLATE = [
 '• windows, doors, sliding doors, vents',
 '• cabinetry, islands, countertops, appliances, fireplaces, built-ins',
 '• chandeliers, pendant lights, recessed lights, sconces, ceiling fans, fixed focal points',
-'Light switches, thermostats and other functional wall controls stay exactly where they are. Never hang pictures, mirrors or other wall decor over them.',
 'Do NOT make any room, rear space, opening, alcove, or adjoining area appear larger, smaller, deeper, wider, more open, more enclosed, or more connected than in the original photograph. If any staging plan requires changing architecture or permanent fixtures, reject that plan and stage less.',
 'IMMUTABILITY WINS over user intent, style, palette, semantic anchors, and furniture placement. LOCK ORIGINAL IMAGE IMMUTABILITY.',
 '',

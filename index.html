@@ -180,6 +180,12 @@ body{font-family:'DM Sans',sans-serif;background:var(--cream);color:var(--ink);m
 .ext-option input[type=checkbox]{margin-top:2px;accent-color:var(--sky);flex-shrink:0;}
 .ext-option-label{font-weight:500;font-size:0.85rem;}
 .ext-option-desc{font-size:0.74rem;color:var(--muted);margin-top:2px;line-height:1.35;}
+.ext-picks{display:flex;flex-direction:column;gap:3px;margin-top:6px;cursor:default;}
+.ext-pick{display:flex;align-items:center;gap:6px;font-size:0.76rem;cursor:pointer;}
+.ext-tabs{display:flex;gap:4px;flex-wrap:wrap;padding:10px 12px 0;border-bottom:1px solid #cce0f0;}
+.ext-tab{border:1px solid #cce0f0;border-bottom:none;background:#f4f8fc;border-radius:4px 4px 0 0;padding:8px 12px;font:inherit;font-size:0.8rem;cursor:pointer;}
+.ext-tab.active{background:#fff;font-weight:600;box-shadow:inset 0 3px 0 var(--sky);}
+.ext-tab-state{margin-left:8px;font-size:0.66rem;text-transform:uppercase;color:var(--muted);font-weight:500;}
 .ext-enhancement-item{background:#fff;border:1px solid #cce0f0;border-radius:3px;overflow:hidden;margin-top:10px;}
 .ext-enhancement-header{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:#edf5fb;border-bottom:1px solid #cce0f0;flex-wrap:wrap;gap:6px;}
 .ext-enhancement-name{font-size:0.8rem;font-weight:500;color:var(--sky);}
@@ -1435,6 +1441,77 @@ const EXT_ENHANCEMENTS = [
   // Oct 13, 2026: Golden Hour and Twilight moved out of this list — sky/lighting is now
   // applied to the approved staged image as a Sky Preset (see SKY_PRESETS).
 ];
+
+// Dec 14, 2026: exterior rules and component picker.
+const EXTERIOR_CONCRETE_RULE = 'Do not change driveways, sidewalks or existing concrete patios. Never remove or cut into concrete to make planting beds; free-standing planters may sit on top of it.';
+const LANDSCAPE_NO_FURNITURE_RULE = 'Do not add furniture, rugs or outdoor furnishings.';
+// `on` = checked by default, so an untouched picker asks for what the prompt asked for before.
+const EXT_COMPONENTS = {
+  'outdoor-living': [
+    {id:'dining',  label:'Dining set',     text:'patio dining set', on:true},
+    {id:'lounge',  label:'Lounge seating', text:'lounge seating',   on:true},
+    {id:'tables',  label:'Side tables',    text:'side tables',      on:true},
+    {id:'planters',label:'Planters',       text:'planters',         on:true},
+    {id:'firepit', label:'Fire pit',       text:'fire pit',         on:false},
+  ],
+  'landscape': [
+    {id:'lawn',    label:'Green lawn',       text:'lawn to lush green', on:true},
+    {id:'hedges',  label:'Trimmed hedges',   text:'trim hedges',        on:true},
+    {id:'flowers', label:'Seasonal flowers', text:'seasonal flowers',   on:true},
+    {id:'mulch',   label:'Fresh mulch',      text:'fresh mulch',        on:true},
+    {id:'walks',   label:'Clean walkways',   text:'clean walkways',     on:true},
+  ],
+};
+function extPicks(room, enhId) {
+  return (room.extPicks && room.extPicks[enhId]) || (EXT_COMPONENTS[enhId] || []).filter(c => c.on).map(c => c.id);
+}
+function extPickText(room, enhId) {
+  const picks = extPicks(room, enhId);
+  return (EXT_COMPONENTS[enhId] || []).filter(c => picks.includes(c.id)).map(c => c.text).join(', ');
+}
+function toggleExtPick(roomId, enhId, compId) {
+  const room = SESSION.rooms.find(r => r.id === roomId);
+  if (!room) return;
+  const picks = extPicks(room, enhId);
+  room.extPicks = { ...room.extPicks, [enhId]: picks.includes(compId) ? picks.filter(x => x !== compId) : [...picks, compId] };
+  renderRoomQueue();
+  if (!document.getElementById('lightbox').classList.contains('hidden') && _lbRoomId === roomId) openLightbox(roomId);
+}
+function extOptionsHtml(room) {
+  return EXT_ENHANCEMENTS.map(enh => {
+    const sel = !!room.extSelections[enh.id];
+    const comps = EXT_COMPONENTS[enh.id];
+    const body = sel && comps
+      ? `<div class="ext-picks" onclick="event.stopPropagation()">${comps.map(c => `<label class="ext-pick"><input type="checkbox" ${extPicks(room, enh.id).includes(c.id) ? 'checked' : ''} onchange="toggleExtPick('${room.id}','${enh.id}','${c.id}')" /> ${c.label}</label>`).join('')}</div>`
+      : `<div class="ext-option-desc">${enh.desc}</div>`;
+    return `<div class="ext-option ${sel?'selected':''}" onclick="toggleExtSelection('${room.id}','${enh.id}')">
+        <input type="checkbox" ${sel?'checked':''} onclick="event.stopPropagation();toggleExtSelection('${room.id}','${enh.id}')" />
+        <div><div class="ext-option-label">${enh.icon} ${enh.label}</div>${body}</div></div>`;
+  }).join('');
+}
+// One enhancement result is shown at a time. Panels are hidden, not rebuilt, so typed notes survive a tab switch.
+function extActiveId(room) {
+  const ids = EXT_ENHANCEMENTS.filter(e => room.extSelections[e.id] && room.extSelections[e.id].status !== 'pending').map(e => e.id);
+  return ids.includes(room.activeExt) ? room.activeExt : ids[0];
+}
+function extTabsHtml(room) {
+  const list = EXT_ENHANCEMENTS.filter(e => room.extSelections[e.id] && room.extSelections[e.id].status !== 'pending');
+  if (list.length < 2) return '';
+  const active = extActiveId(room);
+  return `<div class="ext-tabs">${list.map(e => {
+    const es = room.extSelections[e.id];
+    const state = es.status === 'processing' ? 'Generating' : es.finalStatus === 'done' ? 'Final' : 'Draft';
+    return `<button class="ext-tab ${e.id === active ? 'active' : ''}" data-ext="${e.id}" onclick="setExtTab('${room.id}','${e.id}')">${e.icon} ${e.label}<span class="ext-tab-state">${state}</span></button>`;
+  }).join('')}</div>`;
+}
+function setExtTab(roomId, enhId) {
+  const room = SESSION.rooms.find(r => r.id === roomId);
+  if (!room) return;
+  room.activeExt = enhId;
+  const card = document.getElementById('card-' + roomId);
+  card.querySelectorAll('.ext-tab').forEach(t => t.classList.toggle('active', t.dataset.ext === enhId));
+  card.querySelectorAll('.ext-enhancement-item').forEach(i => { i.style.display = i.dataset.ext === enhId ? '' : 'none'; });
+}
 
 // ── Room-type staging rules (Problem 4 fix) ──────────────────────────────────
 const ROOM_STAGING_RULES = {
@@ -3285,12 +3362,7 @@ function openLightbox(roomId){
   // enhancement options reachable from here rather than only the separate workspace modal.
   let secondSectionHtml;
   if (room.isExterior) {
-    const opts = EXT_ENHANCEMENTS.map(enh => {
-      const sel = !!room.extSelections[enh.id];
-      return `<div class="ext-option ${sel?'selected':''}" onclick="toggleExtSelection('${room.id}','${enh.id}')">
-        <input type="checkbox" ${sel?'checked':''} onclick="event.stopPropagation();toggleExtSelection('${room.id}','${enh.id}')" />
-        <div><div class="ext-option-label">${enh.icon} ${enh.label}</div><div class="ext-option-desc">${enh.desc}</div></div></div>`;
-    }).join('');
+    const opts = extOptionsHtml(room);
     secondSectionHtml = `
       <div class="lb-section-label" style="margin-top:16px;">Choose Exterior Enhancements — Multiple Allowed</div>
       <div class="ext-options" style="margin-top:8px;">${opts}</div>`;
@@ -3901,12 +3973,13 @@ function renderRoomQueue(){
       const anyProc=selIds.some(id=>room.extSelections[id]?.status==='processing');
       const runBtn=anyProc?`<button class="btn btn-sky btn-sm" disabled><span class="spinner spinner-sky"></span> Running</button>`
         :`<button class="btn btn-sky btn-sm" onclick="runExtEnhancements('${room.id}')" ${selIds.length?'':'disabled'}>Run Selected</button>`;
-      const opts=EXT_ENHANCEMENTS.map(enh=>{const sel=!!room.extSelections[enh.id];return `<div class="ext-option ${sel?'selected':''}" onclick="toggleExtSelection('${room.id}','${enh.id}')">
-        <input type="checkbox" ${sel?'checked':''} onclick="event.stopPropagation();toggleExtSelection('${room.id}','${enh.id}')" />
-        <div><div class="ext-option-label">${enh.icon} ${enh.label}</div><div class="ext-option-desc">${enh.desc}</div></div></div>`;}).join('');
+      const opts=extOptionsHtml(room);
+      const activeExt=extActiveId(room);
+      const hasPending=selIds.some(id=>room.extSelections[id]?.status==='pending');
+      const panelAttrs=enh=>`class="ext-enhancement-item" data-ext="${enh.id}" style="${enh.id===activeExt?'':'display:none'}"`;
       const enhResults=EXT_ENHANCEMENTS.filter(enh=>room.extSelections[enh.id]).map(enh=>{
         const es=room.extSelections[enh.id];
-        if(es.status==='done'&&es.base64&&enh.skyOnly)return `<div class="ext-enhancement-item">
+        if(es.status==='done'&&es.base64&&enh.skyOnly)return `<div ${panelAttrs(enh)}>
           <div class="ext-enhancement-header"><span class="ext-enhancement-name">${enh.icon} ${enh.label}</span>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
             <button class="btn btn-outline btn-sm" onclick="downloadOriginal('${room.id}')">↓ Original</button>
@@ -3921,7 +3994,7 @@ function renderRoomQueue(){
           <div class="iterate-panel"><div style="flex:1;font-size:0.8rem;color:var(--muted);">Pick a Sky Preset, then Generate Final. Only the sky and lighting change.</div>
             <button class="btn btn-primary btn-sm" onclick="openLightboxRefine('${room.id}','presets','${enh.id}')">${es.presetCleanBase64?'Change Sky Preset →':'Choose Sky Preset →'}</button></div>
           ${renderFinalPanel(room.id,enh.id)}</div>`;
-        if(es.status==='done'&&es.base64)return `<div class="ext-enhancement-item">
+        if(es.status==='done'&&es.base64)return `<div ${panelAttrs(enh)}>
           <div class="ext-enhancement-header"><span class="ext-enhancement-name">${enh.icon} ${enh.label}</span>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
             <span class="tier-label tier-draft">Draft</span>
@@ -3950,7 +4023,7 @@ function renderRoomQueue(){
             </div>
           </div>
           ${renderFinalPanel(room.id,enh.id)}</div>`;
-        if(es.status==='processing')return `<div class="ext-enhancement-item"><div class="ext-enhancement-header"><span class="ext-enhancement-name">${enh.icon} ${enh.label}</span><span style="font-size:0.75rem;color:var(--sky);display:flex;align-items:center;gap:6px;"><span class="spinner spinner-sky"></span> Generating draft...</span></div></div>`;
+        if(es.status==='processing')return `<div ${panelAttrs(enh)}><div class="ext-enhancement-header"><span class="ext-enhancement-name">${enh.icon} ${enh.label}</span><span style="font-size:0.75rem;color:var(--sky);display:flex;align-items:center;gap:6px;"><span class="spinner spinner-sky"></span> Generating draft...</span></div></div>`;
         return '';
       }).join('');
       return `<div class="room-card is-exterior" id="card-${room.id}">
@@ -3959,7 +4032,7 @@ function renderRoomQueue(){
         <div class="room-card-status" style="color:var(--sky);">Select enhancements · Click photo to set Shot Focus · Click here for results</div></div>
         <div class="room-card-actions">${runBtn}${modeToggle}</div></div>
         ${roomWorkspaceModal(room, `<div class="ext-panel"><div class="ext-panel-title">Choose Exterior Enhancements — Multiple Allowed</div>
-        <div class="ext-options">${opts}</div></div>${enhResults}`)}`;
+        <div class="ext-options">${opts}</div>${hasPending&&!anyProc?`<button class="btn btn-sky btn-sm" onclick="runExtEnhancements('${room.id}')">Run Selected</button>`:''}</div>${extTabsHtml(room)}${enhResults}`)}`;
     }
 
     // ── DECLUTTER ONLY ──
@@ -4290,7 +4363,7 @@ function resetDeclutterFinal(roomId) {
   if (!room) return;
   room.declutterFinalStatus = null;
   room.declutterFinalBase64 = null;
-  renderRooms();
+  renderRoomQueue();
 }
 
 function updateDeclutterFinalLabel(roomId) {
@@ -4349,7 +4422,7 @@ async function restageExtEnhancement(roomId, enhId) {
   if (room.extSelections[enhId]) {
     room.extSelections[enhId] = { ...room.extSelections[enhId], status: 'pending', base64: null, finalBase64: null, finalStatus: null, presetCleanBase64: null, presetKey: null, presetStatus: null, drafts: null };
   }
-  renderRooms();
+  renderRoomQueue();
   // Re-run just this enhancement
   await runSingleExtEnhancement(roomId, enhId);
 }
@@ -4520,15 +4593,18 @@ function buildExteriorParts(room,enh,quality){
       before:`Professional real estate virtual exterior staging. Add outdoor living furniture to this exterior photo.
 PRESERVE EXACTLY: all architecture, structure, hardscape, fencing, existing landscaping, roofline, camera perspective.
 ADD: `,
-      visible:`outdoor furniture for ${i.buyer_label} buyer — patio dining set, lounge seating, side tables, planters. Style: ${i.style_label}. Color: ${i.palette_label}.`,
+      visible:`outdoor furniture for ${i.buyer_label} buyer — ${extPickText(room,'outdoor-living')}. Style: ${i.style_label}. Color: ${i.palette_label}.`,
       after:`Realistic scale on existing hardscape only — do not float furniture.
-${OUTDOOR_FURNITURE_RULE}${base}`},
+${OUTDOOR_FURNITURE_RULE}
+${EXTERIOR_CONCRETE_RULE}${base}`},
     'landscape':{
       before:`Professional real estate exterior landscape enhancement.
 PRESERVE EXACTLY: all architecture, structure, hardscape, fencing, driveway, roofline, camera perspective.
 ENHANCE: `,
-      visible:`lawn to lush green, trim hedges, seasonal flowers, fresh mulch, clean walkways.`,
-      after:`Realistic only — no fantasy landscaping.${base}`},
+      visible:`${extPickText(room,'landscape')}.`,
+      after:`Realistic only — no fantasy landscaping.
+${EXTERIOR_CONCRETE_RULE}
+${LANDSCAPE_NO_FURNITURE_RULE}${base}`},
   };
   const p=parts[enh.id]||{before:'Professional real estate exterior photo enhancement.',visible:'',after:''};
   return {...p,full:p.before+p.visible+' '+p.after};
@@ -7262,6 +7338,7 @@ async function runExtEnhancements(roomId){
   if(!room||!orig)return;
   const toRun0=EXT_ENHANCEMENTS.filter(enh=>room.extSelections[enh.id]&&room.extSelections[enh.id].status==='pending');
   if(!toRun0.length){showToast('Select at least one enhancement.','error');return;}
+  if(toRun0.some(enh=>EXT_COMPONENTS[enh.id]&&!extPicks(room,enh.id).length)){showToast('Check at least one item to include.','error');return;}
   // Prompt review for each render-based enhancement BEFORE anything is generated.
   const approvedPrompts={};
   for(const enh of toRun0){
@@ -7272,6 +7349,7 @@ async function runExtEnhancements(roomId){
   const toRun=toRun0.filter(enh=>enh.skyOnly||approvedPrompts[enh.id]!==undefined);
   if(!toRun.length){showToast('Staging cancelled — no credit used.','');return;}
   toRun.forEach(enh=>room.extSelections[enh.id].status='processing');
+  room.activeExt=toRun[0].id;
   renderRoomQueue();
   
   // Compress image to avoid background function 500 errors on large payloads
@@ -7523,7 +7601,7 @@ async function iterateExtEnhancement(roomId, enhId) {
   if (!priorClean) { showToast('No staged draft found — stage this enhancement first.', 'error'); return; }
 
   const w = REVISION_WRAP.exteriorPhoto;
-  const after = w.after + (enh.id === 'outdoor-living' ? ' Any furniture you are asked to add must be weather-rated outdoor furniture.' : '');
+  const after = w.after + ' ' + EXTERIOR_CONCRETE_RULE + (enh.id === 'outdoor-living' ? ' Any furniture you are asked to add must be weather-rated outdoor furniture.' : '');
   const approved = await showPromptModal(
     { ...room, isExterior: true, roomName: (room.roomName || 'Exterior') + ' — ' + enh.label,
       pmThumb: 'data:image/jpeg;base64,' + es.cleanBase64, pmCaption: 'Current staged photo — only what you name will change.',
@@ -7563,6 +7641,12 @@ async function runSingleExtEnhancement(roomId, enhId) {
   const enh = EXT_ENHANCEMENTS.find(e => e.id === enhId);
   if (!enh) return;
 
+  if (EXT_COMPONENTS[enhId] && !extPicks(room, enhId).length) {
+    renderRoomQueue();
+    showToast('Check at least one item to include.', 'error');
+    return;
+  }
+  room.activeExt = enhId;
   const approvedSingle = await reviewExtPrompt(room, enh);
   if (approvedSingle === null) {
     room.extSelections[enhId].status = 'pending';

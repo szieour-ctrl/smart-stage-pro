@@ -639,6 +639,7 @@ src="https://www.facebook.com/tr?id=2034726263826697&ev=PageView&noscript=1"
     <div id="thumb-grid" class="thumb-grid"></div>
     <div id="upload-actions" class="hidden" style="margin-top:20px;display:flex;gap:10px;align-items:center;">
       <button class="btn btn-primary" onclick="startIntake()">Begin Session Setup →</button>
+      <button class="btn btn-outline" onclick="openUseAsIsPicker()" title="Camera-ready photos go straight to Presets and Hero Shots. No Smart Correct, no correction charge.">Use As-Is → Presets</button>
       <button class="btn btn-outline" onclick="runSmartCorrectBatch()" title="Deterministic photo correction — white balance, exposure, perspective, noise reduction. No AI staging, no AB 723 disclosure required.">✨ Auto-Correct Photos (Smart Correct™)</button>
       <span id="upload-count-label" style="font-size:0.8rem;color:var(--muted);"></span>
     </div>
@@ -3010,6 +3011,57 @@ function toggleSmartCorrectPresetSelection(imageId, checked) {
   if (count) count.textContent = n === 0 ? '0 selected' : `${n} selected`;
 }
 
+// ── USE AS-IS → PRESETS (Dec 15, 2026) ──────────────────────────────────────
+// Camera-ready uploads go straight to the Room Queue as corrected-only rooms:
+// Presets (interior / exterior Sky), Hero Shots, then Generate Final, which adds
+// the generative result to the compliance page. No Smart Correct run, no charge.
+function openUseAsIsPicker() {
+  const photos = SESSION.originals.filter(isStagingCandidate);
+  if (!photos.length) { showToast('Upload photos first.', 'error'); return; }
+  document.getElementById('use-as-is-modal')?.remove();
+  const rows = photos.map(o => `<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #eee;">
+      <input type="checkbox" class="uai-check" data-id="${o.id}" />
+      <img src="${o.dataUrl}" style="width:64px;height:48px;object-fit:cover;border-radius:3px;" />
+      <div style="flex:1;font-size:0.8rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(o.name)}</div>
+      <select class="uai-kind" data-id="${o.id}" style="font-size:0.78rem;"><option value="interior">Interior</option><option value="exterior">Exterior</option></select>
+    </div>`).join('');
+  const m = document.createElement('div');
+  m.id = 'use-as-is-modal';
+  m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
+  m.innerHTML = `<div style="background:#fff;border-radius:6px;max-width:520px;width:100%;max-height:85vh;display:flex;flex-direction:column;">
+      <div style="padding:16px 18px;border-bottom:1px solid #eee;"><div style="font-family:'Cormorant Garamond',serif;font-size:1.3rem;">Use As-Is → Presets</div>
+      <div style="font-size:0.76rem;color:var(--muted);margin-top:4px;">Pick your camera-ready photos. They go straight to Presets and Hero Shots, with no Smart Correct.</div></div>
+      <div style="padding:6px 18px;overflow:auto;flex:1;">${rows}</div>
+      <div style="padding:12px 18px;border-top:1px solid #eee;display:flex;gap:8px;justify-content:flex-end;">
+        <button class="btn btn-ghost btn-sm" onclick="document.getElementById('use-as-is-modal').remove()">Cancel</button>
+        <button class="btn btn-primary btn-sm" onclick="launchUseAsIs()">Send to Room Queue →</button></div></div>`;
+  m.addEventListener('click', e => { if (e.target === m) m.remove(); });
+  document.body.appendChild(m);
+}
+
+function launchUseAsIs() {
+  const picks = [...document.querySelectorAll('#use-as-is-modal .uai-check:checked')].map(c => c.dataset.id);
+  if (!picks.length) { showToast('Select at least one photo first.', 'error'); return; }
+  let firstRoomId = null, count = 0;
+  picks.forEach(id => {
+    const kind = document.querySelector(`#use-as-is-modal .uai-kind[data-id="${id}"]`)?.value || 'interior';
+    const room = getOrCreateCorrectedOnlyRoom(id, kind);
+    if (!room) return;
+    if (!firstRoomId) firstRoomId = room.id;
+    const orig = SESSION.originals.find(o => o.id === id);
+    if (orig) orig.excludedFromStaging = true;
+    count++;
+  });
+  document.getElementById('use-as-is-modal')?.remove();
+  if (!count) return;
+  buildSummary();
+  showStep('step-staging');
+  updateSessionButtons();
+  renderRoomQueue();
+  openLightboxRefine(firstRoomId, 'presets');
+  if (count > 1) showToast(`✓ ${count} photos ready — the rest are in the Room Queue.`, 'success');
+}
+
 // Bug fix (Sam, Aug 11 — "leaves Smart Correct card with EVERY IMAGE...
 // drops me back to the original upload screen"): the previous version
 // closed the ENTIRE modal and auto-launched the Presets lightbox the
@@ -3167,16 +3219,26 @@ function openSmartCorrectPreview(imageId, variant) {
 // image as the "original" and the preset/hero-shot output as the "Final."
 // finalBase64 is intentionally left null here — Generate Final is what
 // produces it for real now, not an automatic stand-in.
-function getOrCreateCorrectedOnlyRoom(imageId) {
+function getOrCreateCorrectedOnlyRoom(imageId, kind) {
   const existing = SESSION.rooms.find(r => r.originalId === imageId && r.correctedOnly);
   if (existing) return existing;
 
-  const result = _smartCorrectResults[imageId];
+  // Dec 15, 2026 (Sam): camera-ready photos no longer have to run through Smart
+  // Correct first. With no Smart Correct result the room is built from the
+  // uploaded photo itself, so Smart Correct (and its fal.ai calls) never runs.
+  let result = _smartCorrectResults[imageId];
   const orig = SESSION.originals.find(o => o.id === imageId);
-  if (!result || !orig || result.status !== 'done') return null;
+  if (!orig) return null;
+  if (!result || result.status !== 'done') {
+    if (!kind) return null;
+    result = { status: 'done', correctedBase64: orig.base64 };
+  }
 
   const room = {
-    id: 'room_co_' + imageId, originalId: imageId, roomName: orig.name, decor8Type: null,
+    id: 'room_co_' + imageId, originalId: imageId, roomName: orig.name,
+    // Exterior camera-ready photos carry an exterior decor8Type (isExterior stays false) so
+    // isSkyPhoto() offers Sky Presets while the room uses the normal post-draft card.
+    decor8Type: kind === 'exterior' ? 'back_patio' : null,
     isOpenPlan: false, adjacentRooms: [], zoneList: [], flexNote: '', isExterior: false,
     isReference: false, shotFocus: '', status: 'done',
     stagedBase64: result.correctedBase64, stagedCleanBase64: result.correctedBase64,

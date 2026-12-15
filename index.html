@@ -1454,7 +1454,7 @@ const EXT_ENHANCEMENTS = [
 ];
 
 // Dec 14, 2026: exterior rules and component picker.
-const EXTERIOR_CONCRETE_RULE = 'Do not change driveways, sidewalks or existing concrete patios. Never remove or cut into concrete to make planting beds; free-standing planters may sit on top of it.';
+const EXTERIOR_CONCRETE_RULE = 'Do not change driveways, sidewalks or existing concrete patios. Never remove or cut into concrete to make planting beds; free-standing planters may sit on top of it. Keep every concrete joint line exactly where it is.';
 const LANDSCAPE_NO_FURNITURE_RULE = 'Do not add furniture, rugs or outdoor furnishings.';
 // `on` = checked by default, so an untouched picker asks for what the prompt asked for before.
 const EXT_COMPONENTS = {
@@ -4856,7 +4856,7 @@ async function callStageAPI(imageBase64, mimeType, prompt, quality, ctx) {
     if (d.code === 'UNAUTHORIZED' || d.code === 'DRAFT_LIMIT') { const e = new Error(d.error); e.code = d.code; throw e; }
     throw new Error('Staging failed to start: ' + (d.error || startRes.status));
   }
-  const { jobId } = await startRes.json();
+  const { jobId, inputDim } = await startRes.json();
   if (!jobId) throw new Error('No jobId returned from staging dispatcher');
   console.log('Staging job fired:', jobId, `(${Math.round((readyBase64.length * 3) / 4 / 1024)}KB)`);
 
@@ -4873,7 +4873,7 @@ async function callStageAPI(imageBase64, mimeType, prompt, quality, ctx) {
         if (!result.stagedBase64) throw new Error('No image in completed job');
         const watermarked = await applyDraftWatermark(result.stagedBase64);
         // Return object with both — clean for Generate Final, watermarked for display
-        return { watermarked, clean: result.stagedBase64 };
+        return { watermarked, clean: result.stagedBase64, inputDim };
       }
       if (result.status === 'error') throw new Error('Staging error: ' + (result.error || 'unknown'));
       // status === 'pending' — keep polling
@@ -5975,9 +5975,10 @@ async function generateDraftCollage(roomId, sourceClean, selectedShots) {
         `Constraints: ${(shot.render_constraints || []).join('; ')}.\n` +
         `Do not: ${(shot.disallow || []).join('; ')}.`;
 
-      // ?heroInput=1024 is the controlled input-size comparison; the server honors it for platform admins only.
+      // ?heroInput=768 or 1024 is the controlled input-size comparison; the server honors it for platform admins only.
       const heroCtx = stageCtx('hero', roomId);
-      if (new URLSearchParams(location.search).get('heroInput') === '1024') heroCtx.inputDim = 1024;
+      const askedDim = Number(new URLSearchParams(location.search).get('heroInput'));
+      if (askedDim === 768 || askedDim === 1024) heroCtx.inputDim = askedDim;
       const result = await callStageAPI(cropBase64, 'image/jpeg', groundedPrompt, 'low', heroCtx);
       if (!result) throw new Error('Draft rendering failed — no image returned');
 
@@ -5994,7 +5995,7 @@ async function generateDraftCollage(roomId, sourceClean, selectedShots) {
         adjusted: !!shot.framing?.userCapture,
         frameShare: Math.round(shot.capture.w * 100) / 100,
         cropWidth: HeroFraming.toPixels(shot.capture, shot.framing.imageW, shot.framing.imageH).w,
-        inputDim: heroCtx.inputDim || 768,
+        inputDim: result.inputDim || 768,
       });
     } catch (err) {
       room.heroDetailShots[shot.id] = previous[shot.id] && previous[shot.id].draftBase64

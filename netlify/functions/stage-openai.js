@@ -27,6 +27,7 @@ const { selfBase } = require("./lib/self-dispatch-lib");   // Nov 5, 2026: backg
 const sharp = require("sharp");
 const { withTvRule } = require("./lib/tv-screen-rule");
 const { STAGING_KINDS } = require("./lib/image-model");
+const { withEditorialDof } = require("./lib/hero-style");
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SERVICE_KEY  = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -43,9 +44,9 @@ const EXEMPT_IDS = new Set((process.env.STAGE_LIMIT_EXEMPT_USER_IDS || "").split
 // 768px is the standard input size. Platform admins' (PLATFORM_ADMIN_USER_IDS) Hero Shots send up to
 // 1536px (Dec 14, 2026 trial); an admin can ask for 768 or 1024 per request to compare.
 const DEFAULT_INPUT_DIM = 768;
+const isPlatformAdmin = (userId) => !!userId && (process.env.PLATFORM_ADMIN_USER_IDS || "").split(",").map(s => s.trim()).filter(Boolean).includes(userId);
 function inputDimFor(userId, kind, ctx) {
-  const admins = (process.env.PLATFORM_ADMIN_USER_IDS || "").split(",").map(s => s.trim()).filter(Boolean);
-  if (kind !== "hero" || !userId || !admins.includes(userId)) return DEFAULT_INPUT_DIM;
+  if (kind !== "hero" || !isPlatformAdmin(userId)) return DEFAULT_INPUT_DIM;
   const asked = ctx && ctx.inputDim;
   return asked === DEFAULT_INPUT_DIM || asked === 1024 ? asked : LARGE_DIMS[0];
 }
@@ -235,7 +236,7 @@ exports.handler = async (event) => {
     if (dryRun) {
       const caller = await verifyJWT(event.headers?.authorization || event.headers?.Authorization);
       const dim = STAGING_KINDS.has(ctx && ctx.kind) ? LARGE_DIMS[0] : inputDimFor(caller && caller.id, ctx && ctx.kind, ctx);
-      return { statusCode: 200, headers, body: JSON.stringify({ dryRun: true, inputDim: dim }) };
+      return { statusCode: 200, headers, body: JSON.stringify({ dryRun: true, inputDim: dim, admin: isPlatformAdmin(caller && caller.id) }) };
     }
     if (!imageBase64)   return { statusCode: 400, headers, body: JSON.stringify({ error: "Missing imageBase64" }) };
     if (!stagingPrompt) return { statusCode: 400, headers, body: JSON.stringify({ error: "Missing stagingPrompt" }) };
@@ -284,7 +285,11 @@ exports.handler = async (event) => {
     const jobId = "oai-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
 
     const staging = STAGING_KINDS.has(kind);
-    const prompt = staging && VACANT_KINDS.has(kind) ? `${withOptionalProps(stagingPrompt)}\n\n${WALL_CONTROLS_RULE}\n\n${TV_COVER_RULE}` : stagingPrompt;
+    const basePrompt = staging && VACANT_KINDS.has(kind) ? `${withOptionalProps(stagingPrompt)}\n\n${WALL_CONTROLS_RULE}\n\n${TV_COVER_RULE}` : stagingPrompt;
+    // Dec 14, 2026: Hero Shot photographic style, platform admins only. Wording only; no extra generation call.
+    const heroDof = kind === "hero" && ctx && ctx.heroStyle === "editorial_dof" && isPlatformAdmin(userId);
+    if (heroDof) console.log("stage-openai: hero photographic style editorial_dof");
+    const prompt = heroDof ? withEditorialDof(basePrompt, ctx.heroFocal) : basePrompt;
     const payloadFor = (image) => ({
       jobId, imageBase64: image.base64, mimeType: image.mimeType, stagingPrompt: withTvRule(prompt, kind),
       quality: QUALITY,

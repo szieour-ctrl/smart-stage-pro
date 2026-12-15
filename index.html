@@ -5666,6 +5666,7 @@ async function openHeroShotMapModal(roomId, reanalyze) {
   if (!room) return;
   const sourceClean = room.presetCleanBase64 || room.stagedCleanBase64 || room.stagedBase64;
   if (!sourceClean) { showToast('No staged draft found — stage this room first.', 'error'); return; }
+  await heroAdminFlag();
 
   // Reuse the last analysis of this exact image, so manual framing is not lost.
   if (!reanalyze && room.heroSelection && room.heroSelection.source === sourceClean) {
@@ -5702,6 +5703,25 @@ async function openHeroShotMapModal(roomId, reanalyze) {
   room.heroSelection = buildHeroSelection(room, sourceClean, detection, size);
   room.heroSelection.usage = detection.usage || null; // token counts, for cost records
   renderHeroShotMapUI(roomId, sourceClean, room.heroSelection);
+}
+
+// Platform-admin check for the Hero Shot photographic style trial. Asks the server, starts no generation.
+let _heroAdminPromise = null;
+let _heroAdminFlagValue = false;
+function heroAdminFlag() {
+  if (!_heroAdminPromise) {
+    _heroAdminPromise = fetch('/.netlify/functions/stage-openai', {
+      method: 'POST', headers: authJsonHeaders(), body: JSON.stringify({ dryRun: true, ctx: { kind: 'hero' } }),
+    }).then(r => r.json()).then(d => (_heroAdminFlagValue = d.admin === true)).catch(() => { _heroAdminPromise = null; return false; });
+  }
+  return _heroAdminPromise;
+}
+
+// Vision's focal wording is only used while the crop still holds Vision's subject box.
+function heroFocalFor(shot) {
+  const f = shot.framing;
+  if (!shot.primary_focal_area || !f || !HeroFraming.contains(shot.capture, f.vision.subject, f.imageW, f.imageH)) return null;
+  return { primary: shot.primary_focal_area, secondary: shot.secondary_background || '' };
 }
 
 function heroImageSize(base64) {
@@ -5761,6 +5781,16 @@ function heroFramingNote(shot) {
 }
 
 const _CAG_BOX_COLORS = ['#e94f37','#2a6bab','#3aa76d','#e0a800','#8a4fd1','#d15fa8','#4fb8d1','#c97b3a','#5f7fd1','#a3a83a'];
+
+// Photographic Style choice for one Selector row. Admin trial only. Standard is always the default.
+function heroStyleChoiceHtml(s) {
+  if (!_heroAdminFlagValue) return '';
+  const n = 'hero-style-' + s.id, on = s.photoStyle === 'editorial_dof';
+  const rec = s.recommended_photographic_style === 'editorial_dof' ? ' <span style="color:#b8860b;font-weight:600;">✦ AI Recommended</span>' : '';
+  return `<div style="margin-top:6px;font-size:0.72rem;"><div style="font-weight:600;">Photographic Style</div>
+    <label style="display:flex;gap:6px;margin-top:2px;"><input type="radio" name="${n}" value="standard" ${on ? '' : 'checked'}><span><b>Standard</b> — maintain photographic clarity throughout the composition.</span></label>
+    <label style="display:flex;gap:6px;margin-top:2px;"><input type="radio" name="${n}" value="editorial_dof" ${on ? 'checked' : ''}><span><b>Editorial Depth of Field</b>${rec} — keep the featured area sharp with subtle background softness for a professional editorial appearance.</span></label></div>`;
+}
 
 function renderHeroShotMapUI(roomId, sourceClean, detection) {
   const shots = detection.shots;
@@ -5832,9 +5862,11 @@ function renderHeroShotMapUI(roomId, sourceClean, detection) {
         <div style="font-weight:600;font-size:0.85rem;">${s.id}. ${s.name} <span style="font-weight:400;font-size:0.7rem;color:var(--muted);">(${s.confidence})</span></div>
         <div style="font-size:0.72rem;color:var(--muted);">${s.reason}</div>
         ${similar[s.id] ? `<div style="font-size:0.7rem;color:#7a6000;">Similar to shot ${similar[s.id]} — tick it if you want both.</div>` : ''}
+        ${heroStyleChoiceHtml(s)}
         <div class="hero-framing-note" style="font-size:0.7rem;color:#7a6000;">${heroFramingNote(s)}</div>
       </span></label>
       <button type="button" class="btn btn-outline btn-sm hero-refine-btn" data-refine-id="${s.id}" style="margin-top:6px;">Refine Composition</button>`;
+    row.querySelectorAll('input[name="hero-style-' + s.id + '"]').forEach(r => { r.onchange = () => { s.photoStyle = r.value; }; });
     row.querySelector('.hero-refine-btn').onclick = () => HeroRefine.open({
       src: 'data:image/jpeg;base64,' + sourceClean,
       title: s.name,
@@ -5950,6 +5982,7 @@ async function generateDraftCollage(roomId, sourceClean, selectedShots) {
       const cropBase64 = await cropHeroCapture(sourceClean, shot.capture);
 
       const ct = shot.camera_technique || {};
+      const dofOn = _heroAdminFlagValue && shot.photoStyle === 'editorial_dof';
       // PRECEDENCE FIX (July 2026 — rule-mismatch investigation): the rule catalog's
       // composition/camera_technique text is a FIXED, generic description tied to the
       // matched rule_id — it is not necessarily a match for what's actually in this
@@ -5971,7 +6004,7 @@ async function generateDraftCollage(roomId, sourceClean, selectedShots) {
         `these describe HOW to shoot it, not WHAT is in it. If any wording below conflicts with the ` +
         `ground-truth description above (e.g. implies a different fixture location or layout), the ` +
         `ground-truth description above always wins: ` +
-        `depth of field — ${ct.depth_of_field || 'natural'}; lighting — ${ct.lighting || 'as shown'}.\n\n` +
+        `depth of field — ${dofOn ? 'as set out in the editorial depth of field instructions below' : (ct.depth_of_field || 'natural')}; lighting — ${ct.lighting || 'as shown'}.\n\n` +
         `Constraints: ${(shot.render_constraints || []).join('; ')}.\n` +
         `Do not: ${(shot.disallow || []).join('; ')}.`;
 
@@ -5979,6 +6012,7 @@ async function generateDraftCollage(roomId, sourceClean, selectedShots) {
       const heroCtx = stageCtx('hero', roomId);
       const askedDim = Number(new URLSearchParams(location.search).get('heroInput'));
       if (askedDim === 768 || askedDim === 1024) heroCtx.inputDim = askedDim;
+      if (dofOn) { heroCtx.heroStyle = 'editorial_dof'; const fo = heroFocalFor(shot); if (fo) heroCtx.heroFocal = fo; }
       const result = await callStageAPI(cropBase64, 'image/jpeg', groundedPrompt, 'low', heroCtx);
       if (!result) throw new Error('Draft rendering failed — no image returned');
 
@@ -6041,8 +6075,10 @@ function refineAndRetryHeroShot(roomId, shotId) {
     box: shot.capture,
     aiBox: shot.framing.aiCapture,
     confirmLabel: 'Generate new draft (1 credit)',
-    onConfirm: box => {
+    styleChoice: _heroAdminFlagValue ? { value: shot.photoStyle || 'standard', recommended: shot.recommended_photographic_style === 'editorial_dof' } : null,
+    onConfirm: (box, style) => {
       const next = { ...shot, framing: { ...shot.framing } };
+      if (style) next.photoStyle = style;
       setHeroUserCapture(next, box);
       generateDraftCollage(roomId, shot.sourceClean, [next]);
     },
@@ -6079,7 +6115,7 @@ function openHeroShotPreview(roomId, shotId) {
 
   const info = document.createElement('div');
   info.style.cssText = 'font-size:0.78rem;color:var(--muted);text-align:center;max-width:500px;';
-  info.textContent = `${shot.name} — ${(shot.camera_technique||{}).composition || ''}`;
+  info.textContent = `${shot.name} — ${(shot.camera_technique||{}).composition || ''}` + (shot.photoStyle === 'editorial_dof' ? ' — Editorial Depth of Field' : '');
   panel.appendChild(info);
 
   if (!isFinal && shot.validation) {

@@ -108,7 +108,7 @@ test('Hero Shot never receives the staging header; every other job is unchanged'
 test('input-size dry run starts no job and gives 768 without an admin sign-in', async () => {
   const { handler } = require('../netlify/functions/stage-openai');
   const res = await handler({ httpMethod: 'POST', headers: {}, body: JSON.stringify({ dryRun: true, ctx: { kind: 'hero', inputDim: 1024 } }) });
-  assert.deepStrictEqual(JSON.parse(res.body), { dryRun: true, inputDim: 768 });
+  assert.deepStrictEqual(JSON.parse(res.body), { dryRun: true, inputDim: 768, admin: false });
 });
 
 test('validation verdicts', () => {

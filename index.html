@@ -180,6 +180,20 @@ body{font-family:'DM Sans',sans-serif;background:var(--cream);color:var(--ink);m
 .ext-option input[type=checkbox]{margin-top:2px;accent-color:var(--sky);flex-shrink:0;}
 .ext-option-label{font-weight:500;font-size:0.85rem;}
 .ext-option-desc{font-size:0.74rem;color:var(--muted);margin-top:2px;line-height:1.35;}
+.ext-option-body{display:flex;flex-direction:column;flex:1;}
+.ext-run{margin-top:auto;align-self:flex-end;}
+.pm-compose{display:flex;gap:14px;align-items:flex-start;}
+.pm-compose .pm-prompt-wrap{flex:1;min-width:0;}
+.pm-picks{flex:0 0 190px;border:1px solid #cce0f0;border-radius:4px;background:#edf5fb;padding:10px 12px;}
+.pm-picks-title{font-size:0.8rem;font-weight:600;}
+.pm-picks-note{font-size:0.72rem;color:var(--muted);margin-top:8px;line-height:1.4;}
+@media (max-width:640px){.pm-compose{flex-direction:column;}.pm-picks{flex:none;width:100%;}.pm-compose .pm-prompt-wrap{width:100%;}}
+.ext-picks{display:flex;flex-direction:column;gap:3px;margin-top:6px;cursor:default;}
+.ext-pick{display:flex;align-items:center;gap:6px;font-size:0.76rem;cursor:pointer;}
+.ext-tabs{display:flex;gap:4px;flex-wrap:wrap;padding:10px 12px 0;border-bottom:1px solid #cce0f0;}
+.ext-tab{border:1px solid #cce0f0;border-bottom:none;background:#f4f8fc;border-radius:4px 4px 0 0;padding:8px 12px;font:inherit;font-size:0.8rem;cursor:pointer;}
+.ext-tab.active{background:#fff;font-weight:600;box-shadow:inset 0 3px 0 var(--sky);}
+.ext-tab-state{margin-left:8px;font-size:0.66rem;text-transform:uppercase;color:var(--muted);font-weight:500;}
 .ext-enhancement-item{background:#fff;border:1px solid #cce0f0;border-radius:3px;overflow:hidden;margin-top:10px;}
 .ext-enhancement-header{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:#edf5fb;border-bottom:1px solid #cce0f0;flex-wrap:wrap;gap:6px;}
 .ext-enhancement-name{font-size:0.8rem;font-weight:500;color:var(--sky);}
@@ -508,8 +522,11 @@ src="https://www.facebook.com/tr?id=2034726263826697&ev=PageView&noscript=1"
         </div>
       </div>
       <div class="pm-section-label" id="pm-read-label">Room Read — Edit Before Approving</div>
-      <div class="pm-prompt-wrap">
-        <textarea class="pm-prompt" id="pm-prompt" rows="10" spellcheck="true" lang="en-US" autocorrect="on"></textarea>
+      <div class="pm-compose">
+        <div class="pm-picks" id="pm-picks" style="display:none;"></div>
+        <div class="pm-prompt-wrap">
+          <textarea class="pm-prompt" id="pm-prompt" rows="10" spellcheck="true" lang="en-US" autocorrect="on"></textarea>
+        </div>
       </div>
       <div class="pm-prompt-hint" id="pm-hint">✏️ <strong>Edit the room read directly before staging.</strong> This is what the Smart Stage engine detected in your photo — which zones it found and where it anchored them. Add instructions, fix a misread zone, or remove a placement detail; whatever you leave here is used exactly as written. Your style, palette, and compliance settings from earlier are applied automatically and aren't shown here.</div>
       <div class="pm-warning" id="pm-open-plan-warning" style="display:none;">⚠ <strong>Open Plan detected.</strong> The Smart Stage engine read this as a multi-zone space. Watch for zone crowding — if the prompt places dining furniture AND living furniture in the same area, delete the placement instructions and keep only style/material descriptions. The engine's native open-plan logic handles zone separation better than text instructions.</div>
@@ -1435,6 +1452,105 @@ const EXT_ENHANCEMENTS = [
   // Oct 13, 2026: Golden Hour and Twilight moved out of this list — sky/lighting is now
   // applied to the approved staged image as a Sky Preset (see SKY_PRESETS).
 ];
+
+// Dec 14, 2026: exterior rules and component picker.
+const EXTERIOR_CONCRETE_RULE = 'Do not change driveways, sidewalks or existing concrete patios. Never remove or cut into concrete to make planting beds; free-standing planters may sit on top of it.';
+const LANDSCAPE_NO_FURNITURE_RULE = 'Do not add furniture, rugs or outdoor furnishings.';
+// `on` = checked by default, so an untouched picker asks for what the prompt asked for before.
+const EXT_COMPONENTS = {
+  'outdoor-living': [
+    {id:'dining',  label:'Dining set',     text:'patio dining set', on:true},
+    {id:'lounge',  label:'Lounge seating', text:'lounge seating',   on:true},
+    {id:'tables',  label:'Side tables',    text:'side tables',      on:true},
+    {id:'planters',label:'Planters',       text:'planters',         on:true},
+    {id:'firepit', label:'Fire pit',       text:'fire pit',         on:false},
+  ],
+  'landscape': [
+    {id:'lawn',    label:'Green lawn',       text:'lawn to lush green', on:true},
+    {id:'hedges',  label:'Trimmed hedges',   text:'trim hedges',        on:true},
+    {id:'flowers', label:'Seasonal flowers', text:'seasonal flowers',   on:true},
+    {id:'mulch',   label:'Fresh mulch',      text:'fresh mulch',        on:true},
+    {id:'walks',   label:'Clean walkways',   text:'clean walkways',     on:true},
+  ],
+};
+function extPicks(room, enhId) {
+  return (room.extPicks && room.extPicks[enhId]) || (EXT_COMPONENTS[enhId] || []).filter(c => c.on).map(c => c.id);
+}
+function extPickText(room, enhId) {
+  const picks = extPicks(room, enhId);
+  return (EXT_COMPONENTS[enhId] || []).filter(c => picks.includes(c.id)).map(c => c.text).join(', ');
+}
+function toggleExtPick(roomId, enhId, compId) {
+  const room = SESSION.rooms.find(r => r.id === roomId);
+  if (!room) return;
+  const picks = extPicks(room, enhId);
+  room.extPicks = { ...room.extPicks, [enhId]: picks.includes(compId) ? picks.filter(x => x !== compId) : [...picks, compId] };
+  renderRoomQueue();
+  if (!document.getElementById('lightbox').classList.contains('hidden') && _lbRoomId === roomId) openLightbox(roomId);
+}
+function extOptionsHtml(room) {
+  return EXT_ENHANCEMENTS.map(enh => {
+    const sel = !!room.extSelections[enh.id];
+    const comps = EXT_COMPONENTS[enh.id];
+    const body = sel && comps
+      ? `<div class="ext-picks" onclick="event.stopPropagation()">${comps.map(c => `<label class="ext-pick"><input type="checkbox" ${extPicks(room, enh.id).includes(c.id) ? 'checked' : ''} onchange="toggleExtPick('${room.id}','${enh.id}','${c.id}')" /> ${c.label}</label>`).join('')}</div>`
+      : `<div class="ext-option-desc">${enh.desc}</div>`;
+    const busy = sel && room.extSelections[enh.id].status === 'processing';
+    const run = !sel ? '' : busy
+      ? `<button class="btn btn-sky btn-sm ext-run" disabled><span class="spinner spinner-sky"></span> Running</button>`
+      : `<button class="btn btn-sky btn-sm ext-run" onclick="event.stopPropagation();runExtOne('${room.id}','${enh.id}')">Run Selected</button>`;
+    return `<div class="ext-option ${sel?'selected':''}" onclick="toggleExtSelection('${room.id}','${enh.id}')">
+        <input type="checkbox" ${sel?'checked':''} onclick="event.stopPropagation();toggleExtSelection('${room.id}','${enh.id}')" />
+        <div class="ext-option-body"><div class="ext-option-label">${enh.icon} ${enh.label}</div>${body}${run}</div></div>`;
+  }).join('');
+}
+// Selections inside the instructions window. They rewrite only SSP's standard sentence,
+// so anything the user typed around it stays.
+function renderPmPicks(room) {
+  const box = document.getElementById('pm-picks');
+  const comps = EXT_COMPONENTS[room.pmPicks];
+  box.style.display = comps ? '' : 'none';
+  box.innerHTML = comps ? `<div class="pm-picks-title">Include</div><div class="ext-picks">${comps.map(c => `<label class="ext-pick"><input type="checkbox" ${extPicks(room, room.pmPicks).includes(c.id) ? 'checked' : ''} onchange="togglePmPick(this,'${room.id}','${room.pmPicks}','${c.id}')" /> ${c.label}</label>`).join('')}</div><div class="pm-picks-note" id="pm-picks-note"></div>` : '';
+}
+function togglePmPick(input, roomId, enhId, compId) {
+  const room = SESSION.rooms.find(r => r.id === roomId);
+  const enh = EXT_ENHANCEMENTS.find(e => e.id === enhId);
+  const area = document.getElementById('pm-prompt');
+  const note = document.getElementById('pm-picks-note');
+  const before = buildExteriorParts(room, enh, 'low').visible;
+  const keep = msg => { input.checked = !input.checked; note.textContent = msg; };
+  if (extPicks(room, enhId).length === 1 && !input.checked) return keep('Keep at least one item.');
+  if (!area.value.includes(before)) return keep('You changed the standard sentence, so add or remove items in the text box.');
+  const picks = extPicks(room, enhId);
+  room.extPicks = { ...room.extPicks, [enhId]: input.checked ? [...picks, compId] : picks.filter(x => x !== compId) };
+  area.value = area.value.replace(before, () => buildExteriorParts(room, enh, 'low').visible);
+  note.textContent = '';
+  renderRoomQueue();
+}
+
+// One enhancement result is shown at a time. Panels are hidden, not rebuilt, so typed notes survive a tab switch.
+function extActiveId(room) {
+  const ids = EXT_ENHANCEMENTS.filter(e => room.extSelections[e.id] && room.extSelections[e.id].status !== 'pending').map(e => e.id);
+  return ids.includes(room.activeExt) ? room.activeExt : ids[0];
+}
+function extTabsHtml(room) {
+  const list = EXT_ENHANCEMENTS.filter(e => room.extSelections[e.id] && room.extSelections[e.id].status !== 'pending');
+  if (list.length < 2) return '';
+  const active = extActiveId(room);
+  return `<div class="ext-tabs">${list.map(e => {
+    const es = room.extSelections[e.id];
+    const state = es.status === 'processing' ? 'Generating' : es.finalStatus === 'done' ? 'Final' : 'Draft';
+    return `<button class="ext-tab ${e.id === active ? 'active' : ''}" data-ext="${e.id}" onclick="setExtTab('${room.id}','${e.id}')">${e.icon} ${e.label}<span class="ext-tab-state">${state}</span></button>`;
+  }).join('')}</div>`;
+}
+function setExtTab(roomId, enhId) {
+  const room = SESSION.rooms.find(r => r.id === roomId);
+  if (!room) return;
+  room.activeExt = enhId;
+  const card = document.getElementById('card-' + roomId);
+  card.querySelectorAll('.ext-tab').forEach(t => t.classList.toggle('active', t.dataset.ext === enhId));
+  card.querySelectorAll('.ext-enhancement-item').forEach(i => { i.style.display = i.dataset.ext === enhId ? '' : 'none'; });
+}
 
 // ── Room-type staging rules (Problem 4 fix) ──────────────────────────────────
 const ROOM_STAGING_RULES = {
@@ -3285,12 +3401,7 @@ function openLightbox(roomId){
   // enhancement options reachable from here rather than only the separate workspace modal.
   let secondSectionHtml;
   if (room.isExterior) {
-    const opts = EXT_ENHANCEMENTS.map(enh => {
-      const sel = !!room.extSelections[enh.id];
-      return `<div class="ext-option ${sel?'selected':''}" onclick="toggleExtSelection('${room.id}','${enh.id}')">
-        <input type="checkbox" ${sel?'checked':''} onclick="event.stopPropagation();toggleExtSelection('${room.id}','${enh.id}')" />
-        <div><div class="ext-option-label">${enh.icon} ${enh.label}</div><div class="ext-option-desc">${enh.desc}</div></div></div>`;
-    }).join('');
+    const opts = extOptionsHtml(room);
     secondSectionHtml = `
       <div class="lb-section-label" style="margin-top:16px;">Choose Exterior Enhancements — Multiple Allowed</div>
       <div class="ext-options" style="margin-top:8px;">${opts}</div>`;
@@ -3900,13 +4011,13 @@ function renderRoomQueue(){
       const selIds=Object.keys(room.extSelections);
       const anyProc=selIds.some(id=>room.extSelections[id]?.status==='processing');
       const runBtn=anyProc?`<button class="btn btn-sky btn-sm" disabled><span class="spinner spinner-sky"></span> Running</button>`
-        :`<button class="btn btn-sky btn-sm" onclick="runExtEnhancements('${room.id}')" ${selIds.length?'':'disabled'}>Run Selected</button>`;
-      const opts=EXT_ENHANCEMENTS.map(enh=>{const sel=!!room.extSelections[enh.id];return `<div class="ext-option ${sel?'selected':''}" onclick="toggleExtSelection('${room.id}','${enh.id}')">
-        <input type="checkbox" ${sel?'checked':''} onclick="event.stopPropagation();toggleExtSelection('${room.id}','${enh.id}')" />
-        <div><div class="ext-option-label">${enh.icon} ${enh.label}</div><div class="ext-option-desc">${enh.desc}</div></div></div>`;}).join('');
+        :`<button class="btn btn-sky btn-sm" onclick="${selIds.length===1?`runExtOne('${room.id}','${selIds[0]}')`:`openRoomWorkspace('${room.id}')`}" ${selIds.length?'':'disabled'}>Run Selected</button>`;
+      const opts=extOptionsHtml(room);
+      const activeExt=extActiveId(room);
+      const panelAttrs=enh=>`class="ext-enhancement-item" data-ext="${enh.id}" style="${enh.id===activeExt?'':'display:none'}"`;
       const enhResults=EXT_ENHANCEMENTS.filter(enh=>room.extSelections[enh.id]).map(enh=>{
         const es=room.extSelections[enh.id];
-        if(es.status==='done'&&es.base64&&enh.skyOnly)return `<div class="ext-enhancement-item">
+        if(es.status==='done'&&es.base64&&enh.skyOnly)return `<div ${panelAttrs(enh)}>
           <div class="ext-enhancement-header"><span class="ext-enhancement-name">${enh.icon} ${enh.label}</span>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
             <button class="btn btn-outline btn-sm" onclick="downloadOriginal('${room.id}')">↓ Original</button>
@@ -3921,14 +4032,14 @@ function renderRoomQueue(){
           <div class="iterate-panel"><div style="flex:1;font-size:0.8rem;color:var(--muted);">Pick a Sky Preset, then Generate Final. Only the sky and lighting change.</div>
             <button class="btn btn-primary btn-sm" onclick="openLightboxRefine('${room.id}','presets','${enh.id}')">${es.presetCleanBase64?'Change Sky Preset →':'Choose Sky Preset →'}</button></div>
           ${renderFinalPanel(room.id,enh.id)}</div>`;
-        if(es.status==='done'&&es.base64)return `<div class="ext-enhancement-item">
+        if(es.status==='done'&&es.base64)return `<div ${panelAttrs(enh)}>
           <div class="ext-enhancement-header"><span class="ext-enhancement-name">${enh.icon} ${enh.label}</span>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
             <span class="tier-label tier-draft">Draft</span>
             <button class="btn btn-outline btn-sm" onclick="downloadOriginal('${room.id}')">↓ Original</button>
             <button class="btn btn-outline btn-sm" onclick="downloadWatermarked('${room.id}','data:image/jpeg;base64,'+getExtB64('${room.id}','${enh.id}','draft'),'EXT_${enh.id}_Draft_'+bName('${orig.name}')+'.jpg','VIRTUALLY STAGED · DRAFT')">↓ Draft</button>
             <button class="btn btn-outline btn-sm" onclick="downloadSideBySide('${room.id}','${enh.id}','draft')">↓ Side-by-Side</button>
-            <button class="btn btn-ghost btn-sm" onclick="restageExtEnhancement('${room.id}','${enh.id}')">↺ Restage</button>
+            <button class="btn btn-ghost btn-sm" onclick="runExtOne('${room.id}','${enh.id}')">↺ Restage</button>
           </div></div>
           <div class="result-viewer" style="padding:12px;"><div class="result-pair ${(es.presetCleanBase64||es.presetStatus==='processing')?'has-preset':''}">
             <div class="result-img-wrap"><img src="${orig.dataUrl}" onclick="openLightbox('${room.id}')" /><div class="result-img-badge">Original</div></div>
@@ -3946,10 +4057,11 @@ function renderRoomQueue(){
               <button class="btn btn-primary btn-sm" onclick="iterateExtEnhancement('${room.id}','${enh.id}')">Re-Stage</button>
               <button class="btn btn-outline btn-sm" onclick="openLightboxRefine('${room.id}','revise','${enh.id}')">Make Revision →</button>
               <button class="btn btn-outline btn-sm" onclick="openLightboxRefine('${room.id}','presets','${enh.id}')">Sky Presets →</button>
+              ${draftNav(room, enh.id)}
             </div>
           </div>
           ${renderFinalPanel(room.id,enh.id)}</div>`;
-        if(es.status==='processing')return `<div class="ext-enhancement-item"><div class="ext-enhancement-header"><span class="ext-enhancement-name">${enh.icon} ${enh.label}</span><span style="font-size:0.75rem;color:var(--sky);display:flex;align-items:center;gap:6px;"><span class="spinner spinner-sky"></span> Generating draft...</span></div></div>`;
+        if(es.status==='processing')return `<div ${panelAttrs(enh)}><div class="ext-enhancement-header"><span class="ext-enhancement-name">${enh.icon} ${enh.label}</span><span style="font-size:0.75rem;color:var(--sky);display:flex;align-items:center;gap:6px;"><span class="spinner spinner-sky"></span> Generating draft...</span></div></div>`;
         return '';
       }).join('');
       return `<div class="room-card is-exterior" id="card-${room.id}">
@@ -3958,7 +4070,7 @@ function renderRoomQueue(){
         <div class="room-card-status" style="color:var(--sky);">Select enhancements · Click photo to set Shot Focus · Click here for results</div></div>
         <div class="room-card-actions">${runBtn}${modeToggle}</div></div>
         ${roomWorkspaceModal(room, `<div class="ext-panel"><div class="ext-panel-title">Choose Exterior Enhancements — Multiple Allowed</div>
-        <div class="ext-options">${opts}</div></div>${enhResults}`)}`;
+        <div class="ext-options">${opts}</div></div>${extTabsHtml(room)}${enhResults}`)}`;
     }
 
     // ── DECLUTTER ONLY ──
@@ -4055,7 +4167,7 @@ function renderRoomQueue(){
         <div style="display:flex;flex-direction:column;gap:6px;">
           <button class="btn btn-primary btn-sm" onclick="reStageRoom('${room.id}')">Re-Stage Draft</button>
           <button class="btn btn-outline btn-sm" onclick="openLightboxRefine('${room.id}','revise')">Make Revision →</button>
-          ${previousDraftButton(room)}
+          ${draftNav(room)}
         </div>
       </div>`:'';
       const finalHtml=isDone&&room.stagedBase64?renderFinalPanel(room.id,null):'';
@@ -4154,7 +4266,7 @@ function renderRoomQueue(){
       <div style="display:flex;flex-direction:column;gap:6px;">
         <button class="btn btn-primary btn-sm" onclick="iterateRoom('${room.id}')">Re-Stage Draft</button>
         <button class="btn btn-outline btn-sm" onclick="openLightboxRefine('${room.id}','revise')">Make Revision →</button>
-          ${previousDraftButton(room)}
+          ${draftNav(room)}
       </div>
     </div>`:'';
     const finalHtml=room.status==='done'?renderFinalPanel(room.id,null):'';
@@ -4289,7 +4401,7 @@ function resetDeclutterFinal(roomId) {
   if (!room) return;
   room.declutterFinalStatus = null;
   room.declutterFinalBase64 = null;
-  renderRooms();
+  renderRoomQueue();
 }
 
 function updateDeclutterFinalLabel(roomId) {
@@ -4338,19 +4450,6 @@ async function generateDeclutterFinal(roomId) {
     room.finalBase64 = savedFinalBase64;
     renderRoomQueue();
   }
-}
-
-// ── EXTERIOR RESTAGE PER ENHANCEMENT ─────────────────────────────────────────
-async function restageExtEnhancement(roomId, enhId) {
-  const room = SESSION.rooms.find(r => r.id === roomId);
-  if (!room) return;
-  // Reset just this enhancement's draft — keep others intact
-  if (room.extSelections[enhId]) {
-    room.extSelections[enhId] = { ...room.extSelections[enhId], status: 'pending', base64: null, finalBase64: null, finalStatus: null, presetCleanBase64: null, presetKey: null, presetStatus: null };
-  }
-  renderRooms();
-  // Re-run just this enhancement
-  await runSingleExtEnhancement(roomId, enhId);
 }
 
 function renderFinalPanel(roomId,enhId){
@@ -4519,15 +4618,18 @@ function buildExteriorParts(room,enh,quality){
       before:`Professional real estate virtual exterior staging. Add outdoor living furniture to this exterior photo.
 PRESERVE EXACTLY: all architecture, structure, hardscape, fencing, existing landscaping, roofline, camera perspective.
 ADD: `,
-      visible:`outdoor furniture for ${i.buyer_label} buyer — patio dining set, lounge seating, side tables, planters. Style: ${i.style_label}. Color: ${i.palette_label}.`,
+      visible:`outdoor furniture for ${i.buyer_label} buyer — ${extPickText(room,'outdoor-living')}. Style: ${i.style_label}. Color: ${i.palette_label}.`,
       after:`Realistic scale on existing hardscape only — do not float furniture.
-${OUTDOOR_FURNITURE_RULE}${base}`},
+${OUTDOOR_FURNITURE_RULE}
+${EXTERIOR_CONCRETE_RULE}${base}`},
     'landscape':{
       before:`Professional real estate exterior landscape enhancement.
 PRESERVE EXACTLY: all architecture, structure, hardscape, fencing, driveway, roofline, camera perspective.
 ENHANCE: `,
-      visible:`lawn to lush green, trim hedges, seasonal flowers, fresh mulch, clean walkways.`,
-      after:`Realistic only — no fantasy landscaping.${base}`},
+      visible:`${extPickText(room,'landscape')}.`,
+      after:`Realistic only — no fantasy landscaping.
+${EXTERIOR_CONCRETE_RULE}
+${LANDSCAPE_NO_FURNITURE_RULE}${base}`},
   };
   const p=parts[enh.id]||{before:'Professional real estate exterior photo enhancement.',visible:'',after:''};
   return {...p,full:p.before+p.visible+' '+p.after};
@@ -4538,7 +4640,7 @@ function buildExteriorPrompt(room,enh,quality){return buildExteriorParts(room,en
 // Returns the approved prompt, or null if the user cancels (no credit used).
 function reviewExtPrompt(room,enh){
   const p=buildExteriorParts(room,enh,'low');
-  return showPromptModal({...room,isExterior:true,roomName:(room.roomName||'Exterior')+' — '+enh.label},p.full,{before:p.before,visible:p.visible,after:p.after});
+  return showPromptModal({...room,isExterior:true,pmPicks:enh.id,roomName:(room.roomName||'Exterior')+' — '+enh.label},p.full,{before:p.before,visible:p.visible,after:p.after});
 }
 
 // ══════════════════════════════════════════
@@ -5125,6 +5227,7 @@ async function stageRoom(roomId) {
 
     room.stagedBase64 = stagedBase64;
     room.stagedCleanBase64 = stagedCleanBase64;
+    room.drafts = null;        // a new first draft starts a new list
     // Resize staged image to match original dimensions
     await resizeToMatch(room, orig, null, 'stagedBase64', stagedBase64);
     await resizeToMatch(room, orig, null, 'stagedCleanBase64', stagedCleanBase64);
@@ -6605,7 +6708,7 @@ async function iterateRoom(roomId) {
     // silently showing a mismatched preset thumbnail.
     room.presetCleanBase64 = null;
     room.presetKey = null;
-    room.previousDraft = draftBefore;
+    recordDraft(room, draftBefore);
     room.status = 'done';
     room.promptStatus = null;
     await resizeToMatch(room, orig, null, 'stagedBase64', stagedBase64);
@@ -6708,7 +6811,7 @@ async function reStageRoom(roomId) {
     // photo, so any preset applied to the OLD staged photo no longer matches.
     room.presetCleanBase64 = null;
     room.presetKey = null;
-    room.previousDraft = draftBefore;
+    recordDraft(room, draftBefore);
     room.status = 'done';
     room.promptStatus = null;
     const orig = SESSION.originals.find(o => o.id === room.originalId);
@@ -6737,27 +6840,44 @@ async function reStageRoom(roomId) {
     showToast('Re-stage error: ' + err.message, 'error');
   }
 }
-// Back to previous draft (Dec 14, 2026): one step back after a revision, for comparing wording.
-// Held in the open page only. Shown when the address has ?previousDraft=1. No server or AI call.
+// Draft history (Dec 14, 2026): every revision keeps the drafts before it, and the user can move
+// between all of them. Held in the open page only. No server or AI call, and no charge.
+// room.drafts[room.draftPos] is the draft on screen; its slot is filled when the user leaves it.
 const DRAFT_FIELDS = ['stagedBase64','stagedCleanBase64','lastPrompt','finalBase64','finalStatus','finalCleanBase64',
   'presetCleanBase64','presetKey','presetStatus','complianceAttachStatus','complianceAttachError'];
-function snapshotDraft(room){ return Object.fromEntries(DRAFT_FIELDS.map(f => [f, room[f]])); }
-function previousDraftButton(room){
-  if (!room.previousDraft || new URLSearchParams(location.search).get('previousDraft') !== '1') return '';
-  return `<button class="btn btn-ghost btn-sm" onclick="restorePreviousDraft('${room.id}')">Back to previous draft</button>`;
+const EXT_DRAFT_FIELDS = ['base64','cleanBase64','finalBase64','finalStatus','finalCleanBase64',
+  'presetCleanBase64','presetKey','presetStatus','complianceAttachStatus','complianceAttachError'];
+function snapshotDraft(target, fields = DRAFT_FIELDS){ return Object.fromEntries(fields.map(f => [f, target[f]])); }
+// target is a room, or one of an exterior room's enhancements (room.extSelections[enhId]).
+function recordDraft(target, before){
+  const list = target.drafts ? target.drafts.slice() : [null];
+  list[target.drafts ? target.draftPos : 0] = before;
+  list.push(null);
+  target.drafts = list;
+  target.draftPos = list.length - 1;
 }
-function restorePreviousDraft(roomId){
+function draftNav(room, enhId){
+  const target = enhId ? room.extSelections[enhId] : room;
+  if (!target.drafts) return '';
+  const pos = target.draftPos, n = target.drafts.length, id = `'${room.id}'`, ext = enhId ? `,'${enhId}'` : '';
+  return `<button class="btn btn-ghost btn-sm" onclick="showDraft(${id},-1${ext})" ${pos === 0 ? 'disabled' : ''}>‹ Back to previous draft</button>
+    <div class="iterate-hint" style="text-align:center;margin:0;">Draft ${pos + 1} of ${n}</div>
+    <button class="btn btn-ghost btn-sm" onclick="showDraft(${id},1${ext})" ${pos === n - 1 ? 'disabled' : ''}>Next draft ›</button>`;
+}
+function showDraft(roomId, step, enhId){
   const room = SESSION.rooms.find(r => r.id === roomId);
-  if (!room?.previousDraft || room.status !== 'done') return;
-  if (room.finalStatus === 'generating' || room.complianceAttachStatus === 'pending') { showToast('Wait for the Final to finish saving.', 'error'); return; }
-  Object.assign(room, room.previousDraft);
-  room.previousDraft = null;
+  const target = enhId ? room?.extSelections?.[enhId] : room;
+  const next = target?.drafts ? target.draftPos + step : -1;
+  if (!target?.drafts?.[next] || target.status !== 'done') return;
+  if (target.finalStatus === 'generating' || target.complianceAttachStatus === 'pending') { showToast('Wait for the Final to finish saving.', 'error'); return; }
+  target.drafts[target.draftPos] = snapshotDraft(target, enhId ? EXT_DRAFT_FIELDS : DRAFT_FIELDS);
+  Object.assign(target, target.drafts[next]);
+  target.draftPos = next;
   renderRoomQueue();
-  showToast('Previous draft restored.', 'success');
 }
 function resetRoom(roomId){
   const room=SESSION.rooms.find(r=>r.id===roomId);
-  if(room){room.status='pending';room.stagedBase64=null;room.finalBase64=null;room.finalStatus=null;room.approvedDNA=null;room.presetCleanBase64=null;room.presetKey=null;room.presetStatus=null;room.previousDraft=null;if(SESSION.anchorRoomId===roomId)SESSION.anchorRoomId=null;renderRoomQueue();}
+  if(room){room.status='pending';room.stagedBase64=null;room.finalBase64=null;room.finalStatus=null;room.approvedDNA=null;room.presetCleanBase64=null;room.presetKey=null;room.presetStatus=null;room.drafts=null;if(SESSION.anchorRoomId===roomId)SESSION.anchorRoomId=null;renderRoomQueue();}
 }
 
 // ══════════════════════════════════════════
@@ -7050,6 +7170,7 @@ async function runDeclutterOnly(roomId) {
   // decluttered result being revised. Clearing all of this up front means
   // a fresh Declutter run can never inherit state from a different mode.
   room.stagedCleanBase64 = null;
+  room.drafts = null;        // a new first draft starts a new list
   room.presetCleanBase64 = null;
   room.presetStatus = null;
   room.presetKey = null;
@@ -7204,6 +7325,7 @@ async function runCleanAndStage(roomId) {
     if (!cnsStageResult) throw new Error('No staged image returned');
     room.stagedBase64 = cnsStageResult.watermarked;
     room.stagedCleanBase64 = cnsStageResult.clean;
+    room.drafts = null;        // a new first draft starts a new list
     room.lastPrompt = approvedStage; // so reStageRoom() can find this for revisions
     // Resize staged image to match original dimensions
     await resizeToMatch(room, orig, null, 'stagedBase64', cnsStageResult.watermarked);
@@ -7235,59 +7357,52 @@ async function runCleanAndStage(roomId) {
 // ══════════════════════════════════════════
 // EXTERIOR ENHANCEMENTS
 // ══════════════════════════════════════════
-async function runExtEnhancements(roomId){
-  const room=SESSION.rooms.find(r=>r.id===roomId);
-  const orig=SESSION.originals.find(o=>o.id===room.originalId);
-  if(!room||!orig)return;
-  const toRun0=EXT_ENHANCEMENTS.filter(enh=>room.extSelections[enh.id]&&room.extSelections[enh.id].status==='pending');
-  if(!toRun0.length){showToast('Select at least one enhancement.','error');return;}
-  // Prompt review for each render-based enhancement BEFORE anything is generated.
-  const approvedPrompts={};
-  for(const enh of toRun0){
-    if(enh.skyOnly)continue;
-    const ap=await reviewExtPrompt(room,enh);
-    if(ap!==null)approvedPrompts[enh.id]=ap;
+async function runExtOne(roomId, enhId) {
+  const room = SESSION.rooms.find(r => r.id === roomId);
+  const orig = SESSION.originals.find(o => o.id === room?.originalId);
+  const enh = EXT_ENHANCEMENTS.find(e => e.id === enhId);
+  if (!room || !orig || !enh || !room.extSelections[enhId] || room.extSelections[enhId].status === 'processing') return;
+  if (EXT_COMPONENTS[enhId] && !extPicks(room, enhId).length) { showToast('Check at least one item to include.', 'error'); return; }
+  if (!document.getElementById('lightbox').classList.contains('hidden')) closeLightbox();
+
+  let approved = null;
+  if (!enh.skyOnly) {
+    approved = await reviewExtPrompt(room, enh);
+    if (approved === null) { showToast('Staging cancelled — no credit used.', ''); return; }
   }
-  const toRun=toRun0.filter(enh=>enh.skyOnly||approvedPrompts[enh.id]!==undefined);
-  if(!toRun.length){showToast('Staging cancelled — no credit used.','');return;}
-  toRun.forEach(enh=>room.extSelections[enh.id].status='processing');
+  const prior = room.extSelections[enhId];
+  if (!prior) return;
+  room.activeExt = enhId;
+  SESSION.openRoomId = roomId;
+  room.extSelections[enhId] = { ...prior, status: 'processing' };
   renderRoomQueue();
-  
-  // Compress image to avoid background function 500 errors on large payloads
-  const compressedB64 = await (async (b64) => {
-    return new Promise((resolve, reject) => {
+
+  try {
+    const input = await new Promise((resolve, reject) => {
       const img = new Image();
       img.onload = () => {
         const canvas = document.createElement('canvas');
-        const maxDim = 1024;
-        let w = img.width, h = img.height;
-        if (w > maxDim || h > maxDim) {
-          if (w > h) { h = Math.round(h * maxDim / w); w = maxDim; }
-          else { w = Math.round(w * maxDim / h); h = maxDim; }
-        }
-        canvas.width = w; canvas.height = h;
-        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+        const scale = Math.min(1, 1024 / Math.max(img.width, img.height));
+        canvas.width = Math.round(img.width * scale); canvas.height = Math.round(img.height * scale);
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
         resolve(canvas.toDataURL('image/jpeg', 0.85).split(',')[1]);
       };
       img.onerror = () => reject(new Error('Image compression failed'));
-      img.src = orig.dataUrl || ('data:' + orig.mimeType + ';base64,' + b64);
+      img.src = orig.dataUrl || ('data:' + orig.mimeType + ';base64,' + orig.base64);
     });
-  })(orig.base64);
-  
-  for(const enh of toRun){
-    if(enh.skyOnly){
-      // No render: the photo itself is the base for the Sky Preset.
-      room.extSelections[enh.id].base64=compressedB64;room.extSelections[enh.id].cleanBase64=compressedB64;room.extSelections[enh.id].status='done';
-      continue;
+    // Sky only: no render — the photo itself is the base for the Sky Preset.
+    const result = enh.skyOnly ? { watermarked: input, clean: input }
+      : await callStageAPI(input, 'image/jpeg', approved, 'low', stageCtx('exterior', roomId, enhId));
+    if (!room.extSelections[enhId]) return;
+    room.extSelections[enhId] = { ...prior, status: 'done', base64: result.watermarked, cleanBase64: result.clean,
+      finalBase64: null, finalStatus: null, finalCleanBase64: null, presetCleanBase64: null, presetKey: null, presetStatus: null, drafts: null };
+    if (!enh.skyOnly) {
+      await resizeToMatch(room, orig, enhId, '__extdraft__', result.watermarked);
+      showToast(`✓ ${enh.label} draft complete.`, 'success');
     }
-    try{
-      const extResult=await callStageAPI(compressedB64,'image/jpeg',approvedPrompts[enh.id],'low', stageCtx('exterior', roomId, enh && enh.id));
-      const b64=extResult.watermarked;const b64Clean=extResult.clean;
-      room.extSelections[enh.id].base64=b64;room.extSelections[enh.id].cleanBase64=b64Clean;room.extSelections[enh.id].status='done';
-      await resizeToMatch(room,orig,enh.id,'__extdraft__',b64);
-      showToast(`✓ ${enh.label} draft complete.`,'success');
-    }catch(err){room.extSelections[enh.id].status='pending';showToast(`${enh.label}: ${err.message}`,'error');}
-    renderRoomQueue();
+  } catch (err) {
+    if (room.extSelections[enhId]) room.extSelections[enhId] = prior;
+    showToast(`${enh.label}: ${err.message}`, 'error');
   }
   renderRoomQueue();
 }
@@ -7502,7 +7617,7 @@ async function iterateExtEnhancement(roomId, enhId) {
   if (!priorClean) { showToast('No staged draft found — stage this enhancement first.', 'error'); return; }
 
   const w = REVISION_WRAP.exteriorPhoto;
-  const after = w.after + (enh.id === 'outdoor-living' ? ' Any furniture you are asked to add must be weather-rated outdoor furniture.' : '');
+  const after = w.after + ' ' + EXTERIOR_CONCRETE_RULE + (enh.id === 'outdoor-living' ? ' Any furniture you are asked to add must be weather-rated outdoor furniture.' : '');
   const approved = await showPromptModal(
     { ...room, isExterior: true, roomName: (room.roomName || 'Exterior') + ' — ' + enh.label,
       pmThumb: 'data:image/jpeg;base64,' + es.cleanBase64, pmCaption: 'Current staged photo — only what you name will change.',
@@ -7512,6 +7627,7 @@ async function iterateExtEnhancement(roomId, enhId) {
   );
   if (approved === null) { showToast('Revision cancelled — no credit used.', ''); return; }
 
+  const draftBefore = snapshotDraft(es, EXT_DRAFT_FIELDS);
   // A new draft invalidates any Sky Preset applied to the old one.
   room.extSelections[enhId] = { ...es, status: 'processing', finalBase64: null, finalStatus: null, presetCleanBase64: null, presetKey: null, presetStatus: null };
   renderRoomQueue();
@@ -7522,63 +7638,12 @@ async function iterateExtEnhancement(roomId, enhId) {
     const b64 = extIterResult.watermarked;
     room.extSelections[enhId].base64 = b64;
     room.extSelections[enhId].cleanBase64 = extIterResult.clean;
+    recordDraft(room.extSelections[enhId], draftBefore);
     room.extSelections[enhId].status = 'done';
     await resizeToMatch(room, orig, enhId, '__extdraft__', b64);
     showToast(`✓ ${enh.label} revised.`, 'success');
   } catch (err) {
     room.extSelections[enhId].status = 'done';
-    showToast(`${enh.label}: ${err.message}`, 'error');
-  }
-  renderRoomQueue();
-}
-
-async function runSingleExtEnhancement(roomId, enhId) {
-  const room = SESSION.rooms.find(r => r.id === roomId);
-  const orig = SESSION.originals.find(o => o.id === room?.originalId);
-  if (!room || !orig) return;
-
-  const enh = EXT_ENHANCEMENTS.find(e => e.id === enhId);
-  if (!enh) return;
-
-  const approvedSingle = await reviewExtPrompt(room, enh);
-  if (approvedSingle === null) {
-    room.extSelections[enhId].status = 'pending';
-    renderRoomQueue();
-    showToast('Staging cancelled — no credit used.', '');
-    return;
-  }
-  room.extSelections[enhId] = { ...room.extSelections[enhId], status: 'processing' };
-  renderRoomQueue();
-
-  // Compress image
-  const compressedB64 = await new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => {
-      const canvas = document.createElement('canvas');
-      const maxDim = 1024;
-      let w = img.width, h = img.height;
-      if (w > maxDim || h > maxDim) {
-        if (w > h) { h = Math.round(h * maxDim / w); w = maxDim; }
-        else { w = Math.round(w * maxDim / h); h = maxDim; }
-      }
-      canvas.width = w; canvas.height = h;
-      canvas.getContext('2d').drawImage(img, 0, 0, w, h);
-      resolve(canvas.toDataURL('image/jpeg', 0.85).split(',')[1]);
-    };
-    img.onerror = () => reject(new Error('Image compression failed'));
-    img.src = orig.dataUrl || ('data:' + orig.mimeType + ';base64,' + orig.base64);
-  });
-
-  try {
-    const extRestageResult = await callStageAPI(compressedB64, 'image/jpeg', approvedSingle, 'low', stageCtx('exterior', roomId, enhId));
-    const b64 = extRestageResult.watermarked;
-    room.extSelections[enhId].base64 = b64;
-    room.extSelections[enhId].cleanBase64 = extRestageResult.clean;
-    room.extSelections[enhId].status = 'done';
-    await resizeToMatch(room, orig, enhId, '__extdraft__', b64);
-    showToast(`✓ ${enh.label} restaged.`, 'success');
-  } catch (err) {
-    room.extSelections[enhId].status = 'pending';
     showToast(`${enh.label}: ${err.message}`, 'error');
   }
   renderRoomQueue();
@@ -8213,6 +8278,7 @@ async function stageRoomWithPrompt(roomId, promptText) {
 
     room.stagedBase64 = stagedBase64;
     room.stagedCleanBase64 = stagedCleanBase64;
+    room.drafts = null;        // a new first draft starts a new list
     room.status = 'done';
     room.promptStatus = null;
     room.approvedDNA = SESSION.intake.style_label + ' style, ' + SESSION.intake.palette_label + ' palette.';
@@ -8327,6 +8393,7 @@ function showPromptModal(room, prompt, hiddenParts) {
       : splitStagingVisiblePrompt(prompt);
     _pmPromptSplit = split;
     document.getElementById('pm-prompt').value = split.isSplit ? split.visible : (prompt || '');
+    renderPmPicks(room);
 
     // First-pass staging prompt (zone list only): photo + short placement hint side by side,
     // heading shown as a read-only label above the editable zone list. Other prompt types
@@ -8345,7 +8412,7 @@ function showPromptModal(room, prompt, hiddenParts) {
     if (areasEl) areasEl.style.display = extView ? 'none' : '';
     if (gridBtn) gridBtn.style.display = extView ? 'none' : '';
     if (sideHint) sideHint.innerHTML = extView
-      ? (room.pmSideHint || '<strong>Add your own instructions</strong> to the text on the left — what to include, where to place it, and what to leave out.<div class="pm-eg-title">Examples:</div><div class="pm-eg">Dining set for six under the pergola</div><div class="pm-eg">Fire pit on the lawn, no umbrella</div><div class="pm-eg">Lounge seating on the left side of the patio</div>')
+      ? (room.pmSideHint || '<strong>Add your own instructions</strong> to the text box below — what to include, where to place it, and what to leave out.<div class="pm-eg-title">Examples:</div><div class="pm-eg">Dining set for six under the pergola</div><div class="pm-eg">Fire pit on the lawn, no umbrella</div><div class="pm-eg">Lounge seating on the left side of the patio</div>')
       : sideHint._orig;
     if (zonesOnly || extView) {
       const origForThumb = (SESSION.originals || []).find(o => o.id === room.originalId);

@@ -3946,6 +3946,7 @@ function renderRoomQueue(){
               <button class="btn btn-primary btn-sm" onclick="iterateExtEnhancement('${room.id}','${enh.id}')">Re-Stage</button>
               <button class="btn btn-outline btn-sm" onclick="openLightboxRefine('${room.id}','revise','${enh.id}')">Make Revision →</button>
               <button class="btn btn-outline btn-sm" onclick="openLightboxRefine('${room.id}','presets','${enh.id}')">Sky Presets →</button>
+              ${draftNav(room, enh.id)}
             </div>
           </div>
           ${renderFinalPanel(room.id,enh.id)}</div>`;
@@ -4346,7 +4347,7 @@ async function restageExtEnhancement(roomId, enhId) {
   if (!room) return;
   // Reset just this enhancement's draft — keep others intact
   if (room.extSelections[enhId]) {
-    room.extSelections[enhId] = { ...room.extSelections[enhId], status: 'pending', base64: null, finalBase64: null, finalStatus: null, presetCleanBase64: null, presetKey: null, presetStatus: null };
+    room.extSelections[enhId] = { ...room.extSelections[enhId], status: 'pending', base64: null, finalBase64: null, finalStatus: null, presetCleanBase64: null, presetKey: null, presetStatus: null, drafts: null };
   }
   renderRooms();
   // Re-run just this enhancement
@@ -6743,29 +6744,34 @@ async function reStageRoom(roomId) {
 // room.drafts[room.draftPos] is the draft on screen; its slot is filled when the user leaves it.
 const DRAFT_FIELDS = ['stagedBase64','stagedCleanBase64','lastPrompt','finalBase64','finalStatus','finalCleanBase64',
   'presetCleanBase64','presetKey','presetStatus','complianceAttachStatus','complianceAttachError'];
-function snapshotDraft(room){ return Object.fromEntries(DRAFT_FIELDS.map(f => [f, room[f]])); }
-function recordDraft(room, before){
-  const list = room.drafts ? room.drafts.slice() : [null];
-  list[room.drafts ? room.draftPos : 0] = before;
+const EXT_DRAFT_FIELDS = ['base64','cleanBase64','finalBase64','finalStatus','finalCleanBase64',
+  'presetCleanBase64','presetKey','presetStatus','complianceAttachStatus','complianceAttachError'];
+function snapshotDraft(target, fields = DRAFT_FIELDS){ return Object.fromEntries(fields.map(f => [f, target[f]])); }
+// target is a room, or one of an exterior room's enhancements (room.extSelections[enhId]).
+function recordDraft(target, before){
+  const list = target.drafts ? target.drafts.slice() : [null];
+  list[target.drafts ? target.draftPos : 0] = before;
   list.push(null);
-  room.drafts = list;
-  room.draftPos = list.length - 1;
+  target.drafts = list;
+  target.draftPos = list.length - 1;
 }
-function draftNav(room){
-  if (!room.drafts) return '';
-  const pos = room.draftPos, n = room.drafts.length;
-  return `<button class="btn btn-ghost btn-sm" onclick="showDraft('${room.id}',-1)" ${pos === 0 ? 'disabled' : ''}>‹ Back to previous draft</button>
+function draftNav(room, enhId){
+  const target = enhId ? room.extSelections[enhId] : room;
+  if (!target.drafts) return '';
+  const pos = target.draftPos, n = target.drafts.length, id = `'${room.id}'`, ext = enhId ? `,'${enhId}'` : '';
+  return `<button class="btn btn-ghost btn-sm" onclick="showDraft(${id},-1${ext})" ${pos === 0 ? 'disabled' : ''}>‹ Back to previous draft</button>
     <div class="iterate-hint" style="text-align:center;margin:0;">Draft ${pos + 1} of ${n}</div>
-    <button class="btn btn-ghost btn-sm" onclick="showDraft('${room.id}',1)" ${pos === n - 1 ? 'disabled' : ''}>Next draft ›</button>`;
+    <button class="btn btn-ghost btn-sm" onclick="showDraft(${id},1${ext})" ${pos === n - 1 ? 'disabled' : ''}>Next draft ›</button>`;
 }
-function showDraft(roomId, step){
+function showDraft(roomId, step, enhId){
   const room = SESSION.rooms.find(r => r.id === roomId);
-  const next = room?.drafts ? room.draftPos + step : -1;
-  if (!room?.drafts?.[next] || room.status !== 'done') return;
-  if (room.finalStatus === 'generating' || room.complianceAttachStatus === 'pending') { showToast('Wait for the Final to finish saving.', 'error'); return; }
-  room.drafts[room.draftPos] = snapshotDraft(room);
-  Object.assign(room, room.drafts[next]);
-  room.draftPos = next;
+  const target = enhId ? room?.extSelections?.[enhId] : room;
+  const next = target?.drafts ? target.draftPos + step : -1;
+  if (!target?.drafts?.[next] || target.status !== 'done') return;
+  if (target.finalStatus === 'generating' || target.complianceAttachStatus === 'pending') { showToast('Wait for the Final to finish saving.', 'error'); return; }
+  target.drafts[target.draftPos] = snapshotDraft(target, enhId ? EXT_DRAFT_FIELDS : DRAFT_FIELDS);
+  Object.assign(target, target.drafts[next]);
+  target.draftPos = next;
   renderRoomQueue();
 }
 function resetRoom(roomId){
@@ -7298,7 +7304,7 @@ async function runExtEnhancements(roomId){
     try{
       const extResult=await callStageAPI(compressedB64,'image/jpeg',approvedPrompts[enh.id],'low', stageCtx('exterior', roomId, enh && enh.id));
       const b64=extResult.watermarked;const b64Clean=extResult.clean;
-      room.extSelections[enh.id].base64=b64;room.extSelections[enh.id].cleanBase64=b64Clean;room.extSelections[enh.id].status='done';
+      room.extSelections[enh.id].base64=b64;room.extSelections[enh.id].cleanBase64=b64Clean;room.extSelections[enh.id].status='done';room.extSelections[enh.id].drafts=null;
       await resizeToMatch(room,orig,enh.id,'__extdraft__',b64);
       showToast(`✓ ${enh.label} draft complete.`,'success');
     }catch(err){room.extSelections[enh.id].status='pending';showToast(`${enh.label}: ${err.message}`,'error');}
@@ -7527,6 +7533,7 @@ async function iterateExtEnhancement(roomId, enhId) {
   );
   if (approved === null) { showToast('Revision cancelled — no credit used.', ''); return; }
 
+  const draftBefore = snapshotDraft(es, EXT_DRAFT_FIELDS);
   // A new draft invalidates any Sky Preset applied to the old one.
   room.extSelections[enhId] = { ...es, status: 'processing', finalBase64: null, finalStatus: null, presetCleanBase64: null, presetKey: null, presetStatus: null };
   renderRoomQueue();
@@ -7537,6 +7544,7 @@ async function iterateExtEnhancement(roomId, enhId) {
     const b64 = extIterResult.watermarked;
     room.extSelections[enhId].base64 = b64;
     room.extSelections[enhId].cleanBase64 = extIterResult.clean;
+    recordDraft(room.extSelections[enhId], draftBefore);
     room.extSelections[enhId].status = 'done';
     await resizeToMatch(room, orig, enhId, '__extdraft__', b64);
     showToast(`✓ ${enh.label} revised.`, 'success');
@@ -7589,6 +7597,7 @@ async function runSingleExtEnhancement(roomId, enhId) {
     const b64 = extRestageResult.watermarked;
     room.extSelections[enhId].base64 = b64;
     room.extSelections[enhId].cleanBase64 = extRestageResult.clean;
+    room.extSelections[enhId].drafts = null;
     room.extSelections[enhId].status = 'done';
     await resizeToMatch(room, orig, enhId, '__extdraft__', b64);
     showToast(`✓ ${enh.label} restaged.`, 'success');

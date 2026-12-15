@@ -10,8 +10,9 @@ const grab = (name) => { const a = html.indexOf("function " + name); return html
 test("a room can be built from the uploaded photo when Smart Correct never ran", () => {
   const f = grab("getOrCreateCorrectedOnlyRoom");
   assert.match(f, /correctedBase64: orig\.base64/);
-  assert.match(f, /if \(!kind\) return null;/);
-  assert.match(f, /decor8Type: kind === 'exterior' \? 'back_patio' : null/);
+  assert.match(f, /if \(!roomOpt\) return null;/);
+  assert.match(f, /roomName: \(roomOpt && roomOpt\.label\) \|\| orig\.name/);
+  assert.match(f, /decor8Type: roomOpt \? roomOpt\.decor8Type : null/);
 });
 
 test("Use As-Is never touches Smart Correct or its charge", () => {
@@ -25,9 +26,34 @@ test("the upload page offers the button and the launch pulls photos out of stagi
   assert.match(html, /onclick="openUseAsIsPicker\(\)"/);
   const f = grab("launchUseAsIs");
   assert.match(f, /excludedFromStaging = true/);
-  assert.match(f, /openLightboxRefine\(firstRoomId, 'presets'\)/);
+  assert.doesNotMatch(f, /openLightboxRefine/); // lands on the Room Queue, not inside Presets
+  assert.match(f, /Label each selected photo with its room first/);
 });
 
 test("Smart Correct launch still needs a finished result", () => {
   assert.match(grab("launchSmartCorrectPresetSelection"), /getOrCreateCorrectedOnlyRoom\(imageId\)/);
+});
+
+test("Camera Ready cards: badge, no staging revision, next-step buttons, no empty Final", () => {
+  assert.match(html, /label: 'Camera Ready'/);
+  assert.match(html, /label: 'Digitally Enhanced'/);
+  assert.match(html, /openCameraReadyPresets\('\$\{room\.id\}','interior'\)/);
+  assert.match(html, /openCameraReadyPresets\('\$\{room\.id\}','exterior'\)/);
+  assert.match(html, /const iterHtml=room\.correctedOnly\?nextStepHtml/);
+  assert.match(html, /!\(room\.correctedOnly&&!room\.presetCleanBase64&&!room\.finalBase64\)/);
+  assert.match(html, /_lbRefineTab = room\.correctedOnly \? 'presets'/);
+});
+
+test("a crop the person refined wins over the AI description of the original box", () => {
+  assert.match(html, /const userAdjusted = !!shot\.framing\?\.userCapture;/);
+  assert.match(html, /The person chose this exact crop\. Render exactly/);
+  assert.match(html, /Do not zoom in, re-frame, crop tighter/);
+});
+
+test("an expired sign-in is caught while the person works, and a draft batch will not run without one", () => {
+  assert.match(html, /function sessionWatchTick/);
+  assert.match(html, /session-expired-banner/);
+  assert.match(html, /startSessionWatch\(\);/);
+  const f = grab("generateDraftCollage");
+  assert.match(f, /if \(!_sbUser\?\.id\) \{\s*showSessionBanner\(\);/);
 });

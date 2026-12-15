@@ -290,7 +290,7 @@ exports.handler = async (event) => {
     // Dec 15, 2026: admin-only minimal Hero prompt comparison (?heroPrompt=minimal). Ignored for everyone else.
     const payloadFor = (image) => ({
       jobId, imageBase64: image.base64, mimeType: image.mimeType, stagingPrompt: withTvRule(prompt, kind),
-      quality: QUALITY,
+      quality: (kind === "hero" && ctx && (ctx.heroQuality === "medium" || ctx.heroQuality === "high") && isPlatformAdmin(userId)) ? ctx.heroQuality : QUALITY, // admin-only render-quality comparison (?heroQuality=)
       userId, authed: !!userId, kind, projectId, imageKey,
     });
 

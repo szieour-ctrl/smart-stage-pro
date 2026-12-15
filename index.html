@@ -6126,6 +6126,9 @@ async function generateDraftCollage(roomId, sourceClean, selectedShots) {
       // ?heroPrompt=minimal is the admin comparison: the short header plus "duplicate this image exactly".
       const heroMinimal = new URLSearchParams(location.search).get('heroPrompt') === 'minimal';
       if (heroMinimal) heroCtx.heroPrompt = 'minimal';
+      // ?heroQuality=medium|high is the admin render-quality comparison (Hero Shots render at low quality for everyone else).
+      const askedQuality = new URLSearchParams(location.search).get('heroQuality');
+      if (askedQuality === 'medium' || askedQuality === 'high') heroCtx.heroQuality = askedQuality;
       const result = await callStageAPI(cropBase64, 'image/jpeg', heroMinimal ? 'Duplicate this image exactly.' : groundedPrompt, 'low', heroCtx);
       if (!result) throw new Error('Draft rendering failed — no image returned');
 

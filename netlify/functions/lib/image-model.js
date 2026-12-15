@@ -7,11 +7,15 @@
 //   STAGE_IMAGE_COMPLEXITY    low | medium | high. Sent only to GPT-Image-2.6 models. Unset or unrecognised = high for staging, low elsewhere.
 //   STAGE_EDIT_IMAGE_MODEL    presets, declutter, AI Enhance, remove objects
 //   HERO_IMAGE_MODEL          Hero Shots
+// Dec 14, 2026: platform admins' Hero Shots use Flare at high complexity (set here, not in a variable),
+// to test before switching everyone.
 // STAGE_QUALITY is separate and unchanged (read by stage-openai.js).
 "use strict";
 
 const DEFAULT_MODEL = "gpt-image-2";
 const DEFAULT_STAGING_MODEL = "gpt-image-2.6-flare";
+const HERO_ADMIN_MODEL = "gpt-image-2.6-flare";
+const HERO_ADMIN_COMPLEXITY = "high";
 // ctx.kind values the page sends for virtual staging. Anything else is treated as a separate feature.
 const STAGING_KINDS = new Set(["stage", "restage", "iterate", "clean_stage", "exterior", "iterate_exterior"]);
 const COMPLEXITY = ["low", "medium", "high"];
@@ -22,10 +26,11 @@ const clean = (v) => String(v || "").trim();
 function imageSettingsFor(job, env = process.env) {
   let model;
   const staging = STAGING_KINDS.has(job.kind);
+  const admins = clean(env.PLATFORM_ADMIN_USER_IDS).split(",").map((s) => s.trim()).filter(Boolean);
+  const isAdmin = !!(job.internal && job.authed && job.userId && admins.includes(job.userId));
+  if (job.kind === "hero" && isAdmin) return { model: HERO_ADMIN_MODEL, complexity: HERO_ADMIN_COMPLEXITY };
   if (job.kind === "hero") model = clean(env.HERO_IMAGE_MODEL);
   else if (staging) {
-    const admins = clean(env.PLATFORM_ADMIN_USER_IDS).split(",").map((s) => s.trim()).filter(Boolean);
-    const isAdmin = !!(job.internal && job.authed && job.userId && admins.includes(job.userId));
     model = (isAdmin && clean(env.STAGE_ADMIN_IMAGE_MODEL)) || clean(env.OPENAI_IMAGE_MODEL) || DEFAULT_STAGING_MODEL;
   } else model = clean(env.STAGE_EDIT_IMAGE_MODEL);
   model = model || DEFAULT_MODEL;

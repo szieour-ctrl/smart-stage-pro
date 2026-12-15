@@ -40,13 +40,14 @@ const EXEMPT_IDS = new Set((process.env.STAGE_LIMIT_EXEMPT_USER_IDS || "").split
 // Compress image if needed — keeps payload under Netlify's 6MB limit
 // and reduces OpenAI processing time on large inputs
 // Target: max 1536px on longest side, max 1.5MB file size
-// 768px is the production input size. 1024px exists only for the controlled Hero Shot
-// comparison: a platform admin (PLATFORM_ADMIN_USER_IDS) can ask for it per request.
+// 768px is the standard input size. Platform admins' (PLATFORM_ADMIN_USER_IDS) Hero Shots send up to
+// 1536px (Dec 14, 2026 trial); an admin can ask for 768 or 1024 per request to compare.
 const DEFAULT_INPUT_DIM = 768;
 function inputDimFor(userId, kind, ctx) {
   const admins = (process.env.PLATFORM_ADMIN_USER_IDS || "").split(",").map(s => s.trim()).filter(Boolean);
-  return kind === "hero" && ctx && ctx.inputDim === 1024 && userId && admins.includes(userId)
-    ? 1024 : DEFAULT_INPUT_DIM;
+  if (kind !== "hero" || !userId || !admins.includes(userId)) return DEFAULT_INPUT_DIM;
+  const asked = ctx && ctx.inputDim;
+  return asked === DEFAULT_INPUT_DIM || asked === 1024 ? asked : LARGE_DIMS[0];
 }
 
 async function prepareImage(imageBase64, mimeType, targetMaxDim = DEFAULT_INPUT_DIM) {
@@ -291,9 +292,14 @@ exports.handler = async (event) => {
     });
 
     let triggerStatus;
-    if (staging) {
+    let heroSentDim = null;   // longest side actually handed to the Hero renderer, for the test record
+    const heroDim = kind === "hero" ? inputDimFor(userId, kind, ctx) : DEFAULT_INPUT_DIM;
+    const largeDims = staging ? HANDOFF_DIMS
+      : heroDim === LARGE_DIMS[0] ? HANDOFF_DIMS
+      : heroDim > DEFAULT_INPUT_DIM ? [heroDim] : [];
+    if (largeDims.length) {
       let sentDim = Infinity;   // never resend a size that is not smaller than the one that failed
-      for (const maxDim of HANDOFF_DIMS) {
+      for (const maxDim of largeDims) {
         try {
           const overhead = Buffer.byteLength(JSON.stringify(payloadFor({ base64: "", mimeType: "image/jpeg" })));
           const large = await prepareLargeImage(imageBase64, LARGE_MAX_BYTES - overhead, maxDim);
@@ -302,7 +308,10 @@ exports.handler = async (event) => {
           console.log(`Job ${jobId}: large input ${large.width}x${large.height} q${large.quality} (max ${large.dim})`);
           triggerStatus = await triggerBackground(payloadFor(large), siteUrl);
           console.log(`Job ${jobId}: ${large.dim}px trigger status = ${triggerStatus}`);
-          if (triggerStatus === 202) break;
+          if (triggerStatus === 202) {
+            if (kind === "hero") heroSentDim = Math.max(large.width, large.height);
+            break;
+          }
         } catch (err) {
           console.warn(`Job ${jobId}: ${maxDim}px input failed (${err.message}) — stepping down`);
         }
@@ -311,7 +320,11 @@ exports.handler = async (event) => {
 
     if (triggerStatus !== 202) {
       // Compress if large — protects against subscriber uploading 10MB photos
-      const { base64: readyBase64, mimeType: readyMime } = await prepareImage(imageBase64, mimeType, inputDimFor(userId, kind, ctx));
+      const { base64: readyBase64, mimeType: readyMime } = await prepareImage(imageBase64, mimeType);
+      if (kind === "hero") {
+        const m = await sharp(Buffer.from(readyBase64, "base64")).metadata().catch(() => ({}));
+        heroSentDim = Math.max(m.width || 0, m.height || 0) || null;
+      }
 
       // Retry up to 3 times — Netlify background functions intermittently return 500
       for (let attempt = 1; attempt <= 3; attempt++) {
@@ -332,7 +345,7 @@ exports.handler = async (event) => {
       return { statusCode: 500, headers, body: JSON.stringify({ error: `Background function trigger failed after 3 attempts: ${triggerStatus}` }) };
     }
 
-    return { statusCode: 200, headers, body: JSON.stringify({ jobId }) };
+    return { statusCode: 200, headers, body: JSON.stringify(heroSentDim ? { jobId, inputDim: heroSentDim } : { jobId }) };
 
   } catch (err) {
     console.error("stage-openai error:", err.message);

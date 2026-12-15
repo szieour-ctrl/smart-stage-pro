@@ -21,6 +21,7 @@
 
 const HeroFraming = require("../../hero-framing");
 const https = require("https");
+const { callerIsAdmin } = require("./lib/admin-check");
 
 // Condensed from Smart Stage PRO™ Hero Shot Photographer-Direction Rules v1.
 // Full purpose/eligibility prose trimmed to what Claude needs to SELECT a rule
@@ -65,7 +66,31 @@ const HERO_SHOT_RULES = [
     disallow: ["do not change the exterior view", "do not add landscaping, pools, patio furniture, decks, balconies, skyline, water, or outdoor features not visible", "do not alter slider, door, window, or opening location"] },
 ];
 
-function callClaudeVision(imageBase64, mimeType, apiKey, size) {
+// Dec 15, 2026 (Sam): "fix the detector so its boxes land on the right objects". Admin-only comparison
+// (?heroDetect=pixels). The model is told the exact pixel size of the image it is looking at and answers with
+// pixel corners (x1,y1,x2,y2); they are converted to fractions here, so everything downstream is unchanged.
+function pixelBoxToFraction(b, w, h) {
+  if (!b || ![b.x1, b.y1, b.x2, b.y2].every(Number.isFinite)) return null;
+  const x1 = Math.min(b.x1, b.x2), x2 = Math.max(b.x1, b.x2), y1 = Math.min(b.y1, b.y2), y2 = Math.max(b.y1, b.y2);
+  return { x: x1 / w, y: y1 / h, w: (x2 - x1) / w, h: (y2 - y1) / h };
+}
+function pixelPointToFraction(p, w, h) {
+  if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return null;
+  return { x: p.x / w, y: p.y / h };
+}
+// If the model still answered with fractions (all values <= 1.5) they are left alone.
+function pixelsToFractions(heroShots, w, h) {
+  if (!(w > 0 && h > 0)) return heroShots;
+  return heroShots.map(s => {
+    const out = { ...s };
+    if (s.subject_bbox && "x1" in s.subject_bbox) out.subject_bbox = pixelBoxToFraction(s.subject_bbox, w, h);
+    if (s.context_bbox && "x1" in s.context_bbox) out.context_bbox = pixelBoxToFraction(s.context_bbox, w, h);
+    if (s.focal_point && Number.isFinite(s.focal_point.x) && Math.max(s.focal_point.x, s.focal_point.y) > 1.5) out.focal_point = pixelPointToFraction(s.focal_point, w, h);
+    return out;
+  });
+}
+
+function callClaudeVision(imageBase64, mimeType, apiKey, size, pixels) {
   const shape = size && size.w > 0 && size.h > 0 ? `This photo is ${Math.round(size.w)}×${Math.round(size.h)} pixels. ` : "";
   // Only send rule_id + use_when to the model — not full camera_technique/disallow
   // text — so Claude's job is just "pick the right rule," not "transcribe a large
@@ -115,15 +140,22 @@ function callClaudeVision(imageBase64, mimeType, apiKey, size) {
           '      "name": "<short user-facing shot name>",\n' +
           '      "confidence": "high" | "medium" | "low",\n' +
           '      "subject_key": "<short lowercase noun>",\n' +
-          '      "subject_bbox": { "x": <0-1>, "y": <0-1>, "w": <0-1>, "h": <0-1> },\n' +
-          '      "context_bbox": { "x": <0-1>, "y": <0-1>, "w": <0-1>, "h": <0-1> },\n' +
-          '      "focal_point": { "x": <0-1>, "y": <0-1> },\n' +
+          (pixels
+            ? '      "subject_bbox": { "x1": <px>, "y1": <px>, "x2": <px>, "y2": <px> },\n' +
+              '      "context_bbox": { "x1": <px>, "y1": <px>, "x2": <px>, "y2": <px> },\n' +
+              '      "focal_point": { "x": <px>, "y": <px> },\n'
+            : '      "subject_bbox": { "x": <0-1>, "y": <0-1>, "w": <0-1>, "h": <0-1> },\n' +
+              '      "context_bbox": { "x": <0-1>, "y": <0-1>, "w": <0-1>, "h": <0-1> },\n' +
+              '      "focal_point": { "x": <0-1>, "y": <0-1> },\n') +
           '      "window_visible": <true if a window is actually visible within this specific context_bbox, false otherwise — a forced explicit judgment, do not default to true>,\n' +
           '      "reason": "<one short sentence: what specific materials/colors/objects are visible in this crop>"\n' +
           "    }\n" +
           "  ]\n" +
           "}\n\n" +
-          "All coordinates are fractions of the image width/height (0-1), x/y is the top-left corner. Only suggest a shot where its rule's use_when condition is clearly satisfied by what is actually visible. Suggest between 3 and 8 hero shots — fewer, well-chosen shots are better than many marginal ones."
+          (pixels
+            ? `All coordinates are PIXELS in the image you were sent, which is exactly ${pixels.w} wide by ${pixels.h} tall: x from 0 to ${pixels.w}, y from 0 to ${pixels.h}, origin at the top-left. A box is its top-left corner (x1,y1) and bottom-right corner (x2,y2). Before you answer, find each subject in the image and read its left, top, right and bottom edges, so the box sits on that object and not on a neighbor. `
+            : "All coordinates are fractions of the image width/height (0-1), x/y is the top-left corner. ") +
+          "Only suggest a shot where its rule's use_when condition is clearly satisfied by what is actually visible. Suggest between 3 and 8 hero shots — fewer, well-chosen shots are better than many marginal ones."
         }
       ]
     }]
@@ -217,19 +249,27 @@ exports.handler = async (event) => {
   if (event.httpMethod !== "POST") return { statusCode: 405, body: "Method Not Allowed" };
   const headers = {
     "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
     "Content-Type": "application/json",
   };
 
   try {
-    const { imageBase64, mimeType, width, height } = JSON.parse(event.body);
+    const { imageBase64, mimeType, width, height, pixelBoxes } = JSON.parse(event.body);
     if (!imageBase64) return { statusCode: 400, headers, body: JSON.stringify({ error: "Missing imageBase64" }) };
 
     const apiKey = process.env.ANTHROPIC_API_KEY;
     if (!apiKey) return { statusCode: 500, headers, body: JSON.stringify({ error: "ANTHROPIC_API_KEY not configured" }) };
 
     console.log(`detect-hero-shots: image ${Math.round(imageBase64.length/1024)}KB, calling Claude Vision`);
-    const result = await callClaudeVision(imageBase64, mimeType || "image/jpeg", apiKey, { w: width, h: height });
+    // Admin-only comparison: pixel-coordinate boxes on the exact size of the image sent. Ignored for everyone else.
+    let pixels = null;
+    if (pixelBoxes && await callerIsAdmin(event)) {
+      try {
+        const m = await require("sharp")(Buffer.from(imageBase64, "base64")).metadata();
+        if (m.width > 0 && m.height > 0) pixels = { w: m.width, h: m.height };
+      } catch (e) { console.warn("detect-hero-shots: could not read image size for pixel mode:", e.message); }
+    }
+    const result = await callClaudeVision(imageBase64, mimeType || "image/jpeg", apiKey, { w: width, h: height }, pixels);
 
     const textBlock = result?.content?.find(b => b.type === "text");
     if (!textBlock) throw new Error("No text content in Claude response");
@@ -255,6 +295,7 @@ exports.handler = async (event) => {
       parsed.hero_shots.map(s => ({ id: s.id, rule_id: s.rule_id, subject_key: s.subject_key, subject_bbox: s.subject_bbox, context_bbox: s.context_bbox, focal_point: s.focal_point, name: s.name, reason: s.reason, window_visible: s.window_visible, confidence: s.confidence }))
     ));
 
+    if (pixels) parsed.hero_shots = pixelsToFractions(parsed.hero_shots, pixels.w, pixels.h);
     parsed.hero_shots = gateWindowClaims(normalizeGeometry(parsed.hero_shots));
     parsed.hero_shots = enrichWithRuleData(parsed.hero_shots);
 
@@ -268,3 +309,5 @@ exports.handler = async (event) => {
     return { statusCode: 500, headers, body: JSON.stringify({ error: err.message }) };
   }
 };
+
+exports._pixelsToFractions = pixelsToFractions; // tests

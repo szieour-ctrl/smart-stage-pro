@@ -43,10 +43,10 @@
     overlay.className = 'hr-overlay';
     overlay.setAttribute('role', 'dialog');
     overlay.setAttribute('aria-modal', 'true');
-    overlay.setAttribute('aria-label', 'Refine Composition');
+    overlay.setAttribute('aria-label', 'Preview & Refine Composition');
     overlay.innerHTML = `
       <div class="hr-panel">
-        <div class="hr-head">Refine Composition<div class="hr-note"></div></div>
+        <div class="hr-head">Preview &amp; Refine Composition<div class="hr-note"></div></div>
         <div class="hr-stage"><div class="hr-source">
           <div class="hr-frame" tabindex="0" aria-label="Capture frame. Arrow keys move it, plus and minus zoom.">
             <span class="hr-handle" data-corner="nw" style="left:-2px;top:-2px;cursor:nwse-resize"></span>

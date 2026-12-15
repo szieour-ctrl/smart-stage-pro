@@ -77,6 +77,14 @@ FRAMING LOCK: Preserve the EXACT camera framing, angle, field of view, and crop 
 
 `;
 
+// Dec 15, 2026 (Sam): admin-only comparison. With the cropped image in hand the model needs very little:
+// "duplicate exactly what you have". stage-openai.js prefixes the prompt with this marker for a platform
+// admin who asked for ?heroPrompt=minimal; the marker is removed here and the short header replaces the long one.
+const HERO_MINIMAL_MARKER = "[[HERO_MINIMAL]]";
+const HERO_HEADER_MINIMAL = `Duplicate this photograph exactly: same framing, camera angle, objects, materials and light. Render it as a clean, sharp, professionally photographed real estate image. Add, remove or change nothing.
+
+`;
+
 function buildOpenAIMultipart(imageBuffer, imageMime, prompt, quality, size, settings) {
   const boundary = "----OAIBoundary" + Math.random().toString(36).slice(2);
   const outputSize = size || "1536x1024";
@@ -115,7 +123,8 @@ async function callOpenAI(imageBase64, mimeType, prompt, apiKey, quality, settin
   console.log(`OpenAI: prompt ${prompt.length} chars, image ${Math.round(rawBuffer.length/1024)}KB → PNG ${Math.round(imageBuffer.length/1024)}KB quality=${quality||"low"} size=${outputSize} input=${w}x${h}`);
   
   // ✅ LOCATION 4: Wrap prompt with AB 723 header
-  const wrappedPrompt = HERO_HEADER + prompt;
+  const minimal = typeof prompt === "string" && prompt.startsWith(HERO_MINIMAL_MARKER);
+  const wrappedPrompt = minimal ? HERO_HEADER_MINIMAL + prompt.slice(HERO_MINIMAL_MARKER.length) : HERO_HEADER + prompt;
   
   const { body, boundary } = buildOpenAIMultipart(imageBuffer, "image/png", wrappedPrompt, quality, outputSize, settings);
   return new Promise((resolve, reject) => {

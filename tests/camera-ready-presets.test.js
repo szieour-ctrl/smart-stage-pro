@@ -73,3 +73,23 @@ test("admin-only minimal Hero prompt: short header, long header stays the defaul
   assert.match(so, /\(heroMinimal \? "\[\[HERO_MINIMAL\]\]" : ""\)/);
   assert.match(html, /get\('heroPrompt'\) === 'minimal'/);
 });
+
+test("Selector button and dialog read Preview & Refine Composition", () => {
+  assert.match(html, /hero-refine-btn[^>]*>Preview &amp; Refine Composition<\/button>/);
+  const hr = fs.readFileSync(path.join(__dirname, "../hero-refine.js"), "utf8");
+  assert.match(hr, /hr-head">Preview &amp; Refine Composition</);
+});
+
+test("detector pixel boxes: admin-only, converted to fractions, fractions left alone", () => {
+  const d = require("../netlify/functions/detect-hero-shots");
+  const out = d._pixelsToFractions([
+    { subject_bbox: { x1: 200, y1: 100, x2: 600, y2: 400 }, context_bbox: { x1: 100, y1: 50, x2: 700, y2: 500 }, focal_point: { x: 400, y: 250 } },
+    { subject_bbox: { x: 0.1, y: 0.2, w: 0.3, h: 0.3 }, focal_point: { x: 0.5, y: 0.5 } },
+  ], 800, 500);
+  assert.deepStrictEqual(out[0].subject_bbox, { x: 0.25, y: 0.2, w: 0.5, h: 0.6 });
+  assert.deepStrictEqual(out[0].focal_point, { x: 0.5, y: 0.5 });
+  assert.deepStrictEqual(out[1].subject_bbox, { x: 0.1, y: 0.2, w: 0.3, h: 0.3 });
+  const src = fs.readFileSync(path.join(__dirname, "../netlify/functions/detect-hero-shots.js"), "utf8");
+  assert.match(src, /pixelBoxes && await callerIsAdmin\(event\)/);
+  assert.match(html, /get\('heroDetect'\) === 'pixels'/);
+});

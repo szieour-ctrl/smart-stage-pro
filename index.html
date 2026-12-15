@@ -5798,8 +5798,10 @@ async function openHeroShotMapModal(roomId, reanalyze) {
     const upload = await compressImageForUpload(sourceClean, 'image/jpeg');
     const res = await fetch('/.netlify/functions/detect-hero-shots', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ imageBase64: upload.base64, mimeType: upload.mimeType, width: size.w, height: size.h }),
+      headers: authJsonHeaders(),
+      // ?heroDetect=pixels is the admin comparison: boxes as pixel corners on the exact image sent. Ignored for non-admins.
+      body: JSON.stringify({ imageBase64: upload.base64, mimeType: upload.mimeType, width: size.w, height: size.h,
+        pixelBoxes: new URLSearchParams(location.search).get('heroDetect') === 'pixels' }),
     });
     detection = await res.json();
     if (!res.ok || !Array.isArray(detection.hero_shots)) {
@@ -5952,7 +5954,7 @@ function renderHeroShotMapUI(roomId, sourceClean, detection) {
         ${similar[s.id] ? `<div style="font-size:0.7rem;color:#7a6000;">Similar to shot ${similar[s.id]} — tick it if you want both.</div>` : ''}
         <div class="hero-framing-note" style="font-size:0.7rem;color:#7a6000;">${heroFramingNote(s)}</div>
       </span></label>
-      <button type="button" class="btn btn-outline btn-sm hero-refine-btn" data-refine-id="${s.id}" style="margin-top:6px;">Refine Composition</button>`;
+      <button type="button" class="btn btn-outline btn-sm hero-refine-btn" data-refine-id="${s.id}" style="margin-top:6px;">Preview &amp; Refine Composition</button>`;
     row.querySelector('.hero-refine-btn').onclick = () => HeroRefine.open({
       src: 'data:image/jpeg;base64,' + sourceClean,
       title: s.name,

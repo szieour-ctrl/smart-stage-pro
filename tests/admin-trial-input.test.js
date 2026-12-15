@@ -1,4 +1,4 @@
-// Admin trial: larger staging input and the wall-controls rule apply to platform admins only.
+// Staging input and room rules (admin trial first, all users from Dec 14, 2026).
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert");
@@ -60,10 +60,17 @@ test("admin staging sends a larger image under 240KB with the wall-controls rule
   assert.match(jobs[0].prompt, /A mounted TV covers any outlet box behind it/);
 });
 
-test("subscribers are unchanged: 768px input and no added rule", async () => {
+test("subscribers get the same larger image and room rules", async () => {
   const { jobs } = await run({ user: "someone-else", kind: "stage" });
+  assert.ok(jobs[0].width > 768);
+  assert.match(jobs[0].prompt, /WALL CONTROLS:/);
+  assert.match(jobs[0].prompt, /A mounted TV covers/);
+});
+
+test("non-staging jobs keep the 768px input and get no room rule", async () => {
+  const { jobs } = await run({ user: "someone-else", kind: "preset" });
   assert.strictEqual(jobs[0].width, 768);
-  assert.doesNotMatch(jobs[0].prompt, /WALL CONTROLS:|A mounted TV covers/);
+  assert.doesNotMatch(jobs[0].prompt, /WALL CONTROLS:/);
 });
 
 test("admin revision gets the larger image but not the vacant-staging rule", async () => {

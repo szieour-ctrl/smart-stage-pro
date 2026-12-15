@@ -86,7 +86,7 @@ async function prepareImage(imageBase64, mimeType, targetMaxDim = DEFAULT_INPUT_
   return { base64: imageBase64, mimeType };
 }
 
-// ── Admin trial (Dec 14, 2026) — platform admins only, until approved for everyone ──
+// ── Virtual staging input and room rules (all users from Dec 14, 2026) ──
 //  1. Virtual staging input up to 1536px, stepped down until the whole background
 //     request is under LARGE_MAX_BYTES (Netlify's background limit is 256KB).
 //     If the hand-off fails, retries at 1152px, then the standard 768px input.
@@ -111,11 +111,6 @@ const withOptionalProps = (prompt) => {
   const at = prompt.indexOf("\n\nOUTPUT REQUIREMENTS");
   return at < 0 ? `${prompt}\n\n${OPTIONAL_PROPS_RULE}` : `${prompt.slice(0, at)}\n\n${OPTIONAL_PROPS_RULE}${prompt.slice(at)}`;
 };
-
-function isStagingAdmin(userId, kind) {
-  const admins = (process.env.PLATFORM_ADMIN_USER_IDS || "").split(",").map(s => s.trim()).filter(Boolean);
-  return !!userId && admins.includes(userId) && STAGING_KINDS.has(kind);
-}
 
 async function prepareLargeImage(imageBase64, maxBase64Length, maxDim) {
   const buffer = Buffer.from(imageBase64, "base64");
@@ -238,7 +233,7 @@ exports.handler = async (event) => {
     // Non-generative check of the input size this caller would get. Starts no job.
     if (dryRun) {
       const caller = await verifyJWT(event.headers?.authorization || event.headers?.Authorization);
-      const dim = isStagingAdmin(caller && caller.id, ctx && ctx.kind) ? LARGE_DIMS[0] : inputDimFor(caller && caller.id, ctx && ctx.kind, ctx);
+      const dim = STAGING_KINDS.has(ctx && ctx.kind) ? LARGE_DIMS[0] : inputDimFor(caller && caller.id, ctx && ctx.kind, ctx);
       return { statusCode: 200, headers, body: JSON.stringify({ dryRun: true, inputDim: dim }) };
     }
     if (!imageBase64)   return { statusCode: 400, headers, body: JSON.stringify({ error: "Missing imageBase64" }) };
@@ -287,8 +282,8 @@ exports.handler = async (event) => {
 
     const jobId = "oai-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
 
-    const trial = isStagingAdmin(userId, kind);
-    const prompt = trial && VACANT_KINDS.has(kind) ? `${withOptionalProps(stagingPrompt)}\n\n${WALL_CONTROLS_RULE}\n\n${TV_COVER_RULE}` : stagingPrompt;
+    const staging = STAGING_KINDS.has(kind);
+    const prompt = staging && VACANT_KINDS.has(kind) ? `${withOptionalProps(stagingPrompt)}\n\n${WALL_CONTROLS_RULE}\n\n${TV_COVER_RULE}` : stagingPrompt;
     const payloadFor = (image) => ({
       jobId, imageBase64: image.base64, mimeType: image.mimeType, stagingPrompt: withTvRule(prompt, kind),
       quality: QUALITY,
@@ -296,7 +291,7 @@ exports.handler = async (event) => {
     });
 
     let triggerStatus;
-    if (trial) {
+    if (staging) {
       let sentDim = Infinity;   // never resend a size that is not smaller than the one that failed
       for (const maxDim of HANDOFF_DIMS) {
         try {

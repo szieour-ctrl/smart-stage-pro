@@ -45,7 +45,7 @@ test("Camera Ready cards: badge, no staging revision, next-step buttons, no empt
 });
 
 test("a crop the person refined wins over the AI description of the original box", () => {
-  assert.match(html, /const userAdjusted = !!shot\.framing\?\.userCapture;/);
+  assert.match(html, /const userAdjusted = !!\(shot\.framing\?\.userCapture \|\| shot\.framing\?\.userConfirmed\);/);
   assert.match(html, /The person chose this exact crop\. Render exactly/);
   assert.match(html, /Do not zoom in, re-frame, crop tighter/);
 });
@@ -56,4 +56,20 @@ test("an expired sign-in is caught while the person works, and a draft batch wil
   assert.match(html, /startSessionWatch\(\);/);
   const f = grab("generateDraftCollage");
   assert.match(f, /if \(!_sbUser\?\.id\) \{\s*showSessionBanner\(\);/);
+});
+
+test("Use this framing always means render exactly this crop", () => {
+  assert.match(html, /shot\.framing\.userConfirmed = true;/);
+  assert.match(html, /shot\.framing\?\.userCapture \|\| shot\.framing\?\.userConfirmed/);
+});
+
+test("admin-only minimal Hero prompt: short header, long header stays the default", () => {
+  const bg = fs.readFileSync(path.join(__dirname, "../netlify/functions/hero-openai-background.js"), "utf8");
+  const so = fs.readFileSync(path.join(__dirname, "../netlify/functions/stage-openai.js"), "utf8");
+  assert.match(bg, /HERO_MINIMAL_MARKER/);
+  assert.match(bg, /Duplicate this photograph exactly/);
+  assert.match(bg, /: HERO_HEADER \+ prompt/);
+  assert.match(so, /ctx\.heroPrompt === "minimal" && isPlatformAdmin\(userId\)/);
+  assert.match(so, /\(heroMinimal \? "\[\[HERO_MINIMAL\]\]" : ""\)/);
+  assert.match(html, /get\('heroPrompt'\) === 'minimal'/);
 });

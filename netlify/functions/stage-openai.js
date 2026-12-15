@@ -43,9 +43,9 @@ const EXEMPT_IDS = new Set((process.env.STAGE_LIMIT_EXEMPT_USER_IDS || "").split
 // 768px is the standard input size. Platform admins' (PLATFORM_ADMIN_USER_IDS) Hero Shots send up to
 // 1536px (Dec 14, 2026 trial); an admin can ask for 768 or 1024 per request to compare.
 const DEFAULT_INPUT_DIM = 768;
+const isPlatformAdmin = (userId) => !!userId && (process.env.PLATFORM_ADMIN_USER_IDS || "").split(",").map(s => s.trim()).filter(Boolean).includes(userId);
 function inputDimFor(userId, kind, ctx) {
-  const admins = (process.env.PLATFORM_ADMIN_USER_IDS || "").split(",").map(s => s.trim()).filter(Boolean);
-  if (kind !== "hero" || !userId || !admins.includes(userId)) return DEFAULT_INPUT_DIM;
+  if (kind !== "hero" || !isPlatformAdmin(userId)) return DEFAULT_INPUT_DIM;
   const asked = ctx && ctx.inputDim;
   return asked === DEFAULT_INPUT_DIM || asked === 1024 ? asked : LARGE_DIMS[0];
 }
@@ -284,7 +284,10 @@ exports.handler = async (event) => {
     const jobId = "oai-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
 
     const staging = STAGING_KINDS.has(kind);
-    const prompt = staging && VACANT_KINDS.has(kind) ? `${withOptionalProps(stagingPrompt)}\n\n${WALL_CONTROLS_RULE}\n\n${TV_COVER_RULE}` : stagingPrompt;
+    // Dec 15, 2026: admin-only minimal Hero prompt comparison (?heroPrompt=minimal). Ignored for everyone else.
+    const heroMinimal = kind === "hero" && ctx && ctx.heroPrompt === "minimal" && isPlatformAdmin(userId);
+    const prompt = (heroMinimal ? "[[HERO_MINIMAL]]" : "") + (staging && VACANT_KINDS.has(kind) ? `${withOptionalProps(stagingPrompt)}\n\n${WALL_CONTROLS_RULE}\n\n${TV_COVER_RULE}` : stagingPrompt);
+    // Dec 15, 2026: admin-only minimal Hero prompt comparison (?heroPrompt=minimal). Ignored for everyone else.
     const payloadFor = (image) => ({
       jobId, imageBase64: image.base64, mimeType: image.mimeType, stagingPrompt: withTvRule(prompt, kind),
       quality: QUALITY,

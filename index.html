@@ -5865,6 +5865,8 @@ function setHeroUserCapture(shot, box) {
   const same = ['x', 'y', 'w', 'h'].every(k => Math.abs(box[k] - ai[k]) < 0.002);
   shot.framing.userCapture = same ? null : box;
   shot.capture = same ? ai : box;
+  // Dec 15, 2026 (Sam): "Use this framing" always means "render exactly this crop", even if the box was not moved.
+  shot.framing.userConfirmed = true;
 }
 
 function heroFramingNote(shot) {
@@ -6084,7 +6086,7 @@ async function generateDraftCollage(roomId, sourceClean, selectedShots) {
       // Dec 15, 2026 (Sam): a crop the person moved or resized must win over the AI's description of its
       // ORIGINAL box. That description and the rule's framing constraints made the model zoom back to the
       // AI's subject, so the refined crop was ignored. A user-adjusted crop gets neutral wording instead.
-      const userAdjusted = !!shot.framing?.userCapture;
+      const userAdjusted = !!(shot.framing?.userCapture || shot.framing?.userConfirmed);
       const groundedPrompt = userAdjusted
         ? `This is a cropped detail from an already-staged real estate photo. This is NOT a staging task: ` +
           `the room is finished, so add no furniture or decor. The person chose this exact crop. Render exactly ` +
@@ -6113,7 +6115,10 @@ async function generateDraftCollage(roomId, sourceClean, selectedShots) {
       const heroCtx = stageCtx('hero', roomId);
       const askedDim = Number(new URLSearchParams(location.search).get('heroInput'));
       if (askedDim === 768 || askedDim === 1024) heroCtx.inputDim = askedDim;
-      const result = await callStageAPI(cropBase64, 'image/jpeg', groundedPrompt, 'low', heroCtx);
+      // ?heroPrompt=minimal is the admin comparison: the short header plus "duplicate this image exactly".
+      const heroMinimal = new URLSearchParams(location.search).get('heroPrompt') === 'minimal';
+      if (heroMinimal) heroCtx.heroPrompt = 'minimal';
+      const result = await callStageAPI(cropBase64, 'image/jpeg', heroMinimal ? 'Duplicate this image exactly.' : groundedPrompt, 'low', heroCtx);
       if (!result) throw new Error('Draft rendering failed — no image returned');
 
       room.heroDetailShots[shot.id] = {

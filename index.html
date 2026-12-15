@@ -6114,57 +6114,20 @@ async function generateDraftCollage(roomId, sourceClean, selectedShots) {
     try {
       const cropBase64 = await cropHeroCapture(sourceClean, shot.capture);
 
-      const ct = shot.camera_technique || {};
       const dofOn = _heroAdminFlagValue && shot.photoStyle === 'editorial_dof';
-      // PRECEDENCE FIX (July 2026 — rule-mismatch investigation): the rule catalog's
-      // composition/camera_technique text is a FIXED, generic description tied to the
-      // matched rule_id — it is not necessarily a match for what's actually in this
-      // specific crop (e.g. a rule written for a wall-mounted sink can still get
-      // attached to an island-sink shot). shot.reason is Claude's own grounded
-      // observation of THIS crop and must win on content; camera_technique fields are
-      // photographic DIRECTION ONLY (angle/lens/lighting/DOF) and must never be read
-      // as a description of what's physically present or where fixtures are located.
-      // Dec 15, 2026 (Sam): a crop the person moved or resized must win over the AI's description of its
-      // ORIGINAL box. That description and the rule's framing constraints made the model zoom back to the
-      // AI's subject, so the refined crop was ignored. A user-adjusted crop gets neutral wording instead.
-      const userAdjusted = !!(shot.framing?.userCapture || shot.framing?.userConfirmed);
-      const groundedPrompt = userAdjusted
-        ? `This is a cropped detail from an already-staged real estate photo. This is NOT a staging task: ` +
-          `the room is finished, so add no furniture or decor. The person chose this exact crop. Render exactly ` +
-          `what is visible in it, at exactly this framing. Do not zoom in, re-frame, crop tighter or re-center on ` +
-          `any one object, and do not add, move, remove or relocate anything. Keep the camera viewpoint and ` +
-          `framing exactly as this crop shows them. Use the light sources already in the crop (add no new lamp, ` +
-          `glow or flame). Depth of field — ${ct.depth_of_field || 'natural'}; lighting — ${ct.lighting || 'as shown'}.\n` +
-          `Do not: ${(shot.disallow || []).join('; ')}.`
-        : `This is a cropped detail from an already-staged real estate photo. This is NOT a staging task: ` +
-        `the room is finished, so add no furniture or decor. Render ONLY what is ` +
-        `actually visible in this crop — do not add, move, or relocate any fixture, material, ` +
-        `furniture, or decor. The ground-truth description of what's actually in this crop is: ` +
-        `${shot.reason}\n` +
-        `If that description mentions anything that is not visible in this crop, do not add it.\n\n` +
-        `Keep the camera viewpoint and framing exactly as this crop shows them. ` +
-        `Apply this photographic direction for lighting and depth of field ONLY, using the light sources ` +
-        `already in the crop (add no new lamp, glow or flame) — ` +
-        `these describe HOW to shoot it, not WHAT is in it. If any wording below conflicts with the ` +
-        `ground-truth description above (e.g. implies a different fixture location or layout), the ` +
-        `ground-truth description above always wins: ` +
-        `depth of field — ${dofOn ? 'as set out in the editorial depth of field instructions below' : (ct.depth_of_field || 'natural')}; lighting — ${ct.lighting || 'as shown'}.\n\n` +
-        `Constraints: ${(shot.render_constraints || []).join('; ')}.\n` +
-        `Do not: ${(shot.disallow || []).join('; ')}.`;
+      // Dec 15, 2026 (Sam): the cropped image is all the model needs. The Hero Shot prompt is the AB 723 header
+      // (added server-side) plus this one line. Depth of Field (admin) is a new generation: the server adds its block.
+      const groundedPrompt = 'Duplicate this image exactly.';
 
       // ?heroInput=768 or 1024 is the controlled input-size comparison; the server honors it for platform admins only.
       const heroCtx = stageCtx('hero', roomId);
       const askedDim = Number(new URLSearchParams(location.search).get('heroInput'));
       if (askedDim === 768 || askedDim === 1024) heroCtx.inputDim = askedDim;
       if (dofOn) { heroCtx.heroStyle = 'editorial_dof'; const fo = heroFocalFor(shot); if (fo) heroCtx.heroFocal = fo; }
-      // ?heroPrompt=minimal is the admin comparison: the short header plus "duplicate this image exactly".
-      // Depth of Field is a new generation, so it keeps its own prompt.
-      const heroMinimal = !dofOn && new URLSearchParams(location.search).get('heroPrompt') === 'minimal';
-      if (heroMinimal) heroCtx.heroPrompt = 'minimal';
       // ?heroQuality=medium|high is the admin render-quality comparison (Hero Shots render at low quality for everyone else).
       const askedQuality = new URLSearchParams(location.search).get('heroQuality');
       if (askedQuality === 'medium' || askedQuality === 'high') heroCtx.heroQuality = askedQuality;
-      const result = await callStageAPI(cropBase64, 'image/jpeg', heroMinimal ? 'Duplicate this image exactly.' : groundedPrompt, 'low', heroCtx);
+      const result = await callStageAPI(cropBase64, 'image/jpeg', groundedPrompt, 'low', heroCtx);
       if (!result) throw new Error('Draft rendering failed — no image returned');
 
       room.heroDetailShots[shot.id] = {

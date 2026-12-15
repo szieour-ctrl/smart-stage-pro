@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const F = require('../hero-framing');
-const { TV_SCREEN_RULE, HERO_TV_RULE, withTvRule } = require('../netlify/functions/lib/tv-screen-rule');
+const { TV_SCREEN_RULE, withTvRule } = require('../netlify/functions/lib/tv-screen-rule');
 const { parseVerdict, qaRecord, handler: validateHandler } = require('../netlify/functions/validate-hero-shot');
 
 const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
@@ -86,7 +86,7 @@ test('TV rule: new screens off, existing screens preserved, appended to every st
   assert.ok(withTvRule('Stage it.').startsWith('Stage it.'));
   const src = fs.readFileSync(path.join(__dirname, '../netlify/functions/stage-openai.js'), 'utf8');
   assert.match(src, /stagingPrompt: withTvRule\(prompt, kind\)/);
-  assert.ok(withTvRule('x', 'hero').endsWith(HERO_TV_RULE) && !/add/i.test(HERO_TV_RULE));
+  assert.strictEqual(withTvRule('x', 'hero'), 'x'); // Hero Shot prompt is header + one line, no television wording
   assert.match(src, /const DEFAULT_INPUT_DIM = 768;/);
 });
 
@@ -95,8 +95,7 @@ test('Hero Shot never receives the staging header; every other job is unchanged'
   const staging = read('stage-openai-background.js'), hero = read('hero-openai-background.js');
   assert.doesNotMatch(hero, /Stage furniture|virtual staging assistant|adds furniture/i);
   assert.match(hero, /This is not a staging or decorating task/);
-  assert.match(hero, /IMMUTABLE LOCK/);
-  assert.match(hero, /HERO_HEADER \+ prompt/); // long header stays the default
+  assert.match(hero, /HERO_HEADER \+ prompt/);
   assert.match(staging, /Stage furniture and decor ONLY/);
   // identical apart from the header
   const code = s => (s.slice(s.indexOf('const https'), s.search(/(\/\/[^\n]*\n)*const (AB723|HERO)_HEADER/)) +
@@ -128,11 +127,11 @@ test('QA record marks automatic versus adjusted shots and keeps only known field
   assert.deepStrictEqual([row.adjusted, row.cropWidth, row.failed, 'extra' in row], [false, 756, ['composition_sound'], false]);
 });
 
-test('hero draft instructions: not a staging task, no lens or angle change, no new light', () => {
+test('hero draft instructions: the header says not a staging task, the one-line prompt says duplicate exactly', () => {
   const draft = fn("async function generateDraftCollage", "function openHeroShotPreview");
-  assert.match(draft, /This is NOT a staging task/);
-  assert.match(draft, /add no new lamp, glow or flame/);
+  assert.match(draft, /Duplicate this image exactly\./);
   assert.doesNotMatch(draft, /ct\.lens_feel|ct\.camera_angle|ct\.composition/);
+  assert.match(fs.readFileSync(path.join(__dirname, '../netlify/functions/hero-openai-background.js'), 'utf8'), /This is not a staging or decorating task/);
 });
 
 test('validation requires a signed-in user', async () => {

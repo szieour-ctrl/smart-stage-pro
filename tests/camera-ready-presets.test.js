@@ -44,10 +44,10 @@ test("Camera Ready cards: badge, no staging revision, next-step buttons, no empt
   assert.match(html, /_lbRefineTab = room\.correctedOnly \? 'presets'/);
 });
 
-test("a crop the person refined wins over the AI description of the original box", () => {
-  assert.match(html, /const userAdjusted = !!\(shot\.framing\?\.userCapture \|\| shot\.framing\?\.userConfirmed\);/);
-  assert.match(html, /The person chose this exact crop\. Render exactly/);
-  assert.match(html, /Do not zoom in, re-frame, crop tighter/);
+test("Hero Shot prompt is the AB 723 header plus one line: the crop is all the model needs", () => {
+  assert.match(html, /const groundedPrompt = 'Duplicate this image exactly\.';/);
+  assert.doesNotMatch(html, /ground-truth description of what's actually in this crop/);
+  assert.doesNotMatch(html, /render_constraints \|\| \[\]/);
 });
 
 test("an expired sign-in is caught while the person works, and a draft batch will not run without one", () => {
@@ -60,18 +60,16 @@ test("an expired sign-in is caught while the person works, and a draft batch wil
 
 test("Use this framing always means render exactly this crop", () => {
   assert.match(html, /shot\.framing\.userConfirmed = true;/);
-  assert.match(html, /shot\.framing\?\.userCapture \|\| shot\.framing\?\.userConfirmed/);
 });
 
-test("admin-only minimal Hero prompt: short header, long header stays the default", () => {
+test("Hero background function sends exactly the short AB 723 header plus the one-line prompt", () => {
   const bg = fs.readFileSync(path.join(__dirname, "../netlify/functions/hero-openai-background.js"), "utf8");
   const so = fs.readFileSync(path.join(__dirname, "../netlify/functions/stage-openai.js"), "utf8");
-  assert.match(bg, /HERO_MINIMAL_MARKER/);
-  assert.match(bg, /Duplicate this photograph exactly/);
-  assert.match(bg, /: HERO_HEADER \+ prompt/);
-  assert.match(so, /ctx\.heroPrompt === "minimal" && isPlatformAdmin\(userId\)/);
-  assert.match(so, /\(heroMinimal \? "\[\[HERO_MINIMAL\]\]" : ""\)/);
-  assert.match(html, /get\('heroPrompt'\) === 'minimal'/);
+  assert.match(bg, /PRIMARY ROLE: Photographic rendering ONLY\. This is not a staging or decorating task\.\n\n`;/);
+  assert.doesNotMatch(bg, /IMMUTABLE LOCK|FRAMING LOCK|HERO_MINIMAL/);
+  assert.match(bg, /const wrappedPrompt = HERO_HEADER \+ prompt;/);
+  assert.doesNotMatch(so, /heroMinimal|HERO_MINIMAL/);
+  assert.doesNotMatch(html, /heroPrompt/);
 });
 
 test("Selector button and dialog read Preview & Refine Composition", () => {

@@ -287,12 +287,10 @@ exports.handler = async (event) => {
     const staging = STAGING_KINDS.has(kind);
     const basePrompt = staging && VACANT_KINDS.has(kind) ? `${withOptionalProps(stagingPrompt)}\n\n${WALL_CONTROLS_RULE}\n\n${TV_COVER_RULE}` : stagingPrompt;
     // Dec 14, 2026: Hero Shot photographic style, platform admins only. Wording only; no extra generation call.
+    // Depth of Field is a new generation, so it adds its own block to the one-line Hero prompt.
     const heroDof = kind === "hero" && ctx && ctx.heroStyle === "editorial_dof" && isPlatformAdmin(userId);
     if (heroDof) console.log("stage-openai: hero photographic style editorial_dof");
-    // Dec 15, 2026: admin-only minimal Hero prompt comparison (?heroPrompt=minimal). Ignored for everyone else.
-    // Depth of Field is a new generation, so it keeps its own block and never takes the minimal header.
-    const heroMinimal = kind === "hero" && ctx && ctx.heroPrompt === "minimal" && isPlatformAdmin(userId) && !heroDof;
-    const prompt = (heroMinimal ? "[[HERO_MINIMAL]]" : "") + (heroDof ? withEditorialDof(basePrompt, ctx.heroFocal) : basePrompt);
+    const prompt = heroDof ? withEditorialDof(basePrompt, ctx.heroFocal) : basePrompt;
     const payloadFor = (image) => ({
       jobId, imageBase64: image.base64, mimeType: image.mimeType, stagingPrompt: withTvRule(prompt, kind),
       quality: (kind === "hero" && ctx && (ctx.heroQuality === "medium" || ctx.heroQuality === "high") && isPlatformAdmin(userId)) ? ctx.heroQuality : QUALITY, // admin-only render-quality comparison (?heroQuality=)

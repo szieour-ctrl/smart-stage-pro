@@ -101,6 +101,7 @@ test("page: Standard is the default, the style is admin-only, and Generate Final
   assert.doesNotMatch(html.slice(a, b), /photoStyle|heroStyle/);
 });
 
-test("the shot rule's own depth-of-field wording yields to the style", () => {
-  assert.match(html, /dofOn \? 'as set out in the editorial depth of field instructions below'/);
+test("Depth of Field rides on the one-line Hero prompt: the server adds its block, nothing else is sent", () => {
+  assert.match(html, /const groundedPrompt = 'Duplicate this image exactly\.';/);
+  assert.match(html, /if \(dofOn\) \{ heroCtx\.heroStyle = 'editorial_dof'/);
 });

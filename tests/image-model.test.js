@@ -8,14 +8,16 @@ const { imageSettingsFor, STAGING_KINDS } = require('../netlify/functions/lib/im
 const FLARE = 'gpt-image-2.6-flare';
 const stage = { kind: 'stage', userId: 'sub', authed: true, internal: true };
 
-test('nothing set: every job stays on gpt-image-2 and sends no complexity', () => {
-  for (const kind of [...STAGING_KINDS, 'preset', 'declutter', 'enhance', 'hero', null])
+test('nothing set: staging is Flare high for everyone; every other job stays on gpt-image-2', () => {
+  for (const kind of STAGING_KINDS)
+    assert.deepStrictEqual(imageSettingsFor({ ...stage, kind }, {}), { model: FLARE, complexity: 'high' });
+  for (const kind of ['preset', 'declutter', 'enhance', 'hero', null])
     assert.deepStrictEqual(imageSettingsFor({ ...stage, kind }, {}), { model: 'gpt-image-2', complexity: null });
 });
 
 test('OPENAI_IMAGE_MODEL moves staging only', () => {
   const env = { OPENAI_IMAGE_MODEL: FLARE };
-  for (const kind of STAGING_KINDS) assert.deepStrictEqual(imageSettingsFor({ ...stage, kind }, env), { model: FLARE, complexity: 'low' });
+  for (const kind of STAGING_KINDS) assert.deepStrictEqual(imageSettingsFor({ ...stage, kind }, env), { model: FLARE, complexity: 'high' });
   for (const kind of ['preset', 'declutter', 'iterate_declutter', 'enhance', 'hero', null])
     assert.strictEqual(imageSettingsFor({ ...stage, kind }, env).model, 'gpt-image-2');
 });
@@ -23,23 +25,19 @@ test('OPENAI_IMAGE_MODEL moves staging only', () => {
 test('complexity values, fallback, and rollback to gpt-image-2', () => {
   for (const c of ['low', 'medium', 'high', 'HIGH'])
     assert.strictEqual(imageSettingsFor(stage, { OPENAI_IMAGE_MODEL: FLARE, STAGE_IMAGE_COMPLEXITY: c }).complexity, c.toLowerCase());
-  assert.strictEqual(imageSettingsFor(stage, { OPENAI_IMAGE_MODEL: FLARE, STAGE_IMAGE_COMPLEXITY: 'max' }).complexity, 'low');
+  assert.strictEqual(imageSettingsFor(stage, { OPENAI_IMAGE_MODEL: FLARE, STAGE_IMAGE_COMPLEXITY: 'max' }).complexity, 'high');
   assert.strictEqual(imageSettingsFor(stage, { OPENAI_IMAGE_MODEL: 'gpt-image-2', STAGE_IMAGE_COMPLEXITY: 'high' }).complexity, null);
 });
 
 test('admin test model reaches verified admins through the dispatcher only', () => {
-  const env = { STAGE_ADMIN_IMAGE_MODEL: FLARE, PLATFORM_ADMIN_USER_IDS: 'a1, a2' };
-  assert.strictEqual(imageSettingsFor({ ...stage, userId: 'a2' }, env).model, FLARE);
-  for (const job of [stage, { ...stage, userId: 'a1', authed: false }, { ...stage, userId: 'a1', internal: false }, { ...stage, userId: 'a1', kind: 'preset' }])
-    assert.strictEqual(imageSettingsFor(job, env).model, 'gpt-image-2');
+  const env = { STAGE_ADMIN_IMAGE_MODEL: 'gpt-image-2.6-sunburst', PLATFORM_ADMIN_USER_IDS: 'a1, a2' };
+  assert.strictEqual(imageSettingsFor({ ...stage, userId: 'a2' }, env).model, 'gpt-image-2.6-sunburst');
+  for (const job of [stage, { ...stage, userId: 'a1', authed: false }, { ...stage, userId: 'a1', internal: false }])
+    assert.strictEqual(imageSettingsFor(job, env).model, FLARE);
 });
 
-test('platform admins default to high; a set variable still wins; subscribers stay on low', () => {
-  const env = { OPENAI_IMAGE_MODEL: FLARE, PLATFORM_ADMIN_USER_IDS: 'a1' };
-  for (const kind of STAGING_KINDS) assert.strictEqual(imageSettingsFor({ ...stage, userId: 'a1', kind }, env).complexity, 'high');
-  assert.strictEqual(imageSettingsFor(stage, env).complexity, 'low');
-  assert.strictEqual(imageSettingsFor({ ...stage, userId: 'a1', internal: false }, env).complexity, 'low');
-  assert.strictEqual(imageSettingsFor({ ...stage, userId: 'a1' }, { ...env, STAGE_IMAGE_COMPLEXITY: 'low' }).complexity, 'low');
+test('a set complexity variable still wins over the staging default', () => {
+  assert.strictEqual(imageSettingsFor(stage, { STAGE_IMAGE_COMPLEXITY: 'low' }).complexity, 'low');
 });
 
 // Runs a real background handler with the network and Blobs stubbed, and returns what it would send to OpenAI.
@@ -71,9 +69,9 @@ async function sentBy(file, kind, env) {
 }
 
 test('the staging request carries model and complexity; quality and size are unchanged', async () => {
-  assert.deepStrictEqual(await sentBy('stage-openai-background', 'stage', { OPENAI_IMAGE_MODEL: FLARE }),
-    { model: FLARE, complexity: 'low', quality: 'low', size: '1536x1024' });
   assert.deepStrictEqual(await sentBy('stage-openai-background', 'stage', {}),
+    { model: FLARE, complexity: 'high', quality: 'low', size: '1536x1024' });
+  assert.deepStrictEqual(await sentBy('stage-openai-background', 'stage', { OPENAI_IMAGE_MODEL: 'gpt-image-2' }),
     { model: 'gpt-image-2', complexity: undefined, quality: 'low', size: '1536x1024' });
   assert.deepStrictEqual(await sentBy('hero-openai-background', 'hero', { OPENAI_IMAGE_MODEL: FLARE }),
     { model: 'gpt-image-2', complexity: undefined, quality: 'low', size: '1536x1024' });

@@ -105,3 +105,9 @@ test("?heroDebug=1 shows the exact crop sent to the model", () => {
   assert.match(html, /sentCropBase64: cropBase64/);
   assert.match(html, /get\('heroDebug'\) === '1'/);
 });
+
+test("admin-only Hero render-quality comparison (?heroQuality=)", () => {
+  const so = fs.readFileSync(path.join(__dirname, "../netlify/functions/stage-openai.js"), "utf8");
+  assert.match(so, /ctx\.heroQuality === "medium" \|\| ctx\.heroQuality === "high"\) && isPlatformAdmin\(userId\)\) \? ctx\.heroQuality : QUALITY/);
+  assert.match(html, /heroCtx\.heroQuality = askedQuality/);
+});

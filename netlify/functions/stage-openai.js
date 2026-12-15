@@ -284,10 +284,7 @@ exports.handler = async (event) => {
     const jobId = "oai-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
 
     const staging = STAGING_KINDS.has(kind);
-    // Dec 15, 2026: admin-only minimal Hero prompt comparison (?heroPrompt=minimal). Ignored for everyone else.
-    const heroMinimal = kind === "hero" && ctx && ctx.heroPrompt === "minimal" && isPlatformAdmin(userId);
-    const prompt = (heroMinimal ? "[[HERO_MINIMAL]]" : "") + (staging && VACANT_KINDS.has(kind) ? `${withOptionalProps(stagingPrompt)}\n\n${WALL_CONTROLS_RULE}\n\n${TV_COVER_RULE}` : stagingPrompt);
-    // Dec 15, 2026: admin-only minimal Hero prompt comparison (?heroPrompt=minimal). Ignored for everyone else.
+    const prompt = (staging && VACANT_KINDS.has(kind) ? `${withOptionalProps(stagingPrompt)}\n\n${WALL_CONTROLS_RULE}\n\n${TV_COVER_RULE}` : stagingPrompt);
     const payloadFor = (image) => ({
       jobId, imageBase64: image.base64, mimeType: image.mimeType, stagingPrompt: withTvRule(prompt, kind),
       quality: (kind === "hero" && ctx && (ctx.heroQuality === "medium" || ctx.heroQuality === "high") && isPlatformAdmin(userId)) ? ctx.heroQuality : QUALITY, // admin-only render-quality comparison (?heroQuality=)

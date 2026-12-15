@@ -62,26 +62,12 @@ function internalKeyOk(event) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-// ✅ AB 723 COMPLIANCE HEADER — Prepended to every prompt sent to GPT
-// HERO SHOT header (Dec 13, 2026). Same AB 723 locks as stage-openai-background.js, but
-// no staging or decorating role: a Hero Shot photographs a room that is already finished.
+// ✅ AB 723 COMPLIANCE HEADER — Prepended to every Hero Shot prompt sent to GPT.
+// Dec 15, 2026 (Sam): with the cropped image in hand the model needs very little. The whole Hero Shot prompt is
+// this header plus "Duplicate this image exactly." Depth of Field (admin) is a new generation and adds its own block.
 const HERO_HEADER = `You are producing a detail photograph of an already-finished room for a real estate listing, operating under California AB 723 §10140.6.
 
-PRIMARY ROLE: Photographic rendering ONLY. This is not a staging or decorating task. Do not add, remove, replace, restyle or move any furniture, decor, rug, plant, art, fixture or appliance.
-
-IMMUTABLE LOCK: Never alter, move, remove, replace, or touch: structural walls | ceilings | kitchen/bathroom cabinets | countertops | lighting fixtures. These must be preserved exactly as photographed.
-
-FRAMING LOCK: Preserve the EXACT camera framing, angle, field of view, and crop of the input photo. Do not recompose, reframe, zoom in/out, pan, or shift what is visible at the edges of the shot.
-
-═══════════════════════════════════════════════════════════════════════════════
-
-`;
-
-// Dec 15, 2026 (Sam): admin-only comparison. With the cropped image in hand the model needs very little:
-// "duplicate exactly what you have". stage-openai.js prefixes the prompt with this marker for a platform
-// admin who asked for ?heroPrompt=minimal; the marker is removed here and the short header replaces the long one.
-const HERO_MINIMAL_MARKER = "[[HERO_MINIMAL]]";
-const HERO_HEADER_MINIMAL = `Duplicate this photograph exactly: same framing, camera angle, objects, materials and light. Render it as a clean, sharp, professionally photographed real estate image. Add, remove or change nothing.
+PRIMARY ROLE: Photographic rendering ONLY. This is not a staging or decorating task.
 
 `;
 
@@ -123,8 +109,7 @@ async function callOpenAI(imageBase64, mimeType, prompt, apiKey, quality, settin
   console.log(`OpenAI: prompt ${prompt.length} chars, image ${Math.round(rawBuffer.length/1024)}KB → PNG ${Math.round(imageBuffer.length/1024)}KB quality=${quality||"low"} size=${outputSize} input=${w}x${h}`);
   
   // ✅ LOCATION 4: Wrap prompt with AB 723 header
-  const minimal = typeof prompt === "string" && prompt.startsWith(HERO_MINIMAL_MARKER);
-  const wrappedPrompt = minimal ? HERO_HEADER_MINIMAL + prompt.slice(HERO_MINIMAL_MARKER.length) : HERO_HEADER + prompt;
+  const wrappedPrompt = HERO_HEADER + prompt;
   
   const { body, boundary } = buildOpenAIMultipart(imageBuffer, "image/png", wrappedPrompt, quality, outputSize, settings);
   return new Promise((resolve, reject) => {

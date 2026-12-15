@@ -3022,14 +3022,19 @@ function openUseAsIsPicker() {
   if (!photos.length) { showToast('Upload photos first.', 'error'); return; }
   document.getElementById('use-as-is-modal')?.remove();
   const optHtml = list => list.filter(v => !v.startsWith('──')).map(v => `<option value="${escHtml(v)}">${escHtml(v.split(' || ')[0])}</option>`).join('');
-  const roomOptionsHtml = `<option value="">Label this room…</option>` +
-    `<optgroup label="Interior">${optHtml(SINGLE_ROOM_OPTIONS.filter(v => !v.endsWith('|| __fp__')))}</optgroup>` +
-    `<optgroup label="Exterior">${optHtml(EXTERIOR_ROOM_OPTIONS)}</optgroup>`;
+  // Dec 15, 2026 (Sam): interior and exterior labels are two separate drop-downs, and Open Plan is a label.
+  // Open Plan is read as a great room by the Presets (these photos are not staged, so no zone logic applies).
+  const interiorOptionsHtml = `<option value="">Interior room…</option>` +
+    optHtml(["Open Plan (Kitchen / Dining / Living) || greatroom", ...SINGLE_ROOM_OPTIONS.filter(v => !v.endsWith('|| __fp__'))]);
+  const exteriorOptionsHtml = `<option value="">Exterior area…</option>` + optHtml(EXTERIOR_ROOM_OPTIONS);
   const rows = photos.map(o => `<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #eee;">
       <input type="checkbox" class="uai-check" data-id="${o.id}" />
       <img src="${o.dataUrl}" style="width:64px;height:48px;object-fit:cover;border-radius:3px;" />
       <div style="flex:1;font-size:0.8rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(o.name)}</div>
-      <select class="uai-room" data-id="${o.id}" style="font-size:0.78rem;max-width:190px;">${roomOptionsHtml}</select>
+      <div style="display:flex;flex-direction:column;gap:4px;">
+        <select class="uai-room" data-id="${o.id}" onchange="if(this.value){this.parentNode.querySelector('.uai-ext').value='';}" style="font-size:0.78rem;max-width:190px;">${interiorOptionsHtml}</select>
+        <select class="uai-ext" data-id="${o.id}" onchange="if(this.value){this.parentNode.querySelector('.uai-room').value='';}" style="font-size:0.78rem;max-width:190px;">${exteriorOptionsHtml}</select>
+      </div>
     </div>`).join('');
   const m = document.createElement('div');
   m.id = 'use-as-is-modal';
@@ -3058,15 +3063,16 @@ function openCameraReadyPresets(roomId, kind) {
 function launchUseAsIs() {
   const picks = [...document.querySelectorAll('#use-as-is-modal .uai-check:checked')].map(c => c.dataset.id);
   if (!picks.length) { showToast('Select at least one photo first.', 'error'); return; }
-  const unlabeled = picks.filter(id => !document.querySelector(`#use-as-is-modal .uai-room[data-id="${id}"]`)?.value);
+  const labelOf = id => document.querySelector(`#use-as-is-modal .uai-room[data-id="${id}"]`)?.value || document.querySelector(`#use-as-is-modal .uai-ext[data-id="${id}"]`)?.value || '';
+  const unlabeled = picks.filter(id => !labelOf(id));
   if (unlabeled.length) {
-    unlabeled.forEach(id => { const s = document.querySelector(`#use-as-is-modal .uai-room[data-id="${id}"]`); if (s) s.style.outline = '2px solid #a03030'; });
+    unlabeled.forEach(id => document.querySelectorAll(`#use-as-is-modal [data-id="${id}"].uai-room, #use-as-is-modal [data-id="${id}"].uai-ext`).forEach(s => { s.style.outline = '2px solid #a03030'; }));
     showToast('Label each selected photo with its room first.', 'error');
     return;
   }
   let count = 0;
   picks.forEach(id => {
-    const roomOpt = parseRoomOption(document.querySelector(`#use-as-is-modal .uai-room[data-id="${id}"]`).value);
+    const roomOpt = parseRoomOption(labelOf(id));
     const room = getOrCreateCorrectedOnlyRoom(id, roomOpt);
     if (!room) return;
     const orig = SESSION.originals.find(o => o.id === id);
@@ -6127,6 +6133,7 @@ async function generateDraftCollage(roomId, sourceClean, selectedShots) {
         ...room.heroDetailShots[shot.id],
         status: 'draft',
         draftBase64: result.clean,
+        sentCropBase64: cropBase64, // the exact crop sent to the model; shown with ?heroDebug=1
         validation: { state: 'checking', issues: [] },
       };
       renderRoomQueue();
@@ -6209,6 +6216,13 @@ function openHeroShotPreview(roomId, shotId) {
   img.src = 'data:image/jpeg;base64,' + (isFinal ? shot.finalBase64 : shot.draftBase64);
   img.style.cssText = 'max-width:80vw;max-height:60vh;display:block;border-radius:4px;';
   imgWrap.appendChild(img);
+  // ?heroDebug=1: show the exact crop that was sent to the model, next to the draft.
+  if (shot.sentCropBase64 && new URLSearchParams(location.search).get('heroDebug') === '1') {
+    const dbg = document.createElement('div');
+    dbg.style.cssText = 'font-size:0.72rem;color:#555;text-align:center;';
+    dbg.innerHTML = 'Crop sent to the model:<br><img style="max-width:40vw;max-height:26vh;border:1px solid #ccc;border-radius:3px;margin-top:4px;" src="data:image/jpeg;base64,' + shot.sentCropBase64 + '">';
+    panel.appendChild(dbg);
+  }
 
   if (!isFinal) {
     const wm = document.createElement('div');

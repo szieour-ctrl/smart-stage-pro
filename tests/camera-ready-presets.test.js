@@ -93,3 +93,15 @@ test("detector pixel boxes: admin-only, converted to fractions, fractions left a
   assert.match(src, /pixelBoxes && await callerIsAdmin\(event\)/);
   assert.match(html, /get\('heroDetect'\) === 'pixels'/);
 });
+
+test("Use As-Is picker: separate Interior and Exterior drop-downs, Open Plan label, either one counts", () => {
+  assert.match(html, /class="uai-room"[^>]*>\$\{interiorOptionsHtml\}/);
+  assert.match(html, /class="uai-ext"[^>]*>\$\{exteriorOptionsHtml\}/);
+  assert.match(html, /Open Plan \(Kitchen \/ Dining \/ Living\) \|\| greatroom/);
+  assert.match(html, /\.uai-room\[data-id="\$\{id\}"\]`\)\?\.value \|\| document\.querySelector\(`#use-as-is-modal \.uai-ext/);
+});
+
+test("?heroDebug=1 shows the exact crop sent to the model", () => {
+  assert.match(html, /sentCropBase64: cropBase64/);
+  assert.match(html, /get\('heroDebug'\) === '1'/);
+});

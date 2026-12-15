@@ -4055,7 +4055,7 @@ function renderRoomQueue(){
         <div style="display:flex;flex-direction:column;gap:6px;">
           <button class="btn btn-primary btn-sm" onclick="reStageRoom('${room.id}')">Re-Stage Draft</button>
           <button class="btn btn-outline btn-sm" onclick="openLightboxRefine('${room.id}','revise')">Make Revision →</button>
-          ${previousDraftButton(room)}
+          ${draftNav(room)}
         </div>
       </div>`:'';
       const finalHtml=isDone&&room.stagedBase64?renderFinalPanel(room.id,null):'';
@@ -4154,7 +4154,7 @@ function renderRoomQueue(){
       <div style="display:flex;flex-direction:column;gap:6px;">
         <button class="btn btn-primary btn-sm" onclick="iterateRoom('${room.id}')">Re-Stage Draft</button>
         <button class="btn btn-outline btn-sm" onclick="openLightboxRefine('${room.id}','revise')">Make Revision →</button>
-          ${previousDraftButton(room)}
+          ${draftNav(room)}
       </div>
     </div>`:'';
     const finalHtml=room.status==='done'?renderFinalPanel(room.id,null):'';
@@ -5125,6 +5125,7 @@ async function stageRoom(roomId) {
 
     room.stagedBase64 = stagedBase64;
     room.stagedCleanBase64 = stagedCleanBase64;
+    room.drafts = null;        // a new first draft starts a new list
     // Resize staged image to match original dimensions
     await resizeToMatch(room, orig, null, 'stagedBase64', stagedBase64);
     await resizeToMatch(room, orig, null, 'stagedCleanBase64', stagedCleanBase64);
@@ -6605,7 +6606,7 @@ async function iterateRoom(roomId) {
     // silently showing a mismatched preset thumbnail.
     room.presetCleanBase64 = null;
     room.presetKey = null;
-    room.previousDraft = draftBefore;
+    recordDraft(room, draftBefore);
     room.status = 'done';
     room.promptStatus = null;
     await resizeToMatch(room, orig, null, 'stagedBase64', stagedBase64);
@@ -6708,7 +6709,7 @@ async function reStageRoom(roomId) {
     // photo, so any preset applied to the OLD staged photo no longer matches.
     room.presetCleanBase64 = null;
     room.presetKey = null;
-    room.previousDraft = draftBefore;
+    recordDraft(room, draftBefore);
     room.status = 'done';
     room.promptStatus = null;
     const orig = SESSION.originals.find(o => o.id === room.originalId);
@@ -6737,27 +6738,39 @@ async function reStageRoom(roomId) {
     showToast('Re-stage error: ' + err.message, 'error');
   }
 }
-// Back to previous draft (Dec 14, 2026): one step back after a revision, for comparing wording.
-// Held in the open page only. Shown when the address has ?previousDraft=1. No server or AI call.
+// Draft history (Dec 14, 2026): every revision keeps the drafts before it, and the user can move
+// between all of them. Held in the open page only. No server or AI call, and no charge.
+// room.drafts[room.draftPos] is the draft on screen; its slot is filled when the user leaves it.
 const DRAFT_FIELDS = ['stagedBase64','stagedCleanBase64','lastPrompt','finalBase64','finalStatus','finalCleanBase64',
   'presetCleanBase64','presetKey','presetStatus','complianceAttachStatus','complianceAttachError'];
 function snapshotDraft(room){ return Object.fromEntries(DRAFT_FIELDS.map(f => [f, room[f]])); }
-function previousDraftButton(room){
-  if (!room.previousDraft || new URLSearchParams(location.search).get('previousDraft') !== '1') return '';
-  return `<button class="btn btn-ghost btn-sm" onclick="restorePreviousDraft('${room.id}')">Back to previous draft</button>`;
+function recordDraft(room, before){
+  const list = room.drafts ? room.drafts.slice() : [null];
+  list[room.drafts ? room.draftPos : 0] = before;
+  list.push(null);
+  room.drafts = list;
+  room.draftPos = list.length - 1;
 }
-function restorePreviousDraft(roomId){
+function draftNav(room){
+  if (!room.drafts) return '';
+  const pos = room.draftPos, n = room.drafts.length;
+  return `<button class="btn btn-ghost btn-sm" onclick="showDraft('${room.id}',-1)" ${pos === 0 ? 'disabled' : ''}>‹ Back to previous draft</button>
+    <div class="iterate-hint" style="text-align:center;margin:0;">Draft ${pos + 1} of ${n}</div>
+    <button class="btn btn-ghost btn-sm" onclick="showDraft('${room.id}',1)" ${pos === n - 1 ? 'disabled' : ''}>Next draft ›</button>`;
+}
+function showDraft(roomId, step){
   const room = SESSION.rooms.find(r => r.id === roomId);
-  if (!room?.previousDraft || room.status !== 'done') return;
+  const next = room?.drafts ? room.draftPos + step : -1;
+  if (!room?.drafts?.[next] || room.status !== 'done') return;
   if (room.finalStatus === 'generating' || room.complianceAttachStatus === 'pending') { showToast('Wait for the Final to finish saving.', 'error'); return; }
-  Object.assign(room, room.previousDraft);
-  room.previousDraft = null;
+  room.drafts[room.draftPos] = snapshotDraft(room);
+  Object.assign(room, room.drafts[next]);
+  room.draftPos = next;
   renderRoomQueue();
-  showToast('Previous draft restored.', 'success');
 }
 function resetRoom(roomId){
   const room=SESSION.rooms.find(r=>r.id===roomId);
-  if(room){room.status='pending';room.stagedBase64=null;room.finalBase64=null;room.finalStatus=null;room.approvedDNA=null;room.presetCleanBase64=null;room.presetKey=null;room.presetStatus=null;room.previousDraft=null;if(SESSION.anchorRoomId===roomId)SESSION.anchorRoomId=null;renderRoomQueue();}
+  if(room){room.status='pending';room.stagedBase64=null;room.finalBase64=null;room.finalStatus=null;room.approvedDNA=null;room.presetCleanBase64=null;room.presetKey=null;room.presetStatus=null;room.drafts=null;if(SESSION.anchorRoomId===roomId)SESSION.anchorRoomId=null;renderRoomQueue();}
 }
 
 // ══════════════════════════════════════════
@@ -7050,6 +7063,7 @@ async function runDeclutterOnly(roomId) {
   // decluttered result being revised. Clearing all of this up front means
   // a fresh Declutter run can never inherit state from a different mode.
   room.stagedCleanBase64 = null;
+  room.drafts = null;        // a new first draft starts a new list
   room.presetCleanBase64 = null;
   room.presetStatus = null;
   room.presetKey = null;
@@ -7204,6 +7218,7 @@ async function runCleanAndStage(roomId) {
     if (!cnsStageResult) throw new Error('No staged image returned');
     room.stagedBase64 = cnsStageResult.watermarked;
     room.stagedCleanBase64 = cnsStageResult.clean;
+    room.drafts = null;        // a new first draft starts a new list
     room.lastPrompt = approvedStage; // so reStageRoom() can find this for revisions
     // Resize staged image to match original dimensions
     await resizeToMatch(room, orig, null, 'stagedBase64', cnsStageResult.watermarked);
@@ -8213,6 +8228,7 @@ async function stageRoomWithPrompt(roomId, promptText) {
 
     room.stagedBase64 = stagedBase64;
     room.stagedCleanBase64 = stagedCleanBase64;
+    room.drafts = null;        // a new first draft starts a new list
     room.status = 'done';
     room.promptStatus = null;
     room.approvedDNA = SESSION.intake.style_label + ' style, ' + SESSION.intake.palette_label + ' palette.';

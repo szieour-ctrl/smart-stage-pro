@@ -8412,7 +8412,7 @@ function showPromptModal(room, prompt, hiddenParts) {
     if (areasEl) areasEl.style.display = extView ? 'none' : '';
     if (gridBtn) gridBtn.style.display = extView ? 'none' : '';
     if (sideHint) sideHint.innerHTML = extView
-      ? (room.pmSideHint || '<strong>Add your own instructions</strong> to the text on the left — what to include, where to place it, and what to leave out.<div class="pm-eg-title">Examples:</div><div class="pm-eg">Dining set for six under the pergola</div><div class="pm-eg">Fire pit on the lawn, no umbrella</div><div class="pm-eg">Lounge seating on the left side of the patio</div>')
+      ? (room.pmSideHint || '<strong>Add your own instructions</strong> to the text box below — what to include, where to place it, and what to leave out.<div class="pm-eg-title">Examples:</div><div class="pm-eg">Dining set for six under the pergola</div><div class="pm-eg">Fire pit on the lawn, no umbrella</div><div class="pm-eg">Lounge seating on the left side of the patio</div>')
       : sideHint._orig;
     if (zonesOnly || extView) {
       const origForThumb = (SESSION.originals || []).find(o => o.id === room.originalId);

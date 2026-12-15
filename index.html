@@ -122,6 +122,8 @@ body{font-family:'DM Sans',sans-serif;background:var(--cream);color:var(--ink);m
 .stage-badge.generating{background:#fdf3d8;color:#8a6d1d;}
 .stage-badge.staged{background:#e8f4f0;color:var(--success);}
 .stage-badge.finalized{background:var(--ink);color:#fff;}
+.stage-badge.camera-ready{background:#1b5e7e;color:#fff;}
+.stage-badge.enhanced{background:#f3ead6;color:#7a5c1e;}
 .stage-badge .dot{width:6px;height:6px;border-radius:50%;background:currentColor;}
 .stage-badge.generating .dot{animation:pulse-dot 1.1s ease-in-out infinite;}
 @keyframes pulse-dot{0%,100%{opacity:1;}50%{opacity:0.35;}}
@@ -639,6 +641,7 @@ src="https://www.facebook.com/tr?id=2034726263826697&ev=PageView&noscript=1"
     <div id="thumb-grid" class="thumb-grid"></div>
     <div id="upload-actions" class="hidden" style="margin-top:20px;display:flex;gap:10px;align-items:center;">
       <button class="btn btn-primary" onclick="startIntake()">Begin Session Setup →</button>
+      <button class="btn btn-outline" onclick="openUseAsIsPicker()" title="Camera-ready photos go straight to Presets and Hero Shots. No Smart Correct, no correction charge.">Use As-Is → Presets</button>
       <button class="btn btn-outline" onclick="runSmartCorrectBatch()" title="Deterministic photo correction — white balance, exposure, perspective, noise reduction. No AI staging, no AB 723 disclosure required.">✨ Auto-Correct Photos (Smart Correct™)</button>
       <span id="upload-count-label" style="font-size:0.8rem;color:var(--muted);"></span>
     </div>
@@ -3010,6 +3013,82 @@ function toggleSmartCorrectPresetSelection(imageId, checked) {
   if (count) count.textContent = n === 0 ? '0 selected' : `${n} selected`;
 }
 
+// ── USE AS-IS → PRESETS (Dec 15, 2026) ──────────────────────────────────────
+// Camera-ready uploads go straight to the Room Queue as corrected-only rooms:
+// Presets (interior / exterior Sky), Hero Shots, then Generate Final, which adds
+// the generative result to the compliance page. No Smart Correct run, no charge.
+function openUseAsIsPicker() {
+  const photos = SESSION.originals.filter(isStagingCandidate);
+  if (!photos.length) { showToast('Upload photos first.', 'error'); return; }
+  document.getElementById('use-as-is-modal')?.remove();
+  const optHtml = list => list.filter(v => !v.startsWith('──')).map(v => `<option value="${escHtml(v)}">${escHtml(v.split(' || ')[0])}</option>`).join('');
+  // Dec 15, 2026 (Sam): interior and exterior labels are two separate drop-downs, and Open Plan is a label.
+  // Open Plan is read as a great room by the Presets (these photos are not staged, so no zone logic applies).
+  const interiorOptionsHtml = `<option value="">Interior room…</option>` +
+    optHtml(["Open Plan (Kitchen / Dining / Living) || greatroom", ...SINGLE_ROOM_OPTIONS.filter(v => !v.endsWith('|| __fp__'))]);
+  const exteriorOptionsHtml = `<option value="">Exterior area…</option>` + optHtml(EXTERIOR_ROOM_OPTIONS);
+  const rows = photos.map(o => `<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #eee;">
+      <input type="checkbox" class="uai-check" data-id="${o.id}" />
+      <img src="${o.dataUrl}" style="width:64px;height:48px;object-fit:cover;border-radius:3px;" />
+      <div style="flex:1;font-size:0.8rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(o.name)}</div>
+      <div style="display:flex;flex-direction:column;gap:4px;">
+        <select class="uai-room" data-id="${o.id}" onchange="if(this.value){this.parentNode.querySelector('.uai-ext').value='';}" style="font-size:0.78rem;max-width:190px;">${interiorOptionsHtml}</select>
+        <select class="uai-ext" data-id="${o.id}" onchange="if(this.value){this.parentNode.querySelector('.uai-room').value='';}" style="font-size:0.78rem;max-width:190px;">${exteriorOptionsHtml}</select>
+      </div>
+    </div>`).join('');
+  const m = document.createElement('div');
+  m.id = 'use-as-is-modal';
+  m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
+  m.innerHTML = `<div style="background:#fff;border-radius:6px;max-width:520px;width:100%;max-height:85vh;display:flex;flex-direction:column;">
+      <div style="padding:16px 18px;border-bottom:1px solid #eee;"><div style="font-family:'Cormorant Garamond',serif;font-size:1.3rem;">Use As-Is → Presets</div>
+      <div style="font-size:0.76rem;color:var(--muted);margin-top:4px;">Pick your camera-ready photos and label each room. They go straight to the Room Queue, ready for Presets and Hero Shots, with no Smart Correct.</div></div>
+      <div style="padding:6px 18px;overflow:auto;flex:1;">${rows}</div>
+      <div style="padding:12px 18px;border-top:1px solid #eee;display:flex;gap:8px;justify-content:flex-end;">
+        <button class="btn btn-ghost btn-sm" onclick="document.getElementById('use-as-is-modal').remove()">Cancel</button>
+        <button class="btn btn-primary btn-sm" onclick="launchUseAsIs()">Send to Room Queue →</button></div></div>`;
+  m.addEventListener('click', e => { if (e.target === m) m.remove(); });
+  document.body.appendChild(m);
+}
+
+// Interior Presets / Exterior Presets on a Camera Ready card. The choice decides which preset set the window shows.
+function openCameraReadyPresets(roomId, kind) {
+  const room = SESSION.rooms.find(r => r.id === roomId);
+  if (!room) return;
+  const isExt = EXTERIOR_DECOR8_TYPES.includes(room.decor8Type);
+  if (kind === 'exterior' && !isExt) room.decor8Type = 'back_patio';
+  if (kind === 'interior' && isExt) room.decor8Type = 'livingroom';
+  openLightboxRefine(roomId, 'presets');
+}
+
+function launchUseAsIs() {
+  const picks = [...document.querySelectorAll('#use-as-is-modal .uai-check:checked')].map(c => c.dataset.id);
+  if (!picks.length) { showToast('Select at least one photo first.', 'error'); return; }
+  const labelOf = id => document.querySelector(`#use-as-is-modal .uai-room[data-id="${id}"]`)?.value || document.querySelector(`#use-as-is-modal .uai-ext[data-id="${id}"]`)?.value || '';
+  const unlabeled = picks.filter(id => !labelOf(id));
+  if (unlabeled.length) {
+    unlabeled.forEach(id => document.querySelectorAll(`#use-as-is-modal [data-id="${id}"].uai-room, #use-as-is-modal [data-id="${id}"].uai-ext`).forEach(s => { s.style.outline = '2px solid #a03030'; }));
+    showToast('Label each selected photo with its room first.', 'error');
+    return;
+  }
+  let count = 0;
+  picks.forEach(id => {
+    const roomOpt = parseRoomOption(labelOf(id));
+    const room = getOrCreateCorrectedOnlyRoom(id, roomOpt);
+    if (!room) return;
+    const orig = SESSION.originals.find(o => o.id === id);
+    if (orig) orig.excludedFromStaging = true;
+    count++;
+  });
+  document.getElementById('use-as-is-modal')?.remove();
+  if (!count) return;
+  buildSummary();
+  showStep('step-staging');
+  updateSessionButtons();
+  renderRoomQueue();
+  // Land on the Room Queue. Each Camera Ready card opens its own options (Presets or Hero Shots).
+  showToast(`✓ ${count} photo${count > 1 ? 's' : ''} ready in the Room Queue. Click a card to choose Presets or Hero Shots.`, 'success');
+}
+
 // Bug fix (Sam, Aug 11 — "leaves Smart Correct card with EVERY IMAGE...
 // drops me back to the original upload screen"): the previous version
 // closed the ENTIRE modal and auto-launched the Presets lightbox the
@@ -3167,17 +3246,28 @@ function openSmartCorrectPreview(imageId, variant) {
 // image as the "original" and the preset/hero-shot output as the "Final."
 // finalBase64 is intentionally left null here — Generate Final is what
 // produces it for real now, not an automatic stand-in.
-function getOrCreateCorrectedOnlyRoom(imageId) {
+function getOrCreateCorrectedOnlyRoom(imageId, roomOpt) {
   const existing = SESSION.rooms.find(r => r.originalId === imageId && r.correctedOnly);
   if (existing) return existing;
 
-  const result = _smartCorrectResults[imageId];
+  // Dec 15, 2026 (Sam): camera-ready photos no longer have to run through Smart
+  // Correct first. With no Smart Correct result the room is built from the
+  // uploaded photo itself, so Smart Correct (and its fal.ai calls) never runs.
+  let result = _smartCorrectResults[imageId];
   const orig = SESSION.originals.find(o => o.id === imageId);
-  if (!result || !orig || result.status !== 'done') return null;
+  if (!orig) return null;
+  if (!result || result.status !== 'done') {
+    if (!roomOpt) return null;
+    result = { status: 'done', correctedBase64: orig.base64 };
+  }
 
   const room = {
-    id: 'room_co_' + imageId, originalId: imageId, roomName: orig.name, decor8Type: null,
-    isOpenPlan: false, adjacentRooms: [], zoneList: [], flexNote: '', isExterior: false,
+    id: 'room_co_' + imageId, originalId: imageId,
+    // Use As-Is rooms are named from the label the person picked (e.g. "Kitchen"). Exterior labels carry an
+    // exterior decor8Type (isExterior stays false) so isSkyPhoto() offers Sky Presets on the normal card.
+    roomName: (roomOpt && roomOpt.label) || orig.name,
+    decor8Type: roomOpt ? roomOpt.decor8Type : null,
+    isOpenPlan: false, adjacentRooms: [], zoneList: roomOpt ? roomOpt.zoneList : [], flexNote: '', isExterior: false,
     isReference: false, shotFocus: '', status: 'done',
     stagedBase64: result.correctedBase64, stagedCleanBase64: result.correctedBase64,
     finalBase64: null, finalStatus: null,
@@ -3538,7 +3628,7 @@ function openLightboxRefine(roomId, startTab, enhId){
   }
   _lbRoomId='__refine__:'+roomId;
   _lbMode=null;
-  _lbRefineTab = startTab || 'revise';
+  _lbRefineTab = room.correctedOnly ? 'presets' : (startTab || 'revise');
   _lbEnhId = enhId || null;
   _lbPresetKey = (presetHolder(room, enhId) || {}).presetKey || null;
 
@@ -3576,7 +3666,9 @@ function renderRefineTabs(){
   // Oct 13, 2026: exterior enhancements now get the Presets tab too — it carries the
   // Sky Presets (applied per enhancement, see applyPreset(roomId, key, enhId)).
   const _skyOnlyLb=_lbEnhId&&EXT_ENHANCEMENTS.find(e=>e.id===_lbEnhId&&e.skyOnly);
-  const tabs=_skyOnlyLb
+  const tabs=room&&room.correctedOnly
+    ? [{key:'presets',label:'Presets'}]
+    : _skyOnlyLb
     ? [{key:'presets',label:'Sky Presets'}]
     : _lbEnhId
     ? [{key:'revise',label:'Free Revision'},{key:'presets',label:'Presets'}]
@@ -3912,8 +4004,18 @@ function toggleExtSelection(roomId,enhId){
 // for. Deliberately separate from room-card-status (which carries mode-
 // specific copy like "⚠ Error — retry available") since that copy varies
 // too much per-branch to double as a consistent at-a-glance signal.
+// Camera Ready rooms (Use As-Is) stay "Camera Ready" until a preset is applied or Hero Shots exist,
+// then show "Digitally Enhanced" (Sam, Dec 15, 2026).
+function cameraReadyEnhanced(room) {
+  return !!(room.presetCleanBase64 || room.finalBase64 || Object.keys(room.heroDetailShots || {}).length);
+}
 function getStageBadgeInfo(room) {
   if (room.isReference) return null;
+  if (room.correctedOnly) {
+    if (room.presetStatus === 'processing') return { cls: 'generating', label: 'Generating' };
+    if (room.finalStatus === 'done' || room.finalBase64) return { cls: 'finalized', label: 'Finalized' };
+    return cameraReadyEnhanced(room) ? { cls: 'enhanced', label: 'Digitally Enhanced' } : { cls: 'camera-ready', label: 'Camera Ready' };
+  }
   if (room.isExterior) {
     const sels = Object.values(room.extSelections || {});
     if (sels.some(s => s.status === 'processing')) return { cls: 'generating', label: 'Generating' };
@@ -4191,7 +4293,7 @@ function renderRoomQueue(){
       pending:'Ready to stage — click photo to set Shot Focus',
       'prompt-review': room.promptStatus || '⏸ Review Smart Stage engine prompt before staging',
       processing: room.promptStatus || 'Staging in progress...',
-      done:'✓ Staged',
+      done:(room.correctedOnly?(cameraReadyEnhanced(room)?'✓ Digitally Enhanced':'Camera Ready — add a Preset or create Hero Shots'):'✓ Staged'),
       error:'⚠ Error — retry available'
     }[room.status];
     const dnaTierBadge=(()=>{
@@ -4214,6 +4316,8 @@ function renderRoomQueue(){
         const presetActions = room.presetCleanBase64 ? `
         <button class="btn btn-outline btn-sm" onclick="downloadPresetDraft('${room.id}')">↓ Preset Draft</button>
         <button class="btn btn-outline btn-sm" onclick="downloadSideBySide('${room.id}',null,'preset')">↓ Preset Side-by-Side</button>` : '';
+        if(room.correctedOnly) return `
+        <button class="btn btn-outline btn-sm" onclick="downloadOriginal('${room.id}')">↓ Original</button>${presetActions}`;
         return `
         <button class="btn btn-outline btn-sm" onclick="downloadOriginal('${room.id}')">↓ Original</button>
         <button class="btn btn-outline btn-sm" onclick="downloadWatermarked('${room.id}','data:image/jpeg;base64,'+getRoomB64('${room.id}','draft'),'DRAFT_'+bName(getOrigName('${room.id}'))+'.jpg','VIRTUALLY STAGED · DRAFT')">↓ Draft</button>
@@ -4247,7 +4351,17 @@ function renderRoomQueue(){
       return '';
     })() : '';
 
-    const resultHtml=room.status==='done'?`<div class="result-viewer">
+    const cameraReadyResult=(room.correctedOnly&&room.status==='done')?`<div class="result-viewer">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;"><span class="tier-label tier-draft">${cameraReadyEnhanced(room)?'Digitally Enhanced — Draft':'Camera Ready'}</span><span style="font-size:0.72rem;color:var(--muted);">Add a Preset or create Hero Shots. Generate Final adds the result to your compliance page.</span></div>
+      <div class="result-pair">
+        <div class="result-img-wrap"><img src="${orig.dataUrl}" onclick="openLightbox('${room.id}')" title="Click to update Shot Focus" /><div class="result-img-badge">${cameraReadyEnhanced(room)?'Original':'Camera Ready'}</div></div>
+        ${room.presetStatus==='processing'
+          ?`<div class="result-img-wrap" style="display:flex;align-items:center;justify-content:center;background:var(--cream);min-height:140px;border:1px solid var(--border);border-radius:3px;"><span class="spinner"></span></div>`
+          :room.presetCleanBase64?`<div class="result-img-wrap"><img src="data:image/jpeg;base64,${room.presetCleanBase64}" onclick="openLightboxRefine('${room.id}','presets')" title="Click to change preset" /><div class="result-img-badge staged">Digitally Enhanced · Draft</div></div>`:''}
+      </div>
+      <div class="mls-disclosure-note" style="font-size:0.73rem;">⚖️ <strong>MLS Upload: Original first → Enhanced second.</strong> Label "Digitally Enhanced" in Matrix.</div>
+    </div>`:'';
+    const resultHtml=room.correctedOnly?cameraReadyResult:room.status==='done'?`<div class="result-viewer">
       <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;"><span class="tier-label tier-draft">Staged — Draft</span><span style="font-size:0.72rem;color:var(--muted);">Click the staged photo to revise or apply a preset. Generate Final for highest resolution MLS download.</span></div>
       <div class="result-pair ${(room.presetCleanBase64||room.presetStatus==='processing')?'has-preset':''}">
         <div class="result-img-wrap"><img src="${orig.dataUrl}" onclick="openLightbox('${room.id}')" title="Click to update Shot Focus" /><div class="result-img-badge">Original</div></div>
@@ -4258,7 +4372,14 @@ function renderRoomQueue(){
       </div>
       <div class="mls-disclosure-note" style="font-size:0.73rem;">⚖️ <strong>MLS Upload: Original first → Staged second.</strong> Label "${isSkyPhoto(room)?'Digitally Enhanced':'Virtually Staged'}" in Matrix.</div>
     </div>`:'';
-    const iterHtml=room.status==='done'?`<div class="iterate-panel">
+    const nextStepHtml=(room.correctedOnly&&room.status==='done')?`<div class="iterate-panel" style="align-items:center;">
+      <div style="flex:1;font-size:0.85rem;line-height:1.5;"><strong>Choose your next step.</strong> Add an Interior or Exterior Preset, or create Hero Shots. Then generate a final image.</div>
+      <div style="display:flex;flex-direction:column;gap:6px;">
+        <button class="btn btn-outline btn-sm" onclick="openCameraReadyPresets('${room.id}','interior')">Interior Presets →</button>
+        <button class="btn btn-outline btn-sm" onclick="openCameraReadyPresets('${room.id}','exterior')">Exterior Presets →</button>
+      </div>
+    </div>`:'';
+    const iterHtml=room.correctedOnly?nextStepHtml:room.status==='done'?`<div class="iterate-panel">
       <div style="flex:1;">
         <textarea class="iterate-input" id="iter-${room.id}" placeholder='Revision — e.g. "warmer lighting, less furniture, match great room sofa"' rows="2"></textarea>
         <div class="iterate-hint">Specify only what to change — everything else stays the same.</div>
@@ -4269,7 +4390,8 @@ function renderRoomQueue(){
           ${draftNav(room)}
       </div>
     </div>`:'';
-    const finalHtml=room.status==='done'?renderFinalPanel(room.id,null):'';
+    // A Camera Ready photo has nothing to finalize until a preset has changed it. Hero Shots carry their own finals.
+    const finalHtml=room.status==='done'&&!(room.correctedOnly&&!room.presetCleanBase64&&!room.finalBase64)?renderFinalPanel(room.id,null):'';
      const cinematicAssetPanel=room.status==='done'?renderCinematicAssetPanel(room.id):'';
     // Replicate result panel — button now in header actions, this shows result/progress only
     const repBtn=(()=>{
@@ -5683,8 +5805,10 @@ async function openHeroShotMapModal(roomId, reanalyze) {
     const upload = await compressImageForUpload(sourceClean, 'image/jpeg');
     const res = await fetch('/.netlify/functions/detect-hero-shots', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ imageBase64: upload.base64, mimeType: upload.mimeType, width: size.w, height: size.h }),
+      headers: authJsonHeaders(),
+      // ?heroDetect=pixels is the admin comparison: boxes as pixel corners on the exact image sent. Ignored for non-admins.
+      body: JSON.stringify({ imageBase64: upload.base64, mimeType: upload.mimeType, width: size.w, height: size.h,
+        pixelBoxes: new URLSearchParams(location.search).get('heroDetect') === 'pixels' }),
     });
     detection = await res.json();
     if (!res.ok || !Array.isArray(detection.hero_shots)) {
@@ -5769,6 +5893,8 @@ function setHeroUserCapture(shot, box) {
   const same = ['x', 'y', 'w', 'h'].every(k => Math.abs(box[k] - ai[k]) < 0.002);
   shot.framing.userCapture = same ? null : box;
   shot.capture = same ? ai : box;
+  // Dec 15, 2026 (Sam): "Use this framing" always means "render exactly this crop", even if the box was not moved.
+  shot.framing.userConfirmed = true;
 }
 
 function heroFramingNote(shot) {
@@ -5865,8 +5991,8 @@ function renderHeroShotMapUI(roomId, sourceClean, detection) {
         ${heroStyleChoiceHtml(s)}
         <div class="hero-framing-note" style="font-size:0.7rem;color:#7a6000;">${heroFramingNote(s)}</div>
       </span></label>
-      <button type="button" class="btn btn-outline btn-sm hero-refine-btn" data-refine-id="${s.id}" style="margin-top:6px;">Refine Composition</button>`;
-    row.querySelectorAll('input[name="hero-style-' + s.id + '"]').forEach(r => { r.onchange = () => { s.photoStyle = r.value; }; });
+      <button type="button" class="btn btn-outline btn-sm hero-refine-btn" data-refine-id="${s.id}" style="margin-top:6px;">Preview &amp; Refine Composition</button>`;
+      row.querySelectorAll('input[name="hero-style-' + s.id + '"]').forEach(r => { r.onchange = () => { s.photoStyle = r.value; }; });
     row.querySelector('.hero-refine-btn').onclick = () => HeroRefine.open({
       src: 'data:image/jpeg;base64,' + sourceClean,
       title: s.name,
@@ -5950,6 +6076,13 @@ async function generateDraftCollage(roomId, sourceClean, selectedShots) {
     showToast('Credit check failed — please try again.', 'error');
     return;
   }
+  // Dec 15, 2026: with an expired sign-in the draft batch skipped the credit step and the render
+  // then failed quietly, so a retried draft looked unchanged. Stop here with a clear message instead.
+  if (!_sbUser?.id) {
+    showSessionBanner();
+    showToast('Your sign-in expired. Sign in again in a new tab, then run this again.', 'error');
+    return;
+  }
   if (_sbUser) {
     const debitRes = await fetch('/.netlify/functions/debit-credit', {
       method: 'POST',
@@ -5991,8 +6124,19 @@ async function generateDraftCollage(roomId, sourceClean, selectedShots) {
       // observation of THIS crop and must win on content; camera_technique fields are
       // photographic DIRECTION ONLY (angle/lens/lighting/DOF) and must never be read
       // as a description of what's physically present or where fixtures are located.
-      const groundedPrompt =
-        `This is a cropped detail from an already-staged real estate photo. This is NOT a staging task: ` +
+      // Dec 15, 2026 (Sam): a crop the person moved or resized must win over the AI's description of its
+      // ORIGINAL box. That description and the rule's framing constraints made the model zoom back to the
+      // AI's subject, so the refined crop was ignored. A user-adjusted crop gets neutral wording instead.
+      const userAdjusted = !!(shot.framing?.userCapture || shot.framing?.userConfirmed);
+      const groundedPrompt = userAdjusted
+        ? `This is a cropped detail from an already-staged real estate photo. This is NOT a staging task: ` +
+          `the room is finished, so add no furniture or decor. The person chose this exact crop. Render exactly ` +
+          `what is visible in it, at exactly this framing. Do not zoom in, re-frame, crop tighter or re-center on ` +
+          `any one object, and do not add, move, remove or relocate anything. Keep the camera viewpoint and ` +
+          `framing exactly as this crop shows them. Use the light sources already in the crop (add no new lamp, ` +
+          `glow or flame). Depth of field — ${ct.depth_of_field || 'natural'}; lighting — ${ct.lighting || 'as shown'}.\n` +
+          `Do not: ${(shot.disallow || []).join('; ')}.`
+        : `This is a cropped detail from an already-staged real estate photo. This is NOT a staging task: ` +
         `the room is finished, so add no furniture or decor. Render ONLY what is ` +
         `actually visible in this crop — do not add, move, or relocate any fixture, material, ` +
         `furniture, or decor. The ground-truth description of what's actually in this crop is: ` +
@@ -6013,13 +6157,18 @@ async function generateDraftCollage(roomId, sourceClean, selectedShots) {
       const askedDim = Number(new URLSearchParams(location.search).get('heroInput'));
       if (askedDim === 768 || askedDim === 1024) heroCtx.inputDim = askedDim;
       if (dofOn) { heroCtx.heroStyle = 'editorial_dof'; const fo = heroFocalFor(shot); if (fo) heroCtx.heroFocal = fo; }
-      const result = await callStageAPI(cropBase64, 'image/jpeg', groundedPrompt, 'low', heroCtx);
+      // ?heroPrompt=minimal is the admin comparison: the short header plus "duplicate this image exactly".
+      // Depth of Field is a new generation, so it keeps its own prompt.
+      const heroMinimal = !dofOn && new URLSearchParams(location.search).get('heroPrompt') === 'minimal';
+      if (heroMinimal) heroCtx.heroPrompt = 'minimal';
+      const result = await callStageAPI(cropBase64, 'image/jpeg', heroMinimal ? 'Duplicate this image exactly.' : groundedPrompt, 'low', heroCtx);
       if (!result) throw new Error('Draft rendering failed — no image returned');
 
       room.heroDetailShots[shot.id] = {
         ...room.heroDetailShots[shot.id],
         status: 'draft',
         draftBase64: result.clean,
+        sentCropBase64: cropBase64, // the exact crop sent to the model; shown with ?heroDebug=1
         validation: { state: 'checking', issues: [] },
       };
       renderRoomQueue();
@@ -6104,6 +6253,13 @@ function openHeroShotPreview(roomId, shotId) {
   img.src = 'data:image/jpeg;base64,' + (isFinal ? shot.finalBase64 : shot.draftBase64);
   img.style.cssText = 'max-width:80vw;max-height:60vh;display:block;border-radius:4px;';
   imgWrap.appendChild(img);
+  // ?heroDebug=1: show the exact crop that was sent to the model, next to the draft.
+  if (shot.sentCropBase64 && new URLSearchParams(location.search).get('heroDebug') === '1') {
+    const dbg = document.createElement('div');
+    dbg.style.cssText = 'font-size:0.72rem;color:#555;text-align:center;';
+    dbg.innerHTML = 'Crop sent to the model:<br><img style="max-width:40vw;max-height:26vh;border:1px solid #ccc;border-radius:3px;margin-top:4px;" src="data:image/jpeg;base64,' + shot.sentCropBase64 + '">';
+    panel.appendChild(dbg);
+  }
 
   if (!isFinal) {
     const wm = document.createElement('div');
@@ -8713,6 +8869,7 @@ const _IDLE_ACTIVITY_EVENTS = [
 function startIdleTimer() {
   if (_idleCheckHandle) return; // already running — don't stack a second interval
   _lastActivityAt = Date.now();
+  startSessionWatch();
   _IDLE_ACTIVITY_EVENTS.forEach(evt =>
     window.addEventListener(evt, _markActivity, { passive: true, capture: true })
   );
@@ -8722,6 +8879,46 @@ function startIdleTimer() {
       signOut();
     }
   }, 60 * 1000); // checking once a minute is plenty — no need for finer granularity
+}
+
+// Dec 15, 2026 (Sam): the sign-in could expire while the app kept working, and the only warning
+// came when Generate Final failed. This watches the stored session while the person is active,
+// renews it before it lapses, and shows a banner the moment it cannot be renewed.
+let _sessionWatchHandle = null;
+function _storedSessionExpiryMs() {
+  try {
+    const key = findLiveAuthStorageKey();
+    const p = key ? JSON.parse(localStorage.getItem(key) || 'null') : null;
+    return p && p.expires_at ? p.expires_at * 1000 : null;
+  } catch (e) { return null; }
+}
+function hideSessionBanner() { document.getElementById('session-expired-banner')?.remove(); }
+function showSessionBanner() {
+  if (document.getElementById('session-expired-banner')) return;
+  const b = document.createElement('div');
+  b.id = 'session-expired-banner';
+  b.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:10001;background:#a03030;color:#fff;padding:10px 14px;font-size:0.85rem;display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap;text-align:center;';
+  b.innerHTML = '<span><strong>Your sign-in expired.</strong> Sign in again in a new tab to keep working. Your open drafts here stay as they are.</span>' +
+    '<button class="btn btn-sm" style="background:#fff;color:#a03030;" onclick="window.open(location.origin + \'/\', \'_blank\')">Sign in again</button>';
+  document.body.appendChild(b);
+}
+async function sessionWatchTick() {
+  if (!_currentUser) { hideSessionBanner(); return; }
+  const exp = _storedSessionExpiryMs();
+  if (exp && exp - Date.now() > 5 * 60 * 1000) { hideSessionBanner(); return; }
+  try {
+    const r = await withAuthTimeout(getSupabase().auth.refreshSession(), 8000, 'session renewal');
+    if (r && r.data && r.data.session) { hideSessionBanner(); return; }
+  } catch (e) { console.warn('Session renewal failed:', e.message); }
+  const exp2 = _storedSessionExpiryMs();
+  if (!exp2 || exp2 <= Date.now()) showSessionBanner();
+}
+function startSessionWatch() {
+  if (_sessionWatchHandle) return;
+  _sessionWatchHandle = setInterval(sessionWatchTick, 30 * 1000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) sessionWatchTick(); });
+  window.addEventListener('storage', () => sessionWatchTick());
+  sessionWatchTick();
 }
 
 function stopIdleTimer() {

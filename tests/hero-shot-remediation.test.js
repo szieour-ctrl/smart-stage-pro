@@ -96,12 +96,14 @@ test('Hero Shot never receives the staging header; every other job is unchanged'
   assert.doesNotMatch(hero, /Stage furniture|virtual staging assistant|adds furniture/i);
   assert.match(hero, /This is not a staging or decorating task/);
   assert.match(hero, /IMMUTABLE LOCK/);
-  assert.match(hero, /HERO_HEADER \+ prompt/);
+  assert.match(hero, /HERO_HEADER \+ prompt/); // long header stays the default
   assert.match(staging, /Stage furniture and decor ONLY/);
   // identical apart from the header
   const code = s => (s.slice(s.indexOf('const https'), s.search(/(\/\/[^\n]*\n)*const (AB723|HERO)_HEADER/)) +
     s.slice(s.indexOf('function buildOpenAIMultipart'))).replace(/(AB723|HERO)_HEADER \+/, 'HEADER +').replace(/\/\/[^\n]*\n/g, '').replace(/\s+/g, ' ');
-  assert.strictEqual(code(hero), code(staging));
+  // the admin-only minimal-header branch (Dec 15, 2026) is the only other difference
+  const minimalBranch = /const minimal = [^;]*; const wrappedPrompt = minimal \? [^:]*: /;
+  assert.strictEqual(code(hero).replace(minimalBranch, 'const wrappedPrompt = '), code(staging));
   assert.match(read('stage-openai.js'), /payload\.kind === "hero"\s*\? `[^`]*hero-openai-background`\s*: `[^`]*stage-openai-background`/);
 });
 

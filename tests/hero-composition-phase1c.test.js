@@ -289,7 +289,8 @@ test("replay of the three recorded exports: the fireplace/cabinetry duplication 
 test("?heroCompare=1&heroCompareMode=detector runs one pipeline twice, differing only in the coordinate representation", () => {
   assert.ok(/qs\.get\('heroCompareMode'\) === 'detector'/.test(html));
   assert.ok(/adminDetect\(\{ \.\.\.same, pixelBoxes: false \}\), adminDetect\(\{ \.\.\.same, pixelBoxes: true \}\)/.test(html));
-  assert.ok(/const same = \{ \.\.\.detectBody, width: sent\.w, height: sent\.h, composition: 'v2' \}/.test(html), "same source, same size, same Phase 1c pipeline");
+  // Phase 1d: the size now comes from the one shared preparation (detectBody carries the prepared image and its verified size).
+  assert.ok(/const same = \{ \.\.\.detectBody, composition: 'v2' \}/.test(html), "same source, same size, same Phase 1c pipeline");
   assert.ok(/showHeroDetectorCompare : showHeroCompare/.test(html), "the existing comparison is still the default");
   // inside the administrator branch only
   const i = html.indexOf("heroCompareMode"), a = html.indexOf("if (_heroAdminFlagValue) {"), b = html.indexOf("} else {\n      const res = await fetch('/.netlify/functions/detect-hero-shots'");

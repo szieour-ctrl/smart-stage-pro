@@ -280,7 +280,7 @@ function gateWindowClaims(heroShots) {
 
 // The whole detection: one Claude Vision call, then geometry, window gate and rule data. Used by the synchronous
 // path (every subscriber) and by the administrator's background path.
-async function detectCore({ imageBase64, mimeType, width, height, pixelBoxes, composition }, apiKey, admin) {
+async function detectCore({ imageBase64, mimeType, width, height, pixelBoxes, composition, originalWidth, originalHeight, sourceType, preset }, apiKey, admin) {
   console.log(`detect-hero-shots: image ${Math.round(imageBase64.length/1024)}KB, calling Claude Vision`);
   // Administrator-only experiments: pixel boxes and the photographic-style advice. Subscribers get the detector as before.
   let pixels = null;
@@ -300,7 +300,9 @@ async function detectCore({ imageBase64, mimeType, width, height, pixelBoxes, co
   }
   // Phase 1 composition experiment: administrator only, and only when asked for.
   const v2 = !!(admin && composition === "v2");
-  const result = await callClaudeVision(imageBase64, mimeType || "image/jpeg", apiKey, { w: width, h: height }, pixels, admin, v2);
+  // Administrator: the size stated in the prompt comes from the bytes actually encoded, never from what the browser reported.
+  const promptSize = admin && sentSize ? sentSize : { w: width, h: height };
+  const result = await callClaudeVision(imageBase64, mimeType || "image/jpeg", apiKey, promptSize, pixels, admin, v2);
 
   const textBlock = result?.content?.find(b => b.type === "text");
   if (!textBlock) throw new Error("No text content in Claude response");
@@ -327,6 +329,8 @@ async function detectCore({ imageBase64, mimeType, width, height, pixelBoxes, co
   ));
 
   // What the model actually answered with, counted before the conversion (administrator comparison record).
+  // Phase 1d: exactly what Vision returned, before any conversion (administrator export).
+  const rawReturned = admin ? parsed.hero_shots.map(s => ({ id: s.id, name: s.name, subject_bbox: s.subject_bbox || null, context_bbox: s.context_bbox || null, focal_point: s.focal_point || null })) : null;
   const answeredInPixels = pixels ? parsed.hero_shots.filter(s => s && s.subject_bbox && "x1" in s.subject_bbox).length : 0;
   if (pixels) parsed.hero_shots = pixelsToFractions(parsed.hero_shots, pixels.w, pixels.h);
   parsed.hero_shots = gateWindowClaims(normalizeGeometry(parsed.hero_shots));
@@ -348,11 +352,17 @@ async function detectCore({ imageBase64, mimeType, width, height, pixelBoxes, co
       used,
       prompt: v2 ? "v2" : "v1",
       imageSent: sentSize,
+      promptDimensions: promptSize,
+      originalDimensions: Number(originalWidth) > 0 && Number(originalHeight) > 0 ? { w: Number(originalWidth), h: Number(originalHeight) } : null,
+      sourceType: sourceType || null,
+      preset: preset || null,
+      rawCoordinates: rawReturned,
       boxesAnsweredInPixels: answeredInPixels,
       boxesAnsweredInFractions: pixels ? n - answeredInPixels : n,
       note: pixelBoxes && !pixels ? "Pixel mode was requested but the image size could not be read, so normalized coordinates were used."
         : pixels && answeredInPixels === 0 && n > 0 ? "Pixel mode was requested but the model answered in fractions."
-        : pixels && answeredInPixels < n ? `${n - answeredInPixels} of ${n} boxes came back as fractions.` : "",
+        : pixels && answeredInPixels < n ? `${n - answeredInPixels} of ${n} boxes came back as fractions.`
+        : sentSize && Math.max(sentSize.w, sentSize.h) > 1568 ? `The image sent is ${sentSize.w}×${sentSize.h}; Vision downsizes anything over 1568px, so coordinates may not be in the stated space.` : "",
     };
   }
   parsed.usage = result.usage || null;
@@ -417,7 +427,7 @@ exports.handler = async (event) => {
       const siteUrl = selfBase(event, process.env.NETLIFY_URL || "https://smart-stage-pro.netlify.app");
       const jobId = "hd-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
       const store = blobStore();
-      await store.setJSON("in-" + jobId, { imageBase64, mimeType: input.mimeType, width: input.width, height: input.height, pixelBoxes: !!input.pixelBoxes, composition: input.composition === "v2" ? "v2" : undefined });
+      await store.setJSON("in-" + jobId, { imageBase64, mimeType: input.mimeType, width: input.width, height: input.height, originalWidth: input.originalWidth, originalHeight: input.originalHeight, sourceType: input.sourceType, preset: input.preset, pixelBoxes: !!input.pixelBoxes, composition: input.composition === "v2" ? "v2" : undefined });
       const status = await triggerDetectBackground({ jobId }, siteUrl);
       if (status !== 202) return { statusCode: 500, headers, body: JSON.stringify({ error: `Detection could not start (${status})` }) };
       return { statusCode: 200, headers, body: JSON.stringify({ jobId }) };

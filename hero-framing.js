@@ -222,7 +222,122 @@
     const envBest = all.filter(s => s.tier === 'recommended' && s.category === 'environmental').sort((a, b) => strength(b.metrics) - strength(a.metrics))[0];
     all = all.map(s => (s.tier === 'recommended' && s.category === 'environmental' && s !== envBest)
       ? { ...s, tier: 'available', reasons: [...s.reasons, `only one overview is recommended per photo (shot ${envBest.id} is stronger)`] } : s);
+    all = applyContainment(all);
     return { all, recommended: all.filter(s => s.tier === 'recommended'), available: all.filter(s => s.tier === 'available'), excluded };
+  }
+
+
+  // ---- Phase 1c (administrator only; planComposition is only called for the composition experiment) ----
+
+  // Subject containment: when at least 80% of the smaller subject box lies inside the larger one, check whether the two
+  // CAPTURES are substantially the same composition (at least 80% of the smaller capture lies inside the larger, and the frames
+  // overlap by at least 50%, so a tight close-up inside a wide frame does not count). Only then
+  // is the weaker composition demoted to Available. A feature that merely exists inside a larger one (a fan in a living room)
+  // keeps its own, distinct capture and is left alone.
+  const CONTAINMENT = 0.80;
+  const subjectOf = s => cleanBox(s.subject_bbox) || cleanBox(s.bbox);
+  const area = b => b.w * b.h;
+  function containment(a, b) {
+    const sa = subjectOf(a), sb = subjectOf(b);
+    if (!sa || !sb || !a.capture || !b.capture) return null;
+    const ov = overlap(sa, sb);
+    const aSmaller = area(sa) <= area(sb);
+    const subjectInside = aSmaller ? ov.aInB : ov.bInA;
+    if (subjectInside < CONTAINMENT) return null;
+    const oc = overlap(a.capture, b.capture);
+    const captureInside = area(a.capture) <= area(b.capture) ? oc.aInB : oc.bInA;
+    // Substantially the same composition also means frames of a like extent: a tight close-up inside a wide frame is a
+    // different photograph, whatever it sits in (the same overlap measure used for "similar frames" elsewhere).
+    if (captureInside < CONTAINMENT || oc.iou < SAME_FRAME_IOU) return null;
+    return { innerId: aSmaller ? a.id : b.id, outerId: aSmaller ? b.id : a.id, subjectInside, captureInside, frameOverlap: oc.iou };
+  }
+
+  function applyContainment(all) {
+    const pool = all.filter(s => s.tier === 'recommended').sort((a, b) => strength(b.metrics) - strength(a.metrics));
+    const demoted = new Map();
+    pool.forEach(keep => {
+      if (demoted.has(keep.id)) return;
+      pool.forEach(other => {
+        if (other === keep || demoted.has(other.id) || demoted.has(keep.id)) return;
+        if (strength(other.metrics) > strength(keep.metrics)) return; // `keep` is the stronger of the pair
+        const c = containment(keep, other);
+        if (c) demoted.set(other.id, { by: keep.id, byName: keep.name, ...c });
+      });
+    });
+    const kept = new Map();
+    demoted.forEach((d, loserId) => { if (!kept.has(d.by)) kept.set(d.by, { other: loserId, ...d }); });
+    return all.map(s => {
+      const d = demoted.get(s.id);
+      if (d) {
+        const reason = `same composition as shot ${d.by}${d.byName ? ' (' + d.byName + ')' : ''}: ${Math.round(d.subjectInside * 100)}% of the smaller subject lies inside the larger and ${Math.round(d.captureInside * 100)}% of the smaller capture lies inside the larger (frames overlap ${Math.round(d.frameOverlap * 100)}%); shot ${d.by} is the stronger composition`;
+        return { ...s, tier: 'available', reasons: [...s.reasons, reason], containment: { role: 'demoted', other: d.by, subjectInside: d.subjectInside, captureInside: d.captureInside } };
+      }
+      const k = kept.get(s.id);
+      return k ? { ...s, containment: { role: 'kept', other: k.other, subjectInside: k.subjectInside, captureInside: k.captureInside } } : s;
+    });
+  }
+
+  // Diagnostic flags (information only: they never change a tier, a gate or a recommendation).
+  //   SMALL_SUBJECT     the subject box is under 6% of the photo, so a small error in Vision's box moves the crop off the object
+  //   CLIPPED_BY_SOURCE a fixture's subject box touches the edge of the source photo and may be cut by it
+  //   AT_CAPTURE_EDGE   the subject sits within 2% of the capture frame's edge, or is cut by it
+  //   LOW_NATIVE_RES    the capture is under 1000 source pixels wide (the strictest existing floor, environmental)
+  const DIAG = { smallSubjectArea: 0.06, sourceEdge: 0.01, captureEdge: 0.02, nativeWidthPx: 1000 };
+  function diagnosticFlags(shot) {
+    const flags = [];
+    const sub = subjectOf(shot);
+    if (!sub) return flags;
+    const pct = n => Math.round(n * 1000) / 10 + '%';
+    if (area(sub) < DIAG.smallSubjectArea) {
+      const cues = [];
+      const f = shot.focal_point;
+      if (f && Number.isFinite(f.x) && Number.isFinite(f.y) && !(f.x >= sub.x && f.x <= sub.x + sub.w && f.y >= sub.y && f.y <= sub.y + sub.h)) cues.push("Vision's focal point lies outside its own subject box");
+      if (shot.confidence && shot.confidence !== 'high') cues.push(`Vision confidence ${shot.confidence}`);
+      if (shot.subject_fill != null && shot.subject_fill < 0.5) cues.push(`subject fills only ${Math.round(shot.subject_fill * 100)}% of its box`);
+      flags.push({ code: 'SMALL_SUBJECT', label: 'Small subject — localization uncertain', detail: `subject box is ${pct(area(sub))} of the photo${cues.length ? '; ' + cues.join('; ') : ''}` });
+    }
+    const fixture = !!shot.macroCandidate || isMacroCandidate(shot);
+    if (fixture) {
+      const e = [];
+      if (sub.x <= DIAG.sourceEdge) e.push('left');
+      if (sub.y <= DIAG.sourceEdge) e.push('top');
+      if (sub.x + sub.w >= 1 - DIAG.sourceEdge) e.push('right');
+      if (sub.y + sub.h >= 1 - DIAG.sourceEdge) e.push('bottom');
+      if (e.length) flags.push({ code: 'CLIPPED_BY_SOURCE', label: 'Fixture possibly clipped by the source photo', detail: `subject box touches the ${e.join(' and ')} edge of the photo` });
+    }
+    const cap = shot.capture;
+    if (cap && cap.w > 0 && cap.h > 0) {
+      const m = { left: (sub.x - cap.x) / cap.w, top: (sub.y - cap.y) / cap.h, right: (cap.x + cap.w - sub.x - sub.w) / cap.w, bottom: (cap.y + cap.h - sub.y - sub.h) / cap.h };
+      const cut = Object.keys(m).filter(k => m[k] < 0), tight = Object.keys(m).filter(k => m[k] >= 0 && m[k] < DIAG.captureEdge);
+      if (cut.length) flags.push({ code: 'AT_CAPTURE_EDGE', label: 'Subject against the capture boundary', detail: `subject is cut by the ${cut.join(' and ')} edge of the capture` });
+      else if (tight.length) flags.push({ code: 'AT_CAPTURE_EDGE', label: 'Subject against the capture boundary', detail: `subject is within 2% of the ${tight.join(' and ')} edge of the capture` });
+    }
+    const px = shot.metrics && shot.metrics.capturePx;
+    if (px && px.w < DIAG.nativeWidthPx) flags.push({ code: 'LOW_NATIVE_RES', label: 'Insufficient native crop resolution', detail: `capture is ${px.w}×${px.h}px in the source (flag below ${DIAG.nativeWidthPx}px wide)` });
+    return flags;
+  }
+
+  // Pairing current and proposed shots for the comparison sheet: subject identity and geometric overlap decide; the matched
+  // rule only breaks ties between shots that already overlap. Shots with no honest counterpart stay in their own row.
+  // Items: { subject_key, rule_id, subject_bbox, frame }.  Returns { pairs: [{ci, pi, basis}], onlyCur: [ci], onlyProp: [pi] }.
+  function matchSubjects(curItems, propItems) {
+    const cands = [];
+    curItems.forEach((c, ci) => propItems.forEach((p, pi) => {
+      const sa = cleanBox(c.subject_bbox), sb = cleanBox(p.subject_bbox);
+      const si = sa && sb ? overlap(sa, sb).iou : 0;
+      const fi = c.frame && p.frame ? overlap(c.frame, p.frame).iou : 0;
+      const keyEq = !!identity(c) && identity(c) === identity(p);
+      const ruleEq = !!c.rule_id && c.rule_id === p.rule_id;
+      let score = 0, basis = '';
+      if (si >= 0.3) { score = 2 + si + (keyEq ? 0.5 : 0) + (ruleEq ? 0.1 : 0); basis = keyEq ? 'same subject, boxes overlap' : 'subject boxes overlap'; }
+      else if (keyEq && (si >= 0.1 || fi >= 0.3)) { score = 1 + si + fi * 0.5; basis = 'same subject, partly overlapping'; }
+      else if (ruleEq && (si >= 0.1 || fi >= 0.3)) { score = 0.5 + si + fi * 0.5; basis = 'same rule, partly overlapping'; }
+      if (score > 0) cands.push({ ci, pi, score, basis });
+    }));
+    cands.sort((a, b) => b.score - a.score);
+    const usedC = new Set(), usedP = new Set(), pairs = [];
+    cands.forEach(k => { if (!usedC.has(k.ci) && !usedP.has(k.pi)) { usedC.add(k.ci); usedP.add(k.pi); pairs.push({ ci: k.ci, pi: k.pi, basis: k.basis }); } });
+    return { pairs, onlyCur: curItems.map((_, i) => i).filter(i => !usedC.has(i)), onlyProp: propItems.map((_, i) => i).filter(i => !usedP.has(i)) };
   }
 
   // Manual adjustment. Sizes stay 3:2 and inside the image.
@@ -274,5 +389,5 @@
     return out;
   }
 
-  return { PROFILES, categoryFor, isMacroCandidate, FULL_SOURCE_USE, strength, captureMetrics, prominenceGate, planComposition, cleanBox, computeCapture, moveBox, resizeBox, setZoom, zoomOf, maxZoom, overlap, contains, toPixels, findSimilar };
+  return { PROFILES, categoryFor, isMacroCandidate, FULL_SOURCE_USE, strength, captureMetrics, prominenceGate, planComposition, cleanBox, computeCapture, moveBox, resizeBox, setZoom, zoomOf, maxZoom, overlap, contains, toPixels, findSimilar, containment, diagnosticFlags, matchSubjects, DIAG, CONTAINMENT };
 });

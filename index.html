@@ -5825,7 +5825,9 @@ async function openHeroShotMapModal(roomId, reanalyze) {
       //   ?heroComposition=v2  the proposed selection in the normal Selector
       const qs = new URLSearchParams(location.search);
       if (qs.get('heroCompare') === '1') {
-        [detection, detectionV2] = await Promise.all([adminDetect(detectBody), adminDetect({ ...detectBody, composition: 'v2' })]);
+        // &heroDetect=pixels changes only the PROPOSED detection: the current side stays on the normalized coordinates every
+        // subscriber gets today, so the comparison is existing detector vs pixel-coordinate detector on the same photograph.
+        [detection, detectionV2] = await Promise.all([adminDetect({ ...detectBody, pixelBoxes: false }), adminDetect({ ...detectBody, composition: 'v2' })]);
       } else {
         detection = await adminDetect(qs.get('heroComposition') === 'v2' ? { ...detectBody, composition: 'v2' } : detectBody);
       }
@@ -5905,22 +5907,22 @@ async function showHeroCompare(sourceClean, size, current, proposed) {
     ...plan.available.map(e => ({ shot: e, status: 'Available — not preselected', color: '#7a6000', reasons: e.reasons })),
     ...plan.excluded.map(d => ({ shot: d.shot, status: 'Excluded', color: '#a03030', reasons: d.reasons })),
   ];
-  // One row per subject: a current shot and a proposed shot are the same subject when they share a subject_key, or their
-  // subject boxes largely overlap, or they matched the same rule. The two detections are separate Vision calls.
-  const same = (a, b) => {
-    const k = x => String(x.subject_key || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
-    if (k(a) && k(a) === k(b)) return true;
-    const ba = HeroFraming.cleanBox(a.subject_bbox), bb = HeroFraming.cleanBox(b.subject_bbox);
-    if (ba && bb && HeroFraming.overlap(ba, bb).iou >= 0.3) return true;
-    return !!a.rule_id && a.rule_id === b.rule_id;
-  };
-  const rows = [], usedProp = new Set();
-  cur.forEach(c => {
-    const j = prop.findIndex((p, i) => !usedProp.has(i) && same(c.shot, p.shot));
-    if (j >= 0) usedProp.add(j);
-    rows.push({ cur: c, prop: j >= 0 ? prop[j] : null });
-  });
-  prop.forEach((p, i) => { if (!usedProp.has(i)) rows.push({ cur: null, prop: p }); });
+  // One row per subject. Current and proposed are paired by subject identity and geometric overlap (the matched rule only
+  // breaks ties between shots that already overlap); a shot with no honest counterpart keeps its own row.
+  const match = HeroFraming.matchSubjects(
+    cur.map(c => ({ subject_key: c.shot.subject_key, rule_id: c.shot.rule_id, subject_bbox: c.shot.subject_bbox, frame: c.box })),
+    prop.map(p => ({ subject_key: p.shot.subject_key, rule_id: p.shot.rule_id, subject_bbox: p.shot.subject_bbox, frame: p.shot.capture })));
+  const rows = [];
+  const pairOfCur = new Map(match.pairs.map(k => [k.ci, k]));
+  cur.forEach((c, ci) => { const k = pairOfCur.get(ci); rows.push({ cur: c, prop: k ? prop[k.pi] : null, matchedBy: k ? k.basis : null }); });
+  match.onlyProp.forEach(pi => rows.push({ cur: null, prop: prop[pi], matchedBy: null }));
+  // Diagnostic flags: information only, they change no selection.
+  cur.forEach(c => { c.flags = HeroFraming.diagnosticFlags({ ...c.shot, capture: c.box, metrics: c.m, category: c.category }); });
+  prop.forEach(p => { p.flags = HeroFraming.diagnosticFlags(p.shot); });
+  const flagsHtml = fl => fl.length ? `<div style="font-size:0.66rem;color:#8a4b00;">${fl.map(f => '⚑ ' + f.label + ' — ' + f.detail).join('<br>')}</div>` : '';
+  const det = { urlMode: new URLSearchParams(location.search).get('heroDetect') === 'pixels' ? 'pixels' : 'normalized', current: current.detector || null, proposed: proposed.detector || null };
+  const detLine = d => d ? `${d.used}${d.requested !== d.used ? ' (' + d.requested + ' requested)' : ''}${d.imageSent ? ', image ' + d.imageSent.w + '×' + d.imageSent.h : ''}${d.used === 'pixels' ? ', ' + d.boxesAnsweredInPixels + ' boxes in pixels' : ''}` : 'not reported';
+  const detWarn = det.urlMode === 'pixels' && !(det.proposed && det.proposed.used === 'pixels') ? 'Pixel mode was requested but the proposed detection did NOT use pixel coordinates' + (det.proposed && det.proposed.note ? ' — ' + det.proposed.note : '') : '';
 
   const crop = async box => 'data:image/jpeg;base64,' + await cropHeroCapture(sourceClean, box);
   const facts = (m, category) => `${category} · capture ${m.capturePx.w}×${m.capturePx.h}px · ${pct(m.sourceUsedPct)} of the source · prominence ${pct(m.subjectAreaShare)} (box) ${m.visualProminence == null ? '' : '· ' + pct(m.visualProminence) + ' (subject itself, fill ' + pct(m.subjectFill) + ')'}<br>Vision subject ${pct(m.visionSubject.w)} × ${pct(m.visionSubject.h)}${m.visionContext ? `, context ${pct(m.visionContext.w)} × ${pct(m.visionContext.h)}` : ', no context box'}`;
@@ -5932,14 +5934,15 @@ async function showHeroCompare(sourceClean, size, current, proposed) {
     const name = (r.cur || r.prop).shot.name;
     sheetData[idx] = {
       subject: name,
-      current: r.cur ? { id: r.cur.shot.id, name: r.cur.shot.name, category: r.cur.category, box: r.cur.box, metrics: r.cur.m, wouldFail: r.cur.gate.pass ? [] : r.cur.gate.reasons } : null,
-      proposed: r.prop ? { id: r.prop.shot.id, name: r.prop.shot.name, status: r.prop.status, category: r.prop.shot.category, box: r.prop.shot.capture, metrics: r.prop.shot.metrics, reasons: r.prop.reasons, macroCandidate: !!r.prop.shot.macroCandidate } : null,
+      matchedBy: r.matchedBy,
+      current: r.cur ? { id: r.cur.shot.id, name: r.cur.shot.name, category: r.cur.category, box: r.cur.box, metrics: r.cur.m, wouldFail: r.cur.gate.pass ? [] : r.cur.gate.reasons, flags: r.cur.flags, subject_bbox: r.cur.shot.subject_bbox || null } : null,
+      proposed: r.prop ? { id: r.prop.shot.id, name: r.prop.shot.name, status: r.prop.status, category: r.prop.shot.category, box: r.prop.shot.capture, metrics: r.prop.shot.metrics, reasons: r.prop.reasons, macroCandidate: !!r.prop.shot.macroCandidate, flags: r.prop.flags, subject_bbox: r.prop.shot.subject_bbox || null, containment: r.prop.shot.containment || null } : null,
     };
     const left = r.cur
-      ? await cell('CURRENT', r.cur.box, `<div style="font-weight:600;font-size:0.78rem;margin-top:4px;">${r.cur.shot.id}. ${r.cur.shot.name}</div><div style="font-size:0.66rem;color:#555;line-height:1.5;">${facts(r.cur.m, r.cur.category)}</div>${r.cur.gate.pass ? '' : `<div style="font-size:0.66rem;color:#a03030;">would fail the proposed gate: ${r.cur.gate.reasons.join('; ')}</div>`}`)
+      ? await cell('CURRENT', r.cur.box, `<div style="font-weight:600;font-size:0.78rem;margin-top:4px;">${r.cur.shot.id}. ${r.cur.shot.name}</div><div style="font-size:0.66rem;color:#555;line-height:1.5;">${facts(r.cur.m, r.cur.category)}</div>${flagsHtml(r.cur.flags)}${r.cur.gate.pass ? '' : `<div style="font-size:0.66rem;color:#a03030;">would fail the proposed gate: ${r.cur.gate.reasons.join('; ')}</div>`}`)
       : await cell('CURRENT', null, empty('Not suggested by the current detection.'));
     const right = r.prop
-      ? await cell('PROPOSED — ' + r.prop.status, r.prop.shot.capture, `<div style="font-weight:600;font-size:0.78rem;margin-top:4px;color:${r.prop.color};">${r.prop.shot.id}. ${r.prop.shot.name}${r.prop.shot.macroCandidate ? ' <span style="font-weight:400;color:#555;">· possible future Fixture Macro</span>' : ''}</div><div style="font-size:0.66rem;color:#555;line-height:1.5;">${facts(r.prop.shot.metrics, r.prop.shot.category)}</div>${r.prop.reasons.length ? `<div style="font-size:0.66rem;color:${r.prop.color};">${r.prop.reasons.join('; ')}</div>` : ''}`, r.prop.color)
+      ? await cell('PROPOSED — ' + r.prop.status, r.prop.shot.capture, `<div style="font-weight:600;font-size:0.78rem;margin-top:4px;color:${r.prop.color};">${r.prop.shot.id}. ${r.prop.shot.name}${r.prop.shot.macroCandidate ? ' <span style="font-weight:400;color:#555;">· possible future Fixture Macro</span>' : ''}</div><div style="font-size:0.66rem;color:#555;line-height:1.5;">${facts(r.prop.shot.metrics, r.prop.shot.category)}</div>${flagsHtml(r.prop.flags)}${r.prop.reasons.length ? `<div style="font-size:0.66rem;color:${r.prop.color};">${r.prop.reasons.join('; ')}</div>` : ''}`, r.prop.color)
       : await cell('PROPOSED', null, empty('Not suggested by the proposed detection.'));
     return `<div style="display:flex;gap:10px;margin-bottom:10px;">${left}${right}</div>`;
   }));
@@ -5949,6 +5952,7 @@ async function showHeroCompare(sourceClean, size, current, proposed) {
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;"><div style="font-weight:700;">Hero Shot composition — current vs proposed, live Vision (crop previews only, nothing generated)</div>
     <button class="btn btn-ghost btn-sm" id="hero-compare-close">Close</button></div>
     <div style="font-size:0.72rem;color:#555;margin:4px 0 10px;">Current ${cur.length} shots · Proposed: Vision returned ${proposed.hero_shots.length} — ${plan.recommended.length} recommended, ${plan.available.length} available, ${plan.excluded.length} excluded.</div>
+    <div style="font-size:0.72rem;color:#555;margin:0 0 10px;">Detector — current: ${detLine(det.current)} · proposed: ${detLine(det.proposed)}</div>${detWarn ? `<div style="font-size:0.74rem;color:#a03030;font-weight:600;margin:0 0 10px;">${detWarn}</div>` : ''}
     ${htmlRows.join('') || '<div style="font-size:0.8rem;color:#777;">Nothing to compare.</div>'}</div>`;
   document.body.appendChild(overlay);
   overlay.querySelector('#hero-compare-close').onclick = () => document.body.removeChild(overlay);
@@ -5961,19 +5965,22 @@ async function showHeroCompare(sourceClean, size, current, proposed) {
   const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
   const save = (href, name) => { const a = document.createElement('a'); a.href = href; a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
   overlay.querySelector('#hero-compare-json').onclick = () => {
-    const blob = new Blob([JSON.stringify({ photo: size, generated: new Date().toISOString(), currentShots: cur.length, visionReturned: proposed.hero_shots.length, rows: sheetData }, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify({ photo: size, generated: new Date().toISOString(), currentShots: cur.length, visionReturned: proposed.hero_shots.length, detector: det, detectorWarning: detWarn || null, thresholds: { diagnostics: HeroFraming.DIAG, containment: HeroFraming.CONTAINMENT }, unmatched: { current: match.onlyCur.length, proposed: match.onlyProp.length }, rows: sheetData }, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob); save(url, `Hero-composition-compare-${stamp}.json`); setTimeout(() => URL.revokeObjectURL(url), 2000);
   };
   overlay.querySelector('#hero-compare-png').onclick = async () => {
     try {
       const load = src => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = src; });
-      const CW = 560, CH = 373, PAD = 16, TXT = 92, ROWH = CH + TXT + PAD, HEAD = 70;
+      const CW = 560, CH = 373, PAD = 16, TXT = 140, ROWH = CH + TXT + PAD, HEAD = 86;
       const canvas = document.createElement('canvas');
       canvas.width = PAD * 3 + CW * 2; canvas.height = HEAD + sheetData.length * ROWH + PAD;
       const g = canvas.getContext('2d');
       g.fillStyle = '#f6f3ee'; g.fillRect(0, 0, canvas.width, canvas.height);
       g.fillStyle = '#222'; g.font = 'bold 20px sans-serif';
       g.fillText('Hero Shot composition — current vs proposed (crop previews only, nothing generated)', PAD, 28);
+      g.font = '14px sans-serif'; g.fillStyle = '#555';
+      g.font = '12px sans-serif'; g.fillStyle = detWarn ? '#a03030' : '#555';
+      g.fillText(`Detector — current: ${detLine(det.current)} · proposed: ${detLine(det.proposed)}${detWarn ? ' · WARNING: ' + detWarn : ''}`, PAD, 70);
       g.font = '14px sans-serif'; g.fillStyle = '#555';
       g.fillText(`Source ${size.w}×${size.h}px · current ${cur.length} shots · proposed: Vision returned ${proposed.hero_shots.length} — ${plan.recommended.length} recommended, ${plan.available.length} available, ${plan.excluded.length} excluded`, PAD, 52);
       const wrap = (text, x, y, maxW, lh, color) => {
@@ -5997,6 +6004,7 @@ async function showHeroCompare(sourceClean, size, current, proposed) {
           let ty = y0 + CH + 12;
           g.fillStyle = '#222'; g.font = 'bold 14px sans-serif'; g.fillText(`${e.id}. ${e.name}${e.macroCandidate ? ' · possible future Fixture Macro' : ''}`, x + 8, ty); ty += 17;
           ty = wrap(factsText(e), x + 8, ty, CW - 16, 16, '#555');
+          if (e.flags && e.flags.length) ty = wrap(e.flags.map(f => '⚑ ' + f.label + ' — ' + f.detail).join('  '), x + 8, ty, CW - 16, 16, '#8a4b00');
           const why = side === 'current' ? (e.wouldFail.length ? 'would fail the proposed gate: ' + e.wouldFail.join('; ') : '') : (e.reasons || []).join('; ');
           if (why) wrap(why, x + 8, ty, CW - 16, 16, edge);
         }

@@ -5927,8 +5927,14 @@ async function showHeroCompare(sourceClean, size, current, proposed) {
   const cell = async (title, img, body, edge) => `<div style="flex:1 1 0;min-width:0;border:1px solid ${edge || '#ddd'};border-radius:4px;padding:6px;background:#fff;">
       <div style="font-size:0.7rem;font-weight:700;color:#555;margin-bottom:3px;">${title}</div>${img ? `<img src="${await crop(img)}" style="width:100%;display:block;border-radius:3px;">` : ''}${body}</div>`;
   const empty = (t) => `<div style="font-size:0.72rem;color:#999;padding:12px 4px;">${t}</div>`;
-  const htmlRows = await Promise.all(rows.map(async r => {
+  const sheetData = [];   // what the downloadable sheet and data file are built from, one entry per row
+  const htmlRows = await Promise.all(rows.map(async (r, idx) => {
     const name = (r.cur || r.prop).shot.name;
+    sheetData[idx] = {
+      subject: name,
+      current: r.cur ? { id: r.cur.shot.id, name: r.cur.shot.name, category: r.cur.category, box: r.cur.box, metrics: r.cur.m, wouldFail: r.cur.gate.pass ? [] : r.cur.gate.reasons } : null,
+      proposed: r.prop ? { id: r.prop.shot.id, name: r.prop.shot.name, status: r.prop.status, category: r.prop.shot.category, box: r.prop.shot.capture, metrics: r.prop.shot.metrics, reasons: r.prop.reasons, macroCandidate: !!r.prop.shot.macroCandidate } : null,
+    };
     const left = r.cur
       ? await cell('CURRENT', r.cur.box, `<div style="font-weight:600;font-size:0.78rem;margin-top:4px;">${r.cur.shot.id}. ${r.cur.shot.name}</div><div style="font-size:0.66rem;color:#555;line-height:1.5;">${facts(r.cur.m, r.cur.category)}</div>${r.cur.gate.pass ? '' : `<div style="font-size:0.66rem;color:#a03030;">would fail the proposed gate: ${r.cur.gate.reasons.join('; ')}</div>`}`)
       : await cell('CURRENT', null, empty('Not suggested by the current detection.'));
@@ -5946,6 +5952,58 @@ async function showHeroCompare(sourceClean, size, current, proposed) {
     ${htmlRows.join('') || '<div style="font-size:0.8rem;color:#777;">Nothing to compare.</div>'}</div>`;
   document.body.appendChild(overlay);
   overlay.querySelector('#hero-compare-close').onclick = () => document.body.removeChild(overlay);
+  // Downloads: the whole sheet as one PNG, and the numbers behind it as JSON. Both are built in the browser from what is
+  // already on screen — nothing is uploaded or stored, and nothing is generated.
+  const bar = document.createElement('div');
+  bar.style.cssText = 'display:flex;gap:8px;margin:0 0 10px;';
+  bar.innerHTML = '<button class="btn btn-outline btn-sm" id="hero-compare-png">Download sheet (PNG)</button><button class="btn btn-outline btn-sm" id="hero-compare-json">Download data (JSON)</button>';
+  overlay.firstElementChild.insertBefore(bar, overlay.firstElementChild.children[2] || null);
+  const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+  const save = (href, name) => { const a = document.createElement('a'); a.href = href; a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
+  overlay.querySelector('#hero-compare-json').onclick = () => {
+    const blob = new Blob([JSON.stringify({ photo: size, generated: new Date().toISOString(), currentShots: cur.length, visionReturned: proposed.hero_shots.length, rows: sheetData }, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob); save(url, `Hero-composition-compare-${stamp}.json`); setTimeout(() => URL.revokeObjectURL(url), 2000);
+  };
+  overlay.querySelector('#hero-compare-png').onclick = async () => {
+    try {
+      const load = src => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = src; });
+      const CW = 560, CH = 373, PAD = 16, TXT = 92, ROWH = CH + TXT + PAD, HEAD = 70;
+      const canvas = document.createElement('canvas');
+      canvas.width = PAD * 3 + CW * 2; canvas.height = HEAD + sheetData.length * ROWH + PAD;
+      const g = canvas.getContext('2d');
+      g.fillStyle = '#f6f3ee'; g.fillRect(0, 0, canvas.width, canvas.height);
+      g.fillStyle = '#222'; g.font = 'bold 20px sans-serif';
+      g.fillText('Hero Shot composition — current vs proposed (crop previews only, nothing generated)', PAD, 28);
+      g.font = '14px sans-serif'; g.fillStyle = '#555';
+      g.fillText(`Source ${size.w}×${size.h}px · current ${cur.length} shots · proposed: Vision returned ${proposed.hero_shots.length} — ${plan.recommended.length} recommended, ${plan.available.length} available, ${plan.excluded.length} excluded`, PAD, 52);
+      const wrap = (text, x, y, maxW, lh, color) => {
+        g.fillStyle = color; g.font = '13px sans-serif';
+        let line = '';
+        text.split(/\s+/).forEach(w => { const t = line ? line + ' ' + w : w; if (g.measureText(t).width > maxW && line) { g.fillText(line, x, y); y += lh; line = w; } else line = t; });
+        if (line) g.fillText(line, x, y); return y + lh;
+      };
+      const factsText = (e) => `${e.category} · ${e.metrics.capturePx.w}×${e.metrics.capturePx.h}px · ${pct(e.metrics.sourceUsedPct)} of source · prominence ${pct(e.metrics.subjectAreaShare)}` + (e.metrics.visualProminence == null ? '' : ` (subject itself ${pct(e.metrics.visualProminence)}, fill ${pct(e.metrics.subjectFill)})`);
+      for (let i = 0; i < sheetData.length; i++) {
+        const row = sheetData[i], y0 = HEAD + i * ROWH;
+        for (const side of ['current', 'proposed']) {
+          const x = side === 'current' ? PAD : PAD * 2 + CW, e = row[side];
+          const edge = side === 'proposed' && e ? (e.status === 'Recommended' ? '#2f6f3a' : e.status === 'Excluded' ? '#a03030' : '#7a6000') : '#cccccc';
+          g.fillStyle = '#fff'; g.fillRect(x, y0, CW, CH + TXT); g.strokeStyle = edge; g.lineWidth = 2; g.strokeRect(x, y0, CW, CH + TXT);
+          g.fillStyle = '#555'; g.font = 'bold 12px sans-serif';
+          g.fillText(side === 'current' ? 'CURRENT' : 'PROPOSED' + (e ? ' — ' + e.status : ''), x + 8, y0 + 16);
+          if (!e) { g.fillStyle = '#999'; g.font = '14px sans-serif'; g.fillText(side === 'current' ? 'Not suggested by the current detection.' : 'Not suggested by the proposed detection.', x + 8, y0 + 50); continue; }
+          const im = await load(await crop(e.box));
+          g.drawImage(im, x + 4, y0 + 22, CW - 8, CH - 26);
+          let ty = y0 + CH + 12;
+          g.fillStyle = '#222'; g.font = 'bold 14px sans-serif'; g.fillText(`${e.id}. ${e.name}${e.macroCandidate ? ' · possible future Fixture Macro' : ''}`, x + 8, ty); ty += 17;
+          ty = wrap(factsText(e), x + 8, ty, CW - 16, 16, '#555');
+          const why = side === 'current' ? (e.wouldFail.length ? 'would fail the proposed gate: ' + e.wouldFail.join('; ') : '') : (e.reasons || []).join('; ');
+          if (why) wrap(why, x + 8, ty, CW - 16, 16, edge);
+        }
+      }
+      canvas.toBlob(b => { const url = URL.createObjectURL(b); save(url, `Hero-composition-compare-${stamp}.png`); setTimeout(() => URL.revokeObjectURL(url), 2000); }, 'image/png');
+    } catch (err) { showToast('Could not build the sheet: ' + err.message, 'error'); }
+  };
 }
 
 // Keeps what Vision saw (framing.vision), what SSP recommends (framing.aiCapture)

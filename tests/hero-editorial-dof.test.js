@@ -105,3 +105,11 @@ test("Depth of Field rides on the one-line Hero prompt: the server adds its bloc
   assert.match(html, /const groundedPrompt = 'Duplicate this image exactly\.';/);
   assert.match(html, /if \(dofOn\) \{ heroCtx\.heroStyle = 'editorial_dof'/);
 });
+
+test("Depth of Field prompt does not carry 'Duplicate this image exactly.'", () => {
+  const { withEditorialDof, EDITORIAL_DOF } = require("../netlify/functions/lib/hero-style");
+  const out = withEditorialDof("Duplicate this image exactly.", { primary: "island", secondary: "living room" });
+  assert.doesNotMatch(out, /Duplicate this image exactly/);
+  assert.ok(out.startsWith(EDITORIAL_DOF));
+  assert.match(out, /Featured area \(keep sharp\): island\. Beyond it \(gently soft\): living room\./);
+});

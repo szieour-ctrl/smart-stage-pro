@@ -23,13 +23,15 @@ The featured space must remain the primary subject of the photograph. Decorative
 const clip = (v, n) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, n) : "");
 
 // focal: { primary, secondary } from Vision, sent only while the crop still holds Vision's subject.
+// Dec 15, 2026 (Sam): Depth of Field is a new generation, so it must not carry "Duplicate this image exactly."
+// That line contradicts it. The prompt the model gets is the Hero header plus this block; the one-line base prompt is dropped.
 function withEditorialDof(prompt, focal) {
   const primary = clip(focal && focal.primary, 160);
   const secondary = clip(focal && focal.secondary, 160);
   const where = primary
     ? `\n\nFeatured area (keep sharp): ${primary}.` + (secondary ? ` Beyond it (gently soft): ${secondary}.` : "")
     : "";
-  return `${prompt}\n\n${EDITORIAL_DOF}${where}`;
+  return `${EDITORIAL_DOF}${where}`;
 }
 
 // Vision's recommendation, cleaned. Unknown or missing values become "standard"/null.

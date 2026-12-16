@@ -124,6 +124,11 @@ function callClaudeVision(imageBase64, mimeType, apiKey, size, pixels, styleAdvi
           "SUBJECT AND FOCAL POINT — you are only locating things; the application decides the surrounding composition and builds the 3:2 photograph itself:\n" +
           "- subject_bbox: the SMALLEST complete box around the primary subject and nothing else (for a fireplace, the mantel and firebox, not the wall it sits on; for a kitchen island, the island itself; for a faucet, the faucet). Every part of the subject is inside it and nothing that is not the subject. Never cut through the subject. Do not add margin, surrounding architecture or context.\n" +
           "- focal_point: the single point inside the subject a viewer's eye should land on.\n" +
+          "- subject_fill: your honest estimate (0 to 1) of how much of subject_bbox the subject itself occupies, counting only the furniture, fixture or architectural element and not the floor, rug, wall or empty space inside the box. A dining set boxed with the floor and rug around it might be 0.4; a fireplace boxed tightly might be 0.8.\n" +
+          "FEATURE IDENTIFICATION — find the individual architectural features, not the whole installation:\n" +
+          "- Choose the smallest COMPLETE architectural component that makes a strong photograph on its own. A kitchen run is several features: the range and hood, the sink and faucet, the island, a waterfall edge, a cabinet wall. A fireplace wall is the firebox and its surround (and, separately, the TV wall if it is worth a photo). A window wall is the window or door, not the whole wall. Suggest one shot per distinct feature rather than one shot of the entire installation.\n" +
+          "- Do not box the entire cabinet run, the whole wall, or the whole island plus everything around it when a smaller complete component is the stronger photograph. A box taller than about 40% of the photo for a single feature usually means you boxed too much.\n" +
+          "- Never cut through a component. The component must be complete, with its edges inside the box.\n" +
           shape + "Do NOT widen a box to make a nicer photograph, and do NOT box a whole wall, a whole room or a whole side of the photo for a single feature. A tall or very wide subject_bbox is a sign you boxed too much; box the part that identifies the subject.\n\n"
           :
           "SUBJECT, CONTEXT AND FOCAL POINT — report these separately; you are locating things, not choosing the final photo frame (the application composes the 3:2 photograph itself):\n" +
@@ -162,6 +167,7 @@ function callClaudeVision(imageBase64, mimeType, apiKey, size, pixels, styleAdvi
             : '      "subject_bbox": { "x": <0-1>, "y": <0-1>, "w": <0-1>, "h": <0-1> },\n' +
               (v2 ? "" : '      "context_bbox": { "x": <0-1>, "y": <0-1>, "w": <0-1>, "h": <0-1> },\n') +
               '      "focal_point": { "x": <0-1>, "y": <0-1> },\n') +
+          (v2 ? '      "subject_fill": <0-1>,\n' : "") +
           (styleAdvice ? (
           '      "recommended_style": "editorial_dof" | "standard",\n' +
           '      "primary_focal_area": "<few words>",\n' +
@@ -314,7 +320,11 @@ async function detectCore({ imageBase64, mimeType, width, height, pixelBoxes, co
   parsed.hero_shots = enrichWithRuleData(parsed.hero_shots);
 
   // The framing category comes from the rule Vision matched (see hero-framing.js), never from Vision itself.
-  parsed.hero_shots = parsed.hero_shots.map(sh => ({ ...sh, category: HeroFraming.categoryFor(sh) }));
+  parsed.hero_shots = parsed.hero_shots.map(sh => {
+    const out = { ...sh, category: HeroFraming.categoryFor(sh) };
+    if (v2) { const f = Number(sh.subject_fill); out.subject_fill = isFinite(f) && f > 0 ? Math.min(1, Math.max(0.05, f)) : undefined; } else delete out.subject_fill;
+    return out;
+  });
   parsed.composition = v2 ? "v2" : "v1";
   parsed.usage = result.usage || null;
   console.log(`HERO_DETECT_USAGE ${JSON.stringify(parsed.usage)}`);

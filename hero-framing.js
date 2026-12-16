@@ -25,14 +25,15 @@
   //   widen          how far context may widen the subject's own frame (1 = ignore context)
   //   useContext     whether Vision's context box is honoured at all
   //   minProminence  the subject must fill at least this share of the capture's area (checked before any generation)
+  //   minVisual      the same check on VISUAL prominence (geometric share × how much of the box the subject really fills)
   //   maxSourceUse   the capture may use at most this share of the source's area (a larger one repeats the original)
   //   minCapturePx   narrowest capture, in source pixels, that still holds enough detail for a 1536px input
   const PROFILES = {
     legacy:        { pad: SUBJECT_PAD, minWidth: AI_MIN_WIDTH, widen: CONTEXT_WIDEN_LIMIT, useContext: true },
-    environmental: { pad: 0.08, minWidth: 0.45, widen: 1.25, useContext: false, minProminence: 0.30, maxSourceUse: 0.80, minCapturePx: 1000 },
+    environmental: { pad: 0.08, minWidth: 0.45, widen: 1.25, useContext: false, minProminence: 0.30, minVisual: 0.18, maxSourceUse: 0.65, minCapturePx: 1000 },
     // Furniture groupings and dining sets (R08, R09): a zone, framed more tightly than a whole-room shot.
-    grouping:      { pad: 0.08, minWidth: 0.22, widen: 1.0,  useContext: false, minProminence: 0.25, maxSourceUse: 0.80, minCapturePx: 700 },
-    feature:       { pad: 0.14, minWidth: 0.18, widen: 1.0,  useContext: false, minProminence: 0.15, maxSourceUse: 0.60, minCapturePx: 700 },
+    grouping:      { pad: 0.08, minWidth: 0.22, widen: 1.0,  useContext: false, minProminence: 0.25, minVisual: 0.15, maxSourceUse: 0.80, minCapturePx: 700 },
+    feature:       { pad: 0.14, minWidth: 0.18, widen: 1.0,  useContext: false, minProminence: 0.15, minVisual: 0.10, maxSourceUse: 0.60, minCapturePx: 700 },
     // Reserved for the future Hero Fixture Macro category (faucets, hardware, finishes). Defined so the framing code is ready for it;
     // nothing selects it yet — categoryFor() never returns "macro" while `enabled` is false.
     macro:         { pad: 0.10, minWidth: 0.08, widen: 1.0,  useContext: false, minProminence: 0.35, maxSourceUse: 0.30, minCapturePx: 500, enabled: false },
@@ -90,8 +91,10 @@
 
   // shot: { subject_bbox | bbox, context_bbox?, focal_point? }
   // Returns { box, subjectFits, contextFits }.
-  function computeCapture(shot, W, H, profileName) {
-    const P = PROFILES[profileName] || PROFILES.legacy;
+  // `tighten` (used only to keep two different subjects distinct) halves the padding and lowers the minimum width.
+  function computeCapture(shot, W, H, profileName, tighten) {
+    const base = PROFILES[profileName] || PROFILES.legacy;
+    const P = tighten ? { ...base, pad: base.pad * 0.5, minWidth: base.minWidth * 0.6 } : base;
     const subject = cleanBox(shot.subject_bbox) || cleanBox(shot.bbox) || { x: 0, y: 0, w: 1, h: 1 };
     const context = P.useContext === false ? null : cleanBox(shot.context_bbox);
     const preferred = context ? union(subject, context) : subject;
@@ -120,7 +123,7 @@
     const top = place(focal.y * H, keep.y * H, keep.h * H, 2 * k, H);
     const box = frame(k, left, top, W, H);
     return { box, subjectFits: contains(box, subject, W, H), contextFits: contains(box, preferred, W, H),
-      metrics: captureMetrics(shot, box, W, H, profileName) };
+      metrics: { ...captureMetrics(shot, box, W, H, profileName), subjectFits: contains(box, subject, W, H) } };
   }
 
   // The numbers behind one automatic composition, recorded with the shot: what Vision boxed, what SSP calculated,
@@ -129,6 +132,7 @@
     const subject = cleanBox(shot.subject_bbox) || cleanBox(shot.bbox) || { x: 0, y: 0, w: 1, h: 1 };
     const context = cleanBox(shot.context_bbox);
     const r = n => Math.round(n * 1000) / 1000;
+    const fill = typeof shot.subject_fill === 'number' && isFinite(shot.subject_fill) ? clamp(shot.subject_fill, 0.05, 1) : null;
     const inter = overlap(subject, box).aInB * subject.w * subject.h;   // part of the subject that lies inside the frame
     return {
       profile: PROFILES[profileName] ? profileName : 'legacy',
@@ -136,6 +140,10 @@
       capturePx: { w: Math.round(box.w * W), h: Math.round(box.h * H) },
       subjectAreaShare: r(inter / (box.w * box.h)),            // prominence: share of the capture the subject fills
       subjectWidthShare: r(Math.min(subject.w, box.w) / box.w),
+      // Geometric prominence counts the whole box, floor and rug included. Vision also reports how much of its box the
+      // subject really fills (subject_fill, same call); visual prominence is the product. null when Vision gave no fill.
+      subjectFill: fill,
+      visualProminence: fill == null ? null : r((inter / (box.w * box.h)) * fill),
       sourceUsedPct: r((box.w * box.h)),                        // share of the source photograph the capture uses
     };
   }
@@ -147,6 +155,7 @@
     const reasons = [];
     if (!P || P.minProminence === undefined) return { pass: true, reasons };
     if (metrics.subjectAreaShare < P.minProminence) reasons.push(`subject fills only ${Math.round(metrics.subjectAreaShare * 100)}% of the frame (needs ${Math.round(P.minProminence * 100)}%)`);
+    if (metrics.visualProminence != null && P.minVisual !== undefined && metrics.visualProminence < P.minVisual) reasons.push(`the subject itself fills only about ${Math.round(metrics.visualProminence * 100)}% of the frame (needs ${Math.round(P.minVisual * 100)}%)`);
     if (metrics.sourceUsedPct > P.maxSourceUse) reasons.push(`uses ${Math.round(metrics.sourceUsedPct * 100)}% of the photo, so it repeats the original (limit ${Math.round(P.maxSourceUse * 100)}%)`);
     if (metrics.capturePx.w < P.minCapturePx) reasons.push(`only ${metrics.capturePx.w}px wide in the source, too little detail`);
     return { pass: reasons.length === 0, reasons };
@@ -155,34 +164,64 @@
   // Phase 1 composition plan: frame every shot with its own category profile and record the numbers, then sort each into
   //   recommended — preselected in the Selector
   //   available   — marginal but possibly useful: shown, NOT preselected, open to manual selection and Refine Composition
-  //   excluded    — effectively the whole source, or a near-identical repeat of another shot: not offered at all
+  //   excluded    — effectively the whole source, or a near-identical repeat of a stronger shot: not offered at all
   // `all` is recommended + available in the order Vision gave them. Every reason is carried, nothing is hidden silently.
   const FULL_SOURCE_USE = 0.90;     // a capture this large is the source photograph again
+
+  // How strong a composition is: how prominent the subject really is, whether it is complete in the frame, and how
+  // distinct the frame is from the source photograph.
+  const strength = m => (m.visualProminence != null ? m.visualProminence : m.subjectAreaShare) * 0.5 + (m.subjectFits ? 0.3 : 0) + (1 - m.sourceUsedPct) * 0.2;
+  const sameSubject = (a, b) => {
+    if (identity(a) && identity(a) === identity(b)) return true;
+    const ba = cleanBox(a.subject_bbox) || cleanBox(a.bbox), bb = cleanBox(b.subject_bbox) || cleanBox(b.bbox);
+    return !!(ba && bb && overlap(ba, bb).iou >= SAME_SUBJECT_IOU);
+  };
+
   function planComposition(shots, W, H) {
-    const planned = shots.map(s => {
+    const build = (s, tighten) => {
       const category = categoryFor(s);
-      const ai = computeCapture(s, W, H, category);
-      return { ...s, category, capture: ai.box, metrics: ai.metrics, gate: prominenceGate(ai.metrics, category),
-        macroCandidate: isMacroCandidate(s) };
-    });
+      const ai = computeCapture(s, W, H, category, tighten);
+      return { ...s, category, capture: ai.box, metrics: ai.metrics, gate: prominenceGate(ai.metrics, category), macroCandidate: isMacroCandidate(s), reframed: !!tighten };
+    };
     const excluded = [], live = [];
-    planned.forEach(s => {
-      if (s.metrics.sourceUsedPct > FULL_SOURCE_USE) excluded.push({ shot: s, reasons: [`uses ${Math.round(s.metrics.sourceUsedPct * 100)}% of the photo — effectively the original`] });
-      else live.push(s);
+    shots.forEach(s => {
+      const p = build(s, false);
+      if (p.metrics.sourceUsedPct > FULL_SOURCE_USE) excluded.push({ shot: p, reasons: [`uses ${Math.round(p.metrics.sourceUsedPct * 100)}% of the photo — effectively the original`] });
+      else live.push(p);
     });
-    // Near-identical: frames that give the same photograph. Weaker overlaps stay available, just not preselected.
-    const kept = [], similarTo = {};
-    live.forEach(s => {
-      const twin = kept.find(t => overlap(s.capture, t.capture).iou >= SAME_PHOTO_IOU);
-      if (twin) excluded.push({ shot: s, reasons: [`near-identical to shot ${twin.id}`] });
-      else kept.push(s);
+
+    // Near-identical frames: keep the stronger composition. Two DIFFERENT subjects that landed on the same frame first
+    // get tighter, subject-specific framing; only if they are still the same photograph is the weaker one dropped.
+    const accepted = [];
+    [...live].sort((a, b) => strength(b.metrics) - strength(a.metrics)).forEach(c => {
+      const twin = accepted.find(t => overlap(c.capture, t.capture).iou >= SAME_PHOTO_IOU);
+      if (!twin) { accepted.push(c); return; }
+      if (!sameSubject(c, twin)) {
+        const c2 = build(c, true), t2 = build(twin, true);
+        const stillTwin = overlap(c2.capture, t2.capture).iou >= SAME_PHOTO_IOU;
+        const clashes = accepted.some(o => o !== twin && (overlap(c2.capture, o.capture).iou >= SAME_PHOTO_IOU || overlap(t2.capture, o.capture).iou >= SAME_PHOTO_IOU));
+        if (!stillTwin && !clashes && c2.metrics.sourceUsedPct <= FULL_SOURCE_USE) {
+          accepted[accepted.indexOf(twin)] = t2; accepted.push(c2);
+          return;
+        }
+      }
+      excluded.push({ shot: c, reasons: [`near-identical to shot ${twin.id}, which is the stronger composition`] });
     });
+    const kept = live.filter(s => accepted.some(a => a.id === s.id)).map(s => accepted.find(a => a.id === s.id));
+
     const alike = findSimilar(kept);
-    const all = kept.map(s => {
+    let all = kept.map(s => {
       const reasons = [...s.gate.reasons];
+      if (s.reframed) reasons.push('framed tighter to stay distinct from a similar shot');
       if (alike[s.id]) reasons.push(`similar to shot ${alike[s.id]}`);
-      return { ...s, tier: reasons.length ? 'available' : 'recommended', reasons };
+      // a note about tighter framing does not make a shot marginal; the gate and similarity do
+      const marginal = s.gate.reasons.length > 0 || !!alike[s.id];
+      return { ...s, tier: marginal ? 'available' : 'recommended', reasons };
     });
+    // At most one environmental overview is recommended per photograph: the strongest. Others stay available.
+    const envBest = all.filter(s => s.tier === 'recommended' && s.category === 'environmental').sort((a, b) => strength(b.metrics) - strength(a.metrics))[0];
+    all = all.map(s => (s.tier === 'recommended' && s.category === 'environmental' && s !== envBest)
+      ? { ...s, tier: 'available', reasons: [...s.reasons, `only one overview is recommended per photo (shot ${envBest.id} is stronger)`] } : s);
     return { all, recommended: all.filter(s => s.tier === 'recommended'), available: all.filter(s => s.tier === 'available'), excluded };
   }
 
@@ -235,5 +274,5 @@
     return out;
   }
 
-  return { PROFILES, categoryFor, isMacroCandidate, FULL_SOURCE_USE, captureMetrics, prominenceGate, planComposition, cleanBox, computeCapture, moveBox, resizeBox, setZoom, zoomOf, maxZoom, overlap, contains, toPixels, findSimilar };
+  return { PROFILES, categoryFor, isMacroCandidate, FULL_SOURCE_USE, strength, captureMetrics, prominenceGate, planComposition, cleanBox, computeCapture, moveBox, resizeBox, setZoom, zoomOf, maxZoom, overlap, contains, toPixels, findSimilar };
 });

@@ -72,7 +72,7 @@ test("marginal shots stay available (shown, not preselected); only near-identica
   const b = { id: 2, rule_id: "R04_ISLAND_HERO", subject_key: "island", subject_bbox: { x: 0.31, y: 0.45, w: 0.4, h: 0.35 } };
   const p2 = HF.planComposition([a, b], 4096, 2730);
   assert.strictEqual(p2.all.length, 1);
-  assert.match(p2.excluded[0].reasons[0], /near-identical to shot 1/);
+  assert.match(p2.excluded[0].reasons[0], /near-identical to shot \d, which is the stronger composition/);
   // a shot that only misses the prominence bar is kept as available, with the reason
   const faint = { id: 3, rule_id: "R05_RANGE_HOOD_HERO", subject_bbox: { x: 0.0, y: 0.1, w: 0.12, h: 0.6 } };
   const p3 = HF.planComposition([faint], 4096, 2730);
@@ -120,4 +120,60 @@ test("prompts, Flare settings and credits are untouched by Phase 1", () => {
   assert.match(hs, /Reproduce the supplied photograph exactly/);
   const diff = require("child_process").execSync("git diff --name-only main", { cwd: path.join(__dirname, "..") }).toString();
   for (const f of ["hero-style.js", "image-model.js", "stage-openai.js", "hero-openai-background.js", "debit-credit.js", "stage-openai-background.js", "check-openai.js"]) assert.ok(!diff.includes(f), f);
+});
+
+test("environmental shots are capped at 65% of the source, and only one overview is recommended", () => {
+  assert.strictEqual(HF.PROFILES.environmental.maxSourceUse, 0.65);
+  const wide = { id: 1, rule_id: "R02_OPEN_PLAN_LIFESTYLE_HERO", subject_key: "open-plan", subject_bbox: { x: 0.1, y: 0.15, w: 0.72, h: 0.7 } };
+  const p = HF.planComposition([wide], 4096, 2730);
+  assert.strictEqual(p.recommended.length, 0);
+  // two distinct overviews that each pass: only the stronger is recommended
+  const a = { id: 1, rule_id: "R01_ROOM_MASTER_HERO", subject_key: "kitchen-zone", subject_bbox: { x: 0.02, y: 0.3, w: 0.5, h: 0.6 } };
+  const b = { id: 2, rule_id: "R02_OPEN_PLAN_LIFESTYLE_HERO", subject_key: "living-zone", subject_bbox: { x: 0.5, y: 0.2, w: 0.48, h: 0.55 } };
+  const q = HF.planComposition([a, b], 4096, 2730);
+  assert.ok(q.recommended.filter(s => s.category === "environmental").length <= 1);
+  if (q.all.length === 2) assert.ok(q.available.some(s => /only one overview/.test(s.reasons.join(" "))));
+});
+
+test("the stronger of two near-identical shots is kept, whatever order Vision gave them", () => {
+  const weak = { id: 1, rule_id: "R04_ISLAND_HERO", subject_key: "island", subject_bbox: { x: 0.2, y: 0.3, w: 0.5, h: 0.6 }, subject_fill: 0.3 };
+  const strong = { id: 2, rule_id: "R04_ISLAND_HERO", subject_key: "island", subject_bbox: { x: 0.21, y: 0.3, w: 0.5, h: 0.6 }, subject_fill: 0.9 };
+  const p = HF.planComposition([weak, strong], 4096, 2730);
+  assert.deepStrictEqual(p.all.map(s => s.id), [2]);
+  assert.match(p.excluded[0].reasons[0], /near-identical to shot 2/);
+});
+
+test("two different subjects with the same frame are reframed tighter before either is dropped", () => {
+  // two small subjects close together: at the default padding and minimum width they give the same frame
+  const a = { id: 1, rule_id: "R06_SINK_HERO", subject_key: "sink", subject_bbox: { x: 0.40, y: 0.45, w: 0.05, h: 0.04 } };
+  const b = { id: 2, rule_id: "R11_FIXTURE_DETAIL", subject_key: "faucet", subject_bbox: { x: 0.415, y: 0.45, w: 0.05, h: 0.04 } };
+  const before = HF.overlap(HF.computeCapture(a, 4096, 2730, "feature").box, HF.computeCapture(b, 4096, 2730, "feature").box).iou;
+  const p = HF.planComposition([a, b], 4096, 2730);
+  assert.ok(before >= 0.8, "setup: same frame by default (" + before + ")");
+  assert.strictEqual(p.all.length, 2);
+  assert.ok(p.all.every(x => x.reframed), "both reframed tighter, neither dropped");
+  assert.strictEqual(p.excluded.length, 0);
+  const tight = HF.computeCapture(a, 4096, 2730, "feature", true).box;
+  assert.ok(tight.w < HF.computeCapture(a, 4096, 2730, "feature").box.w);
+});
+
+test("visual prominence = box prominence x subject_fill, and it can fail a shot the box alone would pass", () => {
+  const dining = { id: 5, rule_id: "R09_DINING_TABLE_HERO", subject_key: "dining", subject_bbox: { x: 0.19, y: 0.5, w: 0.17, h: 0.14 }, subject_fill: 0.25 };
+  const m = HF.computeCapture(dining, 4096, 2730, "grouping").metrics;
+  assert.ok(m.subjectAreaShare >= 0.25);
+  assert.ok(Math.abs(m.visualProminence - m.subjectAreaShare * 0.25) < 0.002);
+  const p = HF.planComposition([dining], 4096, 2730);
+  assert.strictEqual(p.recommended.length, 0);
+  assert.match(p.available[0].reasons.join(" "), /subject itself fills only/);
+  // no fill reported -> the box measure alone decides, as before
+  const noFill = HF.computeCapture({ ...dining, subject_fill: undefined }, 4096, 2730, "grouping").metrics;
+  assert.strictEqual(noFill.visualProminence, null);
+});
+
+test("Vision v2: individual architectural features and a subject_fill estimate; no extra API call", () => {
+  assert.match(det, /FEATURE IDENTIFICATION/);
+  assert.match(det, /smallest COMPLETE architectural component/);
+  assert.match(det, /subject_fill: your honest estimate/);
+  assert.match(det, /"subject_fill": <0-1>/);
+  assert.strictEqual((det.match(/callClaudeVision\(/g) || []).length, 2); // definition + the one call in detectCore
 });

@@ -5923,7 +5923,7 @@ async function showHeroCompare(sourceClean, size, current, proposed) {
   prop.forEach((p, i) => { if (!usedProp.has(i)) rows.push({ cur: null, prop: p }); });
 
   const crop = async box => 'data:image/jpeg;base64,' + await cropHeroCapture(sourceClean, box);
-  const facts = (m, category) => `${category} · capture ${m.capturePx.w}×${m.capturePx.h}px · ${pct(m.sourceUsedPct)} of the source · prominence ${pct(m.subjectAreaShare)}<br>Vision subject ${pct(m.visionSubject.w)} × ${pct(m.visionSubject.h)}${m.visionContext ? `, context ${pct(m.visionContext.w)} × ${pct(m.visionContext.h)}` : ', no context box'}`;
+  const facts = (m, category) => `${category} · capture ${m.capturePx.w}×${m.capturePx.h}px · ${pct(m.sourceUsedPct)} of the source · prominence ${pct(m.subjectAreaShare)} (box) ${m.visualProminence == null ? '' : '· ' + pct(m.visualProminence) + ' (subject itself, fill ' + pct(m.subjectFill) + ')'}<br>Vision subject ${pct(m.visionSubject.w)} × ${pct(m.visionSubject.h)}${m.visionContext ? `, context ${pct(m.visionContext.w)} × ${pct(m.visionContext.h)}` : ', no context box'}`;
   const cell = async (title, img, body, edge) => `<div style="flex:1 1 0;min-width:0;border:1px solid ${edge || '#ddd'};border-radius:4px;padding:6px;background:#fff;">
       <div style="font-size:0.7rem;font-weight:700;color:#555;margin-bottom:3px;">${title}</div>${img ? `<img src="${await crop(img)}" style="width:100%;display:block;border-radius:3px;">` : ''}${body}</div>`;
   const empty = (t) => `<div style="font-size:0.72rem;color:#999;padding:12px 4px;">${t}</div>`;

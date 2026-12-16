@@ -5902,6 +5902,15 @@ function heroImageSize(base64) {
 
 // Administrator only (?heroCompare=1): the current and the proposed automatic selections for the same photograph, as crop
 // previews with the numbers behind each. It generates nothing and touches no credits.
+// What a future reader needs to reproduce a capture from an export: Vision's focal point and boxes, the framing profile (with its
+// parameters) and the composition algorithm version.
+function heroExportRepro(shot, profileName, metrics) {
+  const prof = (metrics && metrics.profile) || profileName || 'legacy';
+  return { focal_point: shot.focal_point || null, subject_bbox: shot.subject_bbox || null, context_bbox: shot.context_bbox || null, subject_fill: shot.subject_fill == null ? null : shot.subject_fill,
+    framingProfile: { name: prof, params: HeroFraming.PROFILES[prof] || null, tightened: !!shot.reframed } };
+}
+const heroExportAlgorithm = () => ({ ...HeroFraming.VERSION, diagnostics: HeroFraming.DIAG });
+
 async function showHeroCompare(sourceClean, size, current, proposed) {
   const pct = n => Math.round(n * 100) + '%';
   const cur = current.hero_shots.map(s => {
@@ -5943,8 +5952,8 @@ async function showHeroCompare(sourceClean, size, current, proposed) {
     sheetData[idx] = {
       subject: name,
       matchedBy: r.matchedBy,
-      current: r.cur ? { id: r.cur.shot.id, name: r.cur.shot.name, category: r.cur.category, box: r.cur.box, metrics: r.cur.m, wouldFail: r.cur.gate.pass ? [] : r.cur.gate.reasons, flags: r.cur.flags, subject_bbox: r.cur.shot.subject_bbox || null } : null,
-      proposed: r.prop ? { id: r.prop.shot.id, name: r.prop.shot.name, status: r.prop.status, category: r.prop.shot.category, box: r.prop.shot.capture, metrics: r.prop.shot.metrics, reasons: r.prop.reasons, macroCandidate: !!r.prop.shot.macroCandidate, flags: r.prop.flags, subject_bbox: r.prop.shot.subject_bbox || null, containment: r.prop.shot.containment || null } : null,
+      current: r.cur ? { id: r.cur.shot.id, name: r.cur.shot.name, category: r.cur.category, box: r.cur.box, metrics: r.cur.m, wouldFail: r.cur.gate.pass ? [] : r.cur.gate.reasons, flags: r.cur.flags, ...heroExportRepro(r.cur.shot, r.cur.category, r.cur.m), algorithm: 'v1 (subscriber detection, legacy framing)' } : null,
+      proposed: r.prop ? { id: r.prop.shot.id, name: r.prop.shot.name, status: r.prop.status, category: r.prop.shot.category, box: r.prop.shot.capture, metrics: r.prop.shot.metrics, reasons: r.prop.reasons, macroCandidate: !!r.prop.shot.macroCandidate, flags: r.prop.flags, ...heroExportRepro(r.prop.shot, r.prop.shot.category, r.prop.shot.metrics), containment: r.prop.shot.containment || null } : null,
     };
     const left = r.cur
       ? await cell('CURRENT', r.cur.box, `<div style="font-weight:600;font-size:0.78rem;margin-top:4px;">${r.cur.shot.id}. ${r.cur.shot.name}</div><div style="font-size:0.66rem;color:#555;line-height:1.5;">${facts(r.cur.m, r.cur.category)}</div>${flagsHtml(r.cur.flags)}${r.cur.gate.pass ? '' : `<div style="font-size:0.66rem;color:#a03030;">would fail the proposed gate: ${r.cur.gate.reasons.join('; ')}</div>`}`)
@@ -5973,7 +5982,7 @@ async function showHeroCompare(sourceClean, size, current, proposed) {
   const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
   const save = (href, name) => { const a = document.createElement('a'); a.href = href; a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
   overlay.querySelector('#hero-compare-json').onclick = () => {
-    const blob = new Blob([JSON.stringify({ photo: size, generated: new Date().toISOString(), currentShots: cur.length, visionReturned: proposed.hero_shots.length, detector: det, detectorWarning: detWarn || null, thresholds: { diagnostics: HeroFraming.DIAG, containment: HeroFraming.CONTAINMENT }, unmatched: { current: match.onlyCur.length, proposed: match.onlyProp.length }, rows: sheetData }, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify({ photo: size, generated: new Date().toISOString(), currentShots: cur.length, visionReturned: proposed.hero_shots.length, detector: det, detectorWarning: detWarn || null, algorithm: heroExportAlgorithm(), thresholds: { diagnostics: HeroFraming.DIAG, containment: HeroFraming.VERSION.containment }, unmatched: { current: match.onlyCur.length, proposed: match.onlyProp.length }, rows: sheetData }, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob); save(url, `Hero-composition-compare-${stamp}.json`); setTimeout(() => URL.revokeObjectURL(url), 2000);
   };
   overlay.querySelector('#hero-compare-png').onclick = async () => {
@@ -6075,7 +6084,7 @@ async function showHeroDetectorCompare(sourceClean, size, left, right) {
       <div style="font-weight:600;font-size:0.78rem;margin-top:4px;color:${e.color};">${e.shot.id}. ${e.shot.name}${e.shot.macroCandidate ? ' <span style="font-weight:400;color:#555;">· possible future Fixture Macro</span>' : ''}</div>
       <div style="font-size:0.66rem;color:#555;line-height:1.5;">${facts(e)}</div>${flagsHtml(e.flags)}${e.reasons.length ? `<div style="font-size:0.66rem;color:${e.color};">${e.reasons.join('; ')}</div>` : ''}</div>`;
   };
-  const entryData = e => e ? { id: e.shot.id, name: e.shot.name, status: e.status, category: e.shot.category, box: e.shot.capture, subject_bbox: e.shot.subject_bbox || null, focal_point: e.shot.focal_point || null, metrics: e.shot.metrics, reasons: e.reasons, macroCandidate: !!e.shot.macroCandidate, flags: e.flags, containment: e.shot.containment || null } : null;
+  const entryData = e => e ? { id: e.shot.id, name: e.shot.name, status: e.status, category: e.shot.category, box: e.shot.capture, ...heroExportRepro(e.shot, e.shot.category, e.shot.metrics), metrics: e.shot.metrics, reasons: e.reasons, macroCandidate: !!e.shot.macroCandidate, flags: e.flags, containment: e.shot.containment || null } : null;
   const sheetData = rows.map(r => ({ subject: (r.l || r.r).shot.name, matchedBy: r.matchedBy, normalized: entryData(r.l), pixels: entryData(r.r) }));
   const htmlRows = await Promise.all(rows.map(async r => `<div style="display:flex;gap:10px;margin-bottom:10px;">${await cell('NORMALIZED', r.l, 'Not suggested with normalized coordinates.')}${await cell('PIXELS', r.r, 'Not suggested with pixel coordinates.')}</div>`));
   const count = (E) => `Vision returned ${E.plan.all.length + E.plan.excluded.length} — ${E.plan.recommended.length} recommended, ${E.plan.available.length} available, ${E.plan.excluded.length} excluded`;
@@ -6098,7 +6107,7 @@ async function showHeroDetectorCompare(sourceClean, size, left, right) {
   const save = (href, name) => { const a = document.createElement('a'); a.href = href; a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
   overlay.querySelector('#hero-compare-json').onclick = () => {
     const blob = new Blob([JSON.stringify({ mode: 'detector', photo: size, generated: new Date().toISOString(), visionReturned: { normalized: L.plan.all.length + L.plan.excluded.length, pixels: R.plan.all.length + R.plan.excluded.length },
-      detector: det, detectorWarning: warn || null, thresholds: { diagnostics: HeroFraming.DIAG, containment: HeroFraming.CONTAINMENT }, unmatched: { normalized: match.onlyCur.length, pixels: match.onlyProp.length }, rows: sheetData }, null, 2)], { type: 'application/json' });
+      detector: det, detectorWarning: warn || null, algorithm: heroExportAlgorithm(), thresholds: { diagnostics: HeroFraming.DIAG, containment: HeroFraming.VERSION.containment }, unmatched: { normalized: match.onlyCur.length, pixels: match.onlyProp.length }, rows: sheetData }, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob); save(url, `Hero-detector-compare-${stamp}.json`); setTimeout(() => URL.revokeObjectURL(url), 2000);
   };
   overlay.querySelector('#hero-compare-png').onclick = async () => {

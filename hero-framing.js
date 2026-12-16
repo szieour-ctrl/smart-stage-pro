@@ -229,12 +229,14 @@
 
   // ---- Phase 1c (administrator only; planComposition is only called for the composition experiment) ----
 
-  // Subject containment: when at least 80% of the smaller subject box lies inside the larger one, check whether the two
-  // CAPTURES are substantially the same composition (at least 80% of the smaller capture lies inside the larger, and the frames
-  // overlap by at least 50%, so a tight close-up inside a wide frame does not count). Only then
-  // is the weaker composition demoted to Available. A feature that merely exists inside a larger one (a fan in a living room)
-  // keeps its own, distinct capture and is left alone.
-  const CONTAINMENT = 0.80;
+  // Subject containment (thresholds approved Dec 16, 2026): two shots are the same composition only when ALL THREE hold:
+  //   at least 80% of the smaller subject box lies inside the larger one,
+  //   at least 70% of the smaller capture lies inside the larger one, and
+  //   the two captures' IoU is at least 40%.
+  // Then the weaker (existing strength comparison) is demoted to Available — never excluded, and still open to manual selection.
+  // A tight close-up inside a wide frame fails the IoU test, so a distinct feature is never demoted for sitting inside another.
+  const CONTAINMENT = 0.80, CAPTURE_CONTAINMENT = 0.70, CAPTURE_IOU = 0.40;
+  const VERSION = { composition: 'v2', phase: '1c', containment: { subject: CONTAINMENT, captureInside: CAPTURE_CONTAINMENT, captureIou: CAPTURE_IOU } };
   const subjectOf = s => cleanBox(s.subject_bbox) || cleanBox(s.bbox);
   const area = b => b.w * b.h;
   function containment(a, b) {
@@ -246,9 +248,7 @@
     if (subjectInside < CONTAINMENT) return null;
     const oc = overlap(a.capture, b.capture);
     const captureInside = area(a.capture) <= area(b.capture) ? oc.aInB : oc.bInA;
-    // Substantially the same composition also means frames of a like extent: a tight close-up inside a wide frame is a
-    // different photograph, whatever it sits in (the same overlap measure used for "similar frames" elsewhere).
-    if (captureInside < CONTAINMENT || oc.iou < SAME_FRAME_IOU) return null;
+    if (captureInside < CAPTURE_CONTAINMENT || oc.iou < CAPTURE_IOU) return null;
     return { innerId: aSmaller ? a.id : b.id, outerId: aSmaller ? b.id : a.id, subjectInside, captureInside, frameOverlap: oc.iou };
   }
 
@@ -389,5 +389,5 @@
     return out;
   }
 
-  return { PROFILES, categoryFor, isMacroCandidate, FULL_SOURCE_USE, strength, captureMetrics, prominenceGate, planComposition, cleanBox, computeCapture, moveBox, resizeBox, setZoom, zoomOf, maxZoom, overlap, contains, toPixels, findSimilar, containment, applyContainment, diagnosticFlags, matchSubjects, DIAG, CONTAINMENT };
+  return { PROFILES, categoryFor, isMacroCandidate, FULL_SOURCE_USE, strength, captureMetrics, prominenceGate, planComposition, cleanBox, computeCapture, moveBox, resizeBox, setZoom, zoomOf, maxZoom, overlap, contains, toPixels, findSimilar, containment, applyContainment, diagnosticFlags, matchSubjects, DIAG, CONTAINMENT, CAPTURE_CONTAINMENT, CAPTURE_IOU, VERSION };
 });

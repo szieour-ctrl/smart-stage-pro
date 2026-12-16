@@ -247,15 +247,42 @@ test("replay: the recorded Built-in Fireplace / Rich Wood Cabinetry pair reprodu
   assert.ok(Math.abs(co.iou - 0.419) < 0.001, "capture IoU 41.9%");
 });
 
-test("replay: with the Phase 1c thresholds as built, the three recorded exports change no recommendation (the fireplace pair is not caught)", () => {
-  // Documents the measured behaviour of the CURRENT thresholds on the recorded data. It is not a statement that this is right:
-  // the fireplace/cabinetry pair is the known miss (capture containment 74.7% < 80%, capture IoU 41.9% < 50%).
+test("approved containment thresholds: subject >= 80%, capture containment >= 70%, capture IoU >= 40%, all three required", () => {
+  assert.strictEqual(HF.CONTAINMENT, 0.8);
+  assert.strictEqual(HF.CAPTURE_CONTAINMENT, 0.7);
+  assert.strictEqual(HF.CAPTURE_IOU, 0.4);
+  const mk = (id, sub, cap) => ({ id, subject_bbox: sub, capture: cap });
+  const big = mk(1, { x: 0.1, y: 0.1, w: 0.4, h: 0.4 }, { x: 0.1, y: 0.1, w: 0.5, h: 0.5 });
+  const inner = (cap) => mk(2, { x: 0.2, y: 0.2, w: 0.2, h: 0.2 }, cap);
+  assert.ok(HF.containment(big, inner({ x: 0.15, y: 0.15, w: 0.4, h: 0.4 })), "all three pass");
+  assert.strictEqual(HF.containment(big, mk(2, { x: 0.4, y: 0.1, w: 0.2, h: 0.2 }, { x: 0.15, y: 0.15, w: 0.4, h: 0.4 })), null, "subject containment 50% fails");
+  assert.strictEqual(HF.containment(big, inner({ x: 0.45, y: 0.15, w: 0.4, h: 0.4 })), null, "capture containment below 70% fails");
+  assert.strictEqual(HF.containment(big, inner({ x: 0.2, y: 0.2, w: 0.2, h: 0.2 })), null, "IoU below 40% fails (a close-up inside a wide frame)");
+});
+
+test("replay of the three recorded exports: the fireplace/cabinetry duplication is resolved and nothing else changes", () => {
+  const before = {}, after = {};
   for (const n of ["16-41", "16-44", "16-45"]) {
     const items = recorded(fixture(n));
     const out = HF.applyContainment(items);
-    assert.deepStrictEqual(out.map(s => s.tier), items.map(s => s.tier), n);
-    assert.ok(out.every(s => !s.containment), n);
+    before[n] = items.map(s => s.id + ":" + s.tier);
+    after[n] = out.map(s => s.id + ":" + s.tier);
   }
+  // the known miss, now caught: the stronger composition (Cabinetry) stays recommended, the Fireplace moves to Available
+  const fire = HF.applyContainment(recorded(fixture("16-44")));
+  const f = fire.find(s => s.id === 2), c = fire.find(s => s.id === 3);
+  assert.ok(HF.strength(c.metrics) > HF.strength(f.metrics), "the existing strength comparison decides");
+  assert.strictEqual(f.tier, "available");
+  assert.strictEqual(f.containment.role, "demoted");
+  assert.ok(f.reasons.some(r => /same composition as shot 3/.test(r)));
+  assert.strictEqual(c.tier, "recommended");
+  assert.strictEqual(c.containment.role, "kept");
+  // every other recommendation in all three exports is exactly as recorded
+  assert.deepStrictEqual(after["16-41"], before["16-41"]);
+  assert.deepStrictEqual(after["16-45"], before["16-45"]);
+  assert.deepStrictEqual(after["16-44"], before["16-44"].map(x => x === "2:recommended" ? "2:available" : x));
+  // demoted, not excluded, and still open to manual selection: it stays in the plan's `all` list with its own capture
+  assert.ok(f.capture && f.capture.w > 0);
 });
 
 // ---------- 7. detector comparison mode ----------
@@ -290,5 +317,23 @@ test("both detector sides get the same Vision instructions except the coordinate
 
 test("the four diagnostic thresholds are unchanged", () => {
   assert.deepStrictEqual(HF.DIAG, { smallSubjectArea: 0.06, sourceEdge: 0.01, captureEdge: 0.02, nativeWidthPx: 1000 });
-  assert.strictEqual(HF.CONTAINMENT, 0.8);
+});
+
+// ---------- 8. exports carry what is needed to reproduce a capture ----------
+test("exports record Vision's focal point and boxes, the framing profile, the algorithm version and the detector input size", async () => {
+  assert.ok(/function heroExportRepro/.test(html));
+  const fn = html.slice(html.indexOf("function heroExportRepro"), html.indexOf("async function showHeroCompare"));
+  for (const k of ["focal_point", "subject_bbox", "context_bbox", "subject_fill", "framingProfile", "params: HeroFraming.PROFILES"]) assert.ok(fn.includes(k), k);
+  assert.ok((html.match(/\.\.\.heroExportRepro\(/g) || []).length >= 3, "used by both comparison views");
+  assert.ok((html.match(/algorithm: heroExportAlgorithm\(\)/g) || []).length === 2, "both exports carry the algorithm version");
+  assert.deepStrictEqual(Object.keys(HF.VERSION).sort(), ["composition", "containment", "phase"]);
+  assert.strictEqual(HF.VERSION.phase, "1c");
+  // detector input dimensions are recorded for normalized detections too
+  const img = await jpeg(1536, 1024);
+  const frac = { ...pxShot, subject_bbox: { x: 0.2, y: 0.04, w: 0.1, h: 0.08 } };
+  const { out } = await runDetect({ imageBase64: img, mimeType: "image/jpeg", width: 1536, height: 1024, composition: "v2" }, true, [frac]);
+  assert.deepStrictEqual(out.detector.imageSent, { w: 1536, h: 1024 });
+  assert.strictEqual(out.detector.used, "normalized");
+  const sub = await runDetect({ imageBase64: img, mimeType: "image/jpeg", width: 1536, height: 1024 }, false, [frac]);
+  assert.strictEqual(sub.out.detector, undefined, "subscribers get no detector record");
 });

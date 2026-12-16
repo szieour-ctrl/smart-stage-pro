@@ -290,6 +290,14 @@ async function detectCore({ imageBase64, mimeType, width, height, pixelBoxes, co
       if (m.width > 0 && m.height > 0) pixels = { w: m.width, h: m.height };
     } catch (e) { console.warn("detect-hero-shots: could not read image size for pixel mode:", e.message); }
   }
+  // The size of the image actually sent to Vision, recorded for the administrator's comparison export (normalized mode too).
+  let sentSize = pixels;
+  if (!sentSize && admin) {
+    try {
+      const m = await require("sharp")(Buffer.from(imageBase64, "base64")).metadata();
+      if (m.width > 0 && m.height > 0) sentSize = { w: m.width, h: m.height };
+    } catch (e) { console.warn("detect-hero-shots: could not read image size:", e.message); }
+  }
   // Phase 1 composition experiment: administrator only, and only when asked for.
   const v2 = !!(admin && composition === "v2");
   const result = await callClaudeVision(imageBase64, mimeType || "image/jpeg", apiKey, { w: width, h: height }, pixels, admin, v2);
@@ -339,7 +347,7 @@ async function detectCore({ imageBase64, mimeType, width, height, pixelBoxes, co
       requested: pixelBoxes ? "pixels" : "normalized",
       used,
       prompt: v2 ? "v2" : "v1",
-      imageSent: pixels || null,
+      imageSent: sentSize,
       boxesAnsweredInPixels: answeredInPixels,
       boxesAnsweredInFractions: pixels ? n - answeredInPixels : n,
       note: pixelBoxes && !pixels ? "Pixel mode was requested but the image size could not be read, so normalized coordinates were used."

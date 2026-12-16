@@ -45,6 +45,7 @@ function qaRecord(verdict, context) {
   const num = v => (typeof v === "number" && isFinite(v) ? v : null);
   return { rule: text(c.rule), subjectKey: text(c.subjectKey), adjusted: c.adjusted === true,
     frameShare: num(c.frameShare), cropWidth: num(c.cropWidth), inputDim: num(c.inputDim),
+    composition: text(c.composition), category: text(c.category), subjectAreaShare: num(c.subjectAreaShare), sourceUsedPct: num(c.sourceUsedPct),
     passed: verdict.passed, failed: verdict.failed, issues: verdict.issues };
 }
 

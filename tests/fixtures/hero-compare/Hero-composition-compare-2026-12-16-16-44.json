@@ -1,0 +1,497 @@
+{
+  "photo": {
+    "w": 3000,
+    "h": 2000
+  },
+  "generated": "2026-12-16T16:44:36.619Z",
+  "currentShots": 6,
+  "visionReturned": 5,
+  "rows": [
+    {
+      "subject": "Living Room Master Hero",
+      "current": {
+        "id": 1,
+        "name": "Living Room Master Hero",
+        "category": "environmental",
+        "box": {
+          "x": 0,
+          "y": 0,
+          "w": 1,
+          "h": 1
+        },
+        "metrics": {
+          "profile": "legacy",
+          "visionSubject": {
+            "x": 0,
+            "y": 0.15,
+            "w": 1,
+            "h": 0.75
+          },
+          "visionContext": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          },
+          "finalCapture": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          },
+          "capturePx": {
+            "w": 3000,
+            "h": 2000
+          },
+          "subjectAreaShare": 0.75,
+          "subjectWidthShare": 1,
+          "subjectFill": null,
+          "visualProminence": null,
+          "sourceUsedPct": 1,
+          "subjectFits": true
+        },
+        "wouldFail": [
+          "uses 100% of the photo, so it repeats the original (limit 65%)"
+        ]
+      },
+      "proposed": {
+        "id": 1,
+        "name": "Leather Sectional Seating Group",
+        "status": "Recommended",
+        "category": "grouping",
+        "box": {
+          "x": 0.088,
+          "y": 0.378,
+          "w": 0.604,
+          "h": 0.604
+        },
+        "metrics": {
+          "profile": "grouping",
+          "visionSubject": {
+            "x": 0.13,
+            "y": 0.42,
+            "w": 0.52,
+            "h": 0.52
+          },
+          "visionContext": null,
+          "finalCapture": {
+            "x": 0.088,
+            "y": 0.378,
+            "w": 0.604,
+            "h": 0.604
+          },
+          "capturePx": {
+            "w": 1812,
+            "h": 1208
+          },
+          "subjectAreaShare": 0.741,
+          "subjectWidthShare": 0.861,
+          "subjectFill": 0.62,
+          "visualProminence": 0.46,
+          "sourceUsedPct": 0.365,
+          "subjectFits": true
+        },
+        "reasons": [],
+        "macroCandidate": false
+      }
+    },
+    {
+      "subject": "Leather Sofa Grouping",
+      "current": {
+        "id": 2,
+        "name": "Leather Sofa Grouping",
+        "category": "grouping",
+        "box": {
+          "x": 0,
+          "y": 0.216,
+          "w": 0.784,
+          "h": 0.784
+        },
+        "metrics": {
+          "profile": "legacy",
+          "visionSubject": {
+            "x": 0.13,
+            "y": 0.45,
+            "w": 0.62,
+            "h": 0.52
+          },
+          "visionContext": {
+            "x": 0.08,
+            "y": 0.38,
+            "w": 0.7,
+            "h": 0.59
+          },
+          "finalCapture": {
+            "x": 0,
+            "y": 0.216,
+            "w": 0.784,
+            "h": 0.784
+          },
+          "capturePx": {
+            "w": 2352,
+            "h": 1568
+          },
+          "subjectAreaShare": 0.525,
+          "subjectWidthShare": 0.791,
+          "subjectFill": null,
+          "visualProminence": null,
+          "sourceUsedPct": 0.615,
+          "subjectFits": true
+        },
+        "wouldFail": []
+      },
+      "proposed": null
+    },
+    {
+      "subject": "Fireplace Detail",
+      "current": {
+        "id": 3,
+        "name": "Fireplace Detail",
+        "category": "feature",
+        "box": {
+          "x": 0.417,
+          "y": 0.28,
+          "w": 0.583,
+          "h": 0.583
+        },
+        "metrics": {
+          "profile": "legacy",
+          "visionSubject": {
+            "x": 0.62,
+            "y": 0.38,
+            "w": 0.21999999999999997,
+            "h": 0.38
+          },
+          "visionContext": {
+            "x": 0.55,
+            "y": 0.28,
+            "w": 0.35,
+            "h": 0.52
+          },
+          "finalCapture": {
+            "x": 0.417,
+            "y": 0.28,
+            "w": 0.583,
+            "h": 0.583
+          },
+          "capturePx": {
+            "w": 1749,
+            "h": 1166
+          },
+          "subjectAreaShare": 0.246,
+          "subjectWidthShare": 0.377,
+          "subjectFill": null,
+          "visualProminence": null,
+          "sourceUsedPct": 0.34,
+          "subjectFits": true
+        },
+        "wouldFail": []
+      },
+      "proposed": {
+        "id": 2,
+        "name": "Built-in Fireplace Detail",
+        "status": "Recommended",
+        "category": "feature",
+        "box": {
+          "x": 0.391,
+          "y": 0.351,
+          "w": 0.538,
+          "h": 0.538
+        },
+        "metrics": {
+          "profile": "feature",
+          "visionSubject": {
+            "x": 0.55,
+            "y": 0.38,
+            "w": 0.21999999999999997,
+            "h": 0.42000000000000004
+          },
+          "visionContext": null,
+          "finalCapture": {
+            "x": 0.391,
+            "y": 0.351,
+            "w": 0.538,
+            "h": 0.538
+          },
+          "capturePx": {
+            "w": 1614,
+            "h": 1076
+          },
+          "subjectAreaShare": 0.319,
+          "subjectWidthShare": 0.409,
+          "subjectFill": 0.72,
+          "visualProminence": 0.23,
+          "sourceUsedPct": 0.289,
+          "subjectFits": true
+        },
+        "reasons": [],
+        "macroCandidate": true
+      }
+    },
+    {
+      "subject": "Cherry Built-In Cabinetry Detail",
+      "current": {
+        "id": 4,
+        "name": "Cherry Built-In Cabinetry Detail",
+        "category": "feature",
+        "box": {
+          "x": 0.271,
+          "y": 0.141,
+          "w": 0.729,
+          "h": 0.729
+        },
+        "metrics": {
+          "profile": "legacy",
+          "visionSubject": {
+            "x": 0.55,
+            "y": 0.28,
+            "w": 0.41999999999999993,
+            "h": 0.58
+          },
+          "visionContext": {
+            "x": 0.52,
+            "y": 0.22,
+            "w": 0.44999999999999996,
+            "h": 0.65
+          },
+          "finalCapture": {
+            "x": 0.271,
+            "y": 0.141,
+            "w": 0.729,
+            "h": 0.729
+          },
+          "capturePx": {
+            "w": 2187,
+            "h": 1458
+          },
+          "subjectAreaShare": 0.458,
+          "subjectWidthShare": 0.576,
+          "subjectFill": null,
+          "visualProminence": null,
+          "sourceUsedPct": 0.531,
+          "subjectFits": true
+        },
+        "wouldFail": []
+      },
+      "proposed": {
+        "id": 3,
+        "name": "Rich Wood Built-In Cabinetry",
+        "status": "Recommended",
+        "category": "feature",
+        "box": {
+          "x": 0.334,
+          "y": 0.087,
+          "w": 0.666,
+          "h": 0.666
+        },
+        "metrics": {
+          "profile": "feature",
+          "visionSubject": {
+            "x": 0.54,
+            "y": 0.22,
+            "w": 0.38,
+            "h": 0.52
+          },
+          "visionContext": null,
+          "finalCapture": {
+            "x": 0.334,
+            "y": 0.087,
+            "w": 0.666,
+            "h": 0.666
+          },
+          "capturePx": {
+            "w": 1998,
+            "h": 1332
+          },
+          "subjectAreaShare": 0.445,
+          "subjectWidthShare": 0.571,
+          "subjectFill": 0.78,
+          "visualProminence": 0.347,
+          "sourceUsedPct": 0.444,
+          "subjectFits": true
+        },
+        "reasons": [],
+        "macroCandidate": false
+      }
+    },
+    {
+      "subject": "Garden View Windows",
+      "current": {
+        "id": 5,
+        "name": "Garden View Windows",
+        "category": "environmental",
+        "box": {
+          "x": 0,
+          "y": 0,
+          "w": 0.762,
+          "h": 0.762
+        },
+        "metrics": {
+          "profile": "legacy",
+          "visionSubject": {
+            "x": 0.07,
+            "y": 0.1,
+            "w": 0.42,
+            "h": 0.62
+          },
+          "visionContext": {
+            "x": 0.04,
+            "y": 0.08,
+            "w": 0.5,
+            "h": 0.68
+          },
+          "finalCapture": {
+            "x": 0,
+            "y": 0,
+            "w": 0.762,
+            "h": 0.762
+          },
+          "capturePx": {
+            "w": 2286,
+            "h": 1524
+          },
+          "subjectAreaShare": 0.448,
+          "subjectWidthShare": 0.551,
+          "subjectFill": null,
+          "visualProminence": null,
+          "sourceUsedPct": 0.581,
+          "subjectFits": true
+        },
+        "wouldFail": []
+      },
+      "proposed": {
+        "id": 4,
+        "name": "Garden-View Window Wall",
+        "status": "Recommended",
+        "category": "environmental",
+        "box": {
+          "x": 0,
+          "y": 0,
+          "w": 0.673,
+          "h": 0.673
+        },
+        "metrics": {
+          "profile": "environmental",
+          "visionSubject": {
+            "x": 0.04,
+            "y": 0.06,
+            "w": 0.38,
+            "h": 0.5799999999999998
+          },
+          "visionContext": null,
+          "finalCapture": {
+            "x": 0,
+            "y": 0,
+            "w": 0.673,
+            "h": 0.673
+          },
+          "capturePx": {
+            "w": 2019,
+            "h": 1346
+          },
+          "subjectAreaShare": 0.487,
+          "subjectWidthShare": 0.565,
+          "subjectFill": 0.65,
+          "visualProminence": 0.316,
+          "sourceUsedPct": 0.453,
+          "subjectFits": true
+        },
+        "reasons": [],
+        "macroCandidate": false
+      }
+    },
+    {
+      "subject": "Sofa-to-Fireplace Depth Shot",
+      "current": {
+        "id": 6,
+        "name": "Sofa-to-Fireplace Depth Shot",
+        "category": "environmental",
+        "box": {
+          "x": 0.08,
+          "y": 0.081,
+          "w": 0.919,
+          "h": 0.919
+        },
+        "metrics": {
+          "profile": "legacy",
+          "visionSubject": {
+            "x": 0.12,
+            "y": 0.5,
+            "w": 0.75,
+            "h": 0.48
+          },
+          "visionContext": {
+            "x": 0.08,
+            "y": 0.4,
+            "w": 0.82,
+            "h": 0.57
+          },
+          "finalCapture": {
+            "x": 0.08,
+            "y": 0.081,
+            "w": 0.919,
+            "h": 0.919
+          },
+          "capturePx": {
+            "w": 2757,
+            "h": 1838
+          },
+          "subjectAreaShare": 0.426,
+          "subjectWidthShare": 0.816,
+          "subjectFill": null,
+          "visualProminence": null,
+          "sourceUsedPct": 0.845,
+          "subjectFits": true
+        },
+        "wouldFail": [
+          "uses 85% of the photo, so it repeats the original (limit 65%)"
+        ]
+      },
+      "proposed": null
+    },
+    {
+      "subject": "Ceiling Fan Detail",
+      "current": null,
+      "proposed": {
+        "id": 5,
+        "name": "Ceiling Fan Detail",
+        "status": "Recommended",
+        "category": "feature",
+        "box": {
+          "x": 0.2836666666666667,
+          "y": 0,
+          "w": 0.333,
+          "h": 0.333
+        },
+        "metrics": {
+          "profile": "feature",
+          "visionSubject": {
+            "x": 0.32,
+            "y": 0,
+            "w": 0.26000000000000006,
+            "h": 0.22
+          },
+          "visionContext": null,
+          "finalCapture": {
+            "x": 0.2836666666666667,
+            "y": 0,
+            "w": 0.333,
+            "h": 0.333
+          },
+          "capturePx": {
+            "w": 999,
+            "h": 666
+          },
+          "subjectAreaShare": 0.516,
+          "subjectWidthShare": 0.781,
+          "subjectFill": 0.55,
+          "visualProminence": 0.284,
+          "sourceUsedPct": 0.111,
+          "subjectFits": true
+        },
+        "reasons": [],
+        "macroCandidate": true
+      }
+    }
+  ]
+}

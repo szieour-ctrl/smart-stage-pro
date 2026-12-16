@@ -5798,7 +5798,7 @@ async function openHeroShotMapModal(roomId, reanalyze) {
 
   showToast('Analyzing staged image for hero shot opportunities…', '');
 
-  let detection, detectionV2, size;
+  let detection, detectionV2, size, detectorCompare = false;
   try {
     size = await heroImageSize(sourceClean);
     // Coordinates come back as fractions, so a smaller upload copy is safe.
@@ -5824,8 +5824,18 @@ async function openHeroShotMapModal(roomId, reanalyze) {
       //   ?heroCompare=1       current and proposed automatic selections side by side as crop previews — nothing is generated
       //   ?heroComposition=v2  the proposed selection in the normal Selector
       const qs = new URLSearchParams(location.search);
-      if (qs.get('heroCompare') === '1') {
-        [detection, detectionV2] = await Promise.all([adminDetect(detectBody), adminDetect({ ...detectBody, composition: 'v2' })]);
+      if (qs.get('heroCompare') === '1' && qs.get('heroCompareMode') === 'detector') {
+        // Detector comparison (administrator only): the SAME Phase 1c pipeline, source photo, image size and instructions on both
+        // sides; only the coordinate representation differs (left normalized, right pixels). Both prompts state the size of the
+        // copy actually sent, so the instructions differ only where the coordinates do.
+        const sent = await heroImageSize(upload.base64);
+        const same = { ...detectBody, width: sent.w, height: sent.h, composition: 'v2' };
+        [detection, detectionV2] = await Promise.all([adminDetect({ ...same, pixelBoxes: false }), adminDetect({ ...same, pixelBoxes: true })]);
+        detectorCompare = true;
+      } else if (qs.get('heroCompare') === '1') {
+        // &heroDetect=pixels changes only the PROPOSED detection: the current side stays on the normalized coordinates every
+        // subscriber gets today, so the comparison is existing detector vs pixel-coordinate detector on the same photograph.
+        [detection, detectionV2] = await Promise.all([adminDetect({ ...detectBody, pixelBoxes: false }), adminDetect({ ...detectBody, composition: 'v2' })]);
       } else {
         detection = await adminDetect(qs.get('heroComposition') === 'v2' ? { ...detectBody, composition: 'v2' } : detectBody);
       }
@@ -5846,7 +5856,7 @@ async function openHeroShotMapModal(roomId, reanalyze) {
     return;
   }
 
-  if (detectionV2) { showHeroCompare(sourceClean, size, detection, detectionV2); return; }
+  if (detectionV2) { (detectorCompare ? showHeroDetectorCompare : showHeroCompare)(sourceClean, size, detection, detectionV2); return; }
 
   if (detection.hero_shots.length === 0) {
     showToast('No well-composed hero shots detected in this photo.', 'error');
@@ -5892,6 +5902,15 @@ function heroImageSize(base64) {
 
 // Administrator only (?heroCompare=1): the current and the proposed automatic selections for the same photograph, as crop
 // previews with the numbers behind each. It generates nothing and touches no credits.
+// What a future reader needs to reproduce a capture from an export: Vision's focal point and boxes, the framing profile (with its
+// parameters) and the composition algorithm version.
+function heroExportRepro(shot, profileName, metrics) {
+  const prof = (metrics && metrics.profile) || profileName || 'legacy';
+  return { focal_point: shot.focal_point || null, subject_bbox: shot.subject_bbox || null, context_bbox: shot.context_bbox || null, subject_fill: shot.subject_fill == null ? null : shot.subject_fill,
+    framingProfile: { name: prof, params: HeroFraming.PROFILES[prof] || null, tightened: !!shot.reframed } };
+}
+const heroExportAlgorithm = () => ({ ...HeroFraming.VERSION, diagnostics: HeroFraming.DIAG });
+
 async function showHeroCompare(sourceClean, size, current, proposed) {
   const pct = n => Math.round(n * 100) + '%';
   const cur = current.hero_shots.map(s => {
@@ -5905,22 +5924,22 @@ async function showHeroCompare(sourceClean, size, current, proposed) {
     ...plan.available.map(e => ({ shot: e, status: 'Available — not preselected', color: '#7a6000', reasons: e.reasons })),
     ...plan.excluded.map(d => ({ shot: d.shot, status: 'Excluded', color: '#a03030', reasons: d.reasons })),
   ];
-  // One row per subject: a current shot and a proposed shot are the same subject when they share a subject_key, or their
-  // subject boxes largely overlap, or they matched the same rule. The two detections are separate Vision calls.
-  const same = (a, b) => {
-    const k = x => String(x.subject_key || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
-    if (k(a) && k(a) === k(b)) return true;
-    const ba = HeroFraming.cleanBox(a.subject_bbox), bb = HeroFraming.cleanBox(b.subject_bbox);
-    if (ba && bb && HeroFraming.overlap(ba, bb).iou >= 0.3) return true;
-    return !!a.rule_id && a.rule_id === b.rule_id;
-  };
-  const rows = [], usedProp = new Set();
-  cur.forEach(c => {
-    const j = prop.findIndex((p, i) => !usedProp.has(i) && same(c.shot, p.shot));
-    if (j >= 0) usedProp.add(j);
-    rows.push({ cur: c, prop: j >= 0 ? prop[j] : null });
-  });
-  prop.forEach((p, i) => { if (!usedProp.has(i)) rows.push({ cur: null, prop: p }); });
+  // One row per subject. Current and proposed are paired by subject identity and geometric overlap (the matched rule only
+  // breaks ties between shots that already overlap); a shot with no honest counterpart keeps its own row.
+  const match = HeroFraming.matchSubjects(
+    cur.map(c => ({ subject_key: c.shot.subject_key, rule_id: c.shot.rule_id, subject_bbox: c.shot.subject_bbox, frame: c.box })),
+    prop.map(p => ({ subject_key: p.shot.subject_key, rule_id: p.shot.rule_id, subject_bbox: p.shot.subject_bbox, frame: p.shot.capture })));
+  const rows = [];
+  const pairOfCur = new Map(match.pairs.map(k => [k.ci, k]));
+  cur.forEach((c, ci) => { const k = pairOfCur.get(ci); rows.push({ cur: c, prop: k ? prop[k.pi] : null, matchedBy: k ? k.basis : null }); });
+  match.onlyProp.forEach(pi => rows.push({ cur: null, prop: prop[pi], matchedBy: null }));
+  // Diagnostic flags: information only, they change no selection.
+  cur.forEach(c => { c.flags = HeroFraming.diagnosticFlags({ ...c.shot, capture: c.box, metrics: c.m, category: c.category }); });
+  prop.forEach(p => { p.flags = HeroFraming.diagnosticFlags(p.shot); });
+  const flagsHtml = fl => fl.length ? `<div style="font-size:0.66rem;color:#8a4b00;">${fl.map(f => '⚑ ' + f.label + ' — ' + f.detail).join('<br>')}</div>` : '';
+  const det = { urlMode: new URLSearchParams(location.search).get('heroDetect') === 'pixels' ? 'pixels' : 'normalized', current: current.detector || null, proposed: proposed.detector || null };
+  const detLine = d => d ? `${d.used}${d.requested !== d.used ? ' (' + d.requested + ' requested)' : ''}${d.imageSent ? ', image ' + d.imageSent.w + '×' + d.imageSent.h : ''}${d.used === 'pixels' ? ', ' + d.boxesAnsweredInPixels + ' boxes in pixels' : ''}` : 'not reported';
+  const detWarn = det.urlMode === 'pixels' && !(det.proposed && det.proposed.used === 'pixels') ? 'Pixel mode was requested but the proposed detection did NOT use pixel coordinates' + (det.proposed && det.proposed.note ? ' — ' + det.proposed.note : '') : '';
 
   const crop = async box => 'data:image/jpeg;base64,' + await cropHeroCapture(sourceClean, box);
   const facts = (m, category) => `${category} · capture ${m.capturePx.w}×${m.capturePx.h}px · ${pct(m.sourceUsedPct)} of the source · prominence ${pct(m.subjectAreaShare)} (box) ${m.visualProminence == null ? '' : '· ' + pct(m.visualProminence) + ' (subject itself, fill ' + pct(m.subjectFill) + ')'}<br>Vision subject ${pct(m.visionSubject.w)} × ${pct(m.visionSubject.h)}${m.visionContext ? `, context ${pct(m.visionContext.w)} × ${pct(m.visionContext.h)}` : ', no context box'}`;
@@ -5932,14 +5951,15 @@ async function showHeroCompare(sourceClean, size, current, proposed) {
     const name = (r.cur || r.prop).shot.name;
     sheetData[idx] = {
       subject: name,
-      current: r.cur ? { id: r.cur.shot.id, name: r.cur.shot.name, category: r.cur.category, box: r.cur.box, metrics: r.cur.m, wouldFail: r.cur.gate.pass ? [] : r.cur.gate.reasons } : null,
-      proposed: r.prop ? { id: r.prop.shot.id, name: r.prop.shot.name, status: r.prop.status, category: r.prop.shot.category, box: r.prop.shot.capture, metrics: r.prop.shot.metrics, reasons: r.prop.reasons, macroCandidate: !!r.prop.shot.macroCandidate } : null,
+      matchedBy: r.matchedBy,
+      current: r.cur ? { id: r.cur.shot.id, name: r.cur.shot.name, category: r.cur.category, box: r.cur.box, metrics: r.cur.m, wouldFail: r.cur.gate.pass ? [] : r.cur.gate.reasons, flags: r.cur.flags, ...heroExportRepro(r.cur.shot, r.cur.category, r.cur.m), algorithm: 'v1 (subscriber detection, legacy framing)' } : null,
+      proposed: r.prop ? { id: r.prop.shot.id, name: r.prop.shot.name, status: r.prop.status, category: r.prop.shot.category, box: r.prop.shot.capture, metrics: r.prop.shot.metrics, reasons: r.prop.reasons, macroCandidate: !!r.prop.shot.macroCandidate, flags: r.prop.flags, ...heroExportRepro(r.prop.shot, r.prop.shot.category, r.prop.shot.metrics), containment: r.prop.shot.containment || null } : null,
     };
     const left = r.cur
-      ? await cell('CURRENT', r.cur.box, `<div style="font-weight:600;font-size:0.78rem;margin-top:4px;">${r.cur.shot.id}. ${r.cur.shot.name}</div><div style="font-size:0.66rem;color:#555;line-height:1.5;">${facts(r.cur.m, r.cur.category)}</div>${r.cur.gate.pass ? '' : `<div style="font-size:0.66rem;color:#a03030;">would fail the proposed gate: ${r.cur.gate.reasons.join('; ')}</div>`}`)
+      ? await cell('CURRENT', r.cur.box, `<div style="font-weight:600;font-size:0.78rem;margin-top:4px;">${r.cur.shot.id}. ${r.cur.shot.name}</div><div style="font-size:0.66rem;color:#555;line-height:1.5;">${facts(r.cur.m, r.cur.category)}</div>${flagsHtml(r.cur.flags)}${r.cur.gate.pass ? '' : `<div style="font-size:0.66rem;color:#a03030;">would fail the proposed gate: ${r.cur.gate.reasons.join('; ')}</div>`}`)
       : await cell('CURRENT', null, empty('Not suggested by the current detection.'));
     const right = r.prop
-      ? await cell('PROPOSED — ' + r.prop.status, r.prop.shot.capture, `<div style="font-weight:600;font-size:0.78rem;margin-top:4px;color:${r.prop.color};">${r.prop.shot.id}. ${r.prop.shot.name}${r.prop.shot.macroCandidate ? ' <span style="font-weight:400;color:#555;">· possible future Fixture Macro</span>' : ''}</div><div style="font-size:0.66rem;color:#555;line-height:1.5;">${facts(r.prop.shot.metrics, r.prop.shot.category)}</div>${r.prop.reasons.length ? `<div style="font-size:0.66rem;color:${r.prop.color};">${r.prop.reasons.join('; ')}</div>` : ''}`, r.prop.color)
+      ? await cell('PROPOSED — ' + r.prop.status, r.prop.shot.capture, `<div style="font-weight:600;font-size:0.78rem;margin-top:4px;color:${r.prop.color};">${r.prop.shot.id}. ${r.prop.shot.name}${r.prop.shot.macroCandidate ? ' <span style="font-weight:400;color:#555;">· possible future Fixture Macro</span>' : ''}</div><div style="font-size:0.66rem;color:#555;line-height:1.5;">${facts(r.prop.shot.metrics, r.prop.shot.category)}</div>${flagsHtml(r.prop.flags)}${r.prop.reasons.length ? `<div style="font-size:0.66rem;color:${r.prop.color};">${r.prop.reasons.join('; ')}</div>` : ''}`, r.prop.color)
       : await cell('PROPOSED', null, empty('Not suggested by the proposed detection.'));
     return `<div style="display:flex;gap:10px;margin-bottom:10px;">${left}${right}</div>`;
   }));
@@ -5949,6 +5969,7 @@ async function showHeroCompare(sourceClean, size, current, proposed) {
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;"><div style="font-weight:700;">Hero Shot composition — current vs proposed, live Vision (crop previews only, nothing generated)</div>
     <button class="btn btn-ghost btn-sm" id="hero-compare-close">Close</button></div>
     <div style="font-size:0.72rem;color:#555;margin:4px 0 10px;">Current ${cur.length} shots · Proposed: Vision returned ${proposed.hero_shots.length} — ${plan.recommended.length} recommended, ${plan.available.length} available, ${plan.excluded.length} excluded.</div>
+    <div style="font-size:0.72rem;color:#555;margin:0 0 10px;">Detector — current: ${detLine(det.current)} · proposed: ${detLine(det.proposed)}</div>${detWarn ? `<div style="font-size:0.74rem;color:#a03030;font-weight:600;margin:0 0 10px;">${detWarn}</div>` : ''}
     ${htmlRows.join('') || '<div style="font-size:0.8rem;color:#777;">Nothing to compare.</div>'}</div>`;
   document.body.appendChild(overlay);
   overlay.querySelector('#hero-compare-close').onclick = () => document.body.removeChild(overlay);
@@ -5961,19 +5982,22 @@ async function showHeroCompare(sourceClean, size, current, proposed) {
   const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
   const save = (href, name) => { const a = document.createElement('a'); a.href = href; a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
   overlay.querySelector('#hero-compare-json').onclick = () => {
-    const blob = new Blob([JSON.stringify({ photo: size, generated: new Date().toISOString(), currentShots: cur.length, visionReturned: proposed.hero_shots.length, rows: sheetData }, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify({ photo: size, generated: new Date().toISOString(), currentShots: cur.length, visionReturned: proposed.hero_shots.length, detector: det, detectorWarning: detWarn || null, algorithm: heroExportAlgorithm(), thresholds: { diagnostics: HeroFraming.DIAG, containment: HeroFraming.VERSION.containment }, unmatched: { current: match.onlyCur.length, proposed: match.onlyProp.length }, rows: sheetData }, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob); save(url, `Hero-composition-compare-${stamp}.json`); setTimeout(() => URL.revokeObjectURL(url), 2000);
   };
   overlay.querySelector('#hero-compare-png').onclick = async () => {
     try {
       const load = src => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = src; });
-      const CW = 560, CH = 373, PAD = 16, TXT = 92, ROWH = CH + TXT + PAD, HEAD = 70;
+      const CW = 560, CH = 373, PAD = 16, TXT = 140, ROWH = CH + TXT + PAD, HEAD = 86;
       const canvas = document.createElement('canvas');
       canvas.width = PAD * 3 + CW * 2; canvas.height = HEAD + sheetData.length * ROWH + PAD;
       const g = canvas.getContext('2d');
       g.fillStyle = '#f6f3ee'; g.fillRect(0, 0, canvas.width, canvas.height);
       g.fillStyle = '#222'; g.font = 'bold 20px sans-serif';
       g.fillText('Hero Shot composition — current vs proposed (crop previews only, nothing generated)', PAD, 28);
+      g.font = '14px sans-serif'; g.fillStyle = '#555';
+      g.font = '12px sans-serif'; g.fillStyle = detWarn ? '#a03030' : '#555';
+      g.fillText(`Detector — current: ${detLine(det.current)} · proposed: ${detLine(det.proposed)}${detWarn ? ' · WARNING: ' + detWarn : ''}`, PAD, 70);
       g.font = '14px sans-serif'; g.fillStyle = '#555';
       g.fillText(`Source ${size.w}×${size.h}px · current ${cur.length} shots · proposed: Vision returned ${proposed.hero_shots.length} — ${plan.recommended.length} recommended, ${plan.available.length} available, ${plan.excluded.length} excluded`, PAD, 52);
       const wrap = (text, x, y, maxW, lh, color) => {
@@ -5997,11 +6021,139 @@ async function showHeroCompare(sourceClean, size, current, proposed) {
           let ty = y0 + CH + 12;
           g.fillStyle = '#222'; g.font = 'bold 14px sans-serif'; g.fillText(`${e.id}. ${e.name}${e.macroCandidate ? ' · possible future Fixture Macro' : ''}`, x + 8, ty); ty += 17;
           ty = wrap(factsText(e), x + 8, ty, CW - 16, 16, '#555');
+          if (e.flags && e.flags.length) ty = wrap(e.flags.map(f => '⚑ ' + f.label + ' — ' + f.detail).join('  '), x + 8, ty, CW - 16, 16, '#8a4b00');
           const why = side === 'current' ? (e.wouldFail.length ? 'would fail the proposed gate: ' + e.wouldFail.join('; ') : '') : (e.reasons || []).join('; ');
           if (why) wrap(why, x + 8, ty, CW - 16, 16, edge);
         }
       }
       canvas.toBlob(b => { const url = URL.createObjectURL(b); save(url, `Hero-composition-compare-${stamp}.png`); setTimeout(() => URL.revokeObjectURL(url), 2000); }, 'image/png');
+    } catch (err) { showToast('Could not build the sheet: ' + err.message, 'error'); }
+  };
+}
+
+// Administrator only (?heroCompare=1&heroCompareMode=detector): the same photograph run through the identical Phase 1c pipeline
+// twice — left with normalized coordinates, right with pixel coordinates — so the two coordinate systems can be judged by what
+// they box. Crop previews only: nothing is generated and no credit is touched. The existing ?heroCompare=1 view is separate.
+async function showHeroDetectorCompare(sourceClean, size, left, right) {
+  const pct = n => Math.round(n * 100) + '%';
+  const COLORS = { Recommended: '#2f6f3a', Available: '#7a6000', Excluded: '#a03030' };
+  const entriesOf = d => {
+    const plan = HeroFraming.planComposition(d.hero_shots, size.w, size.h);
+    const list = [
+      ...plan.recommended.map(e => ({ shot: e, status: 'Recommended', reasons: [] })),
+      ...plan.available.map(e => ({ shot: e, status: 'Available', reasons: e.reasons })),
+      ...plan.excluded.map(x => ({ shot: x.shot, status: 'Excluded', reasons: x.reasons })),
+    ];
+    list.forEach(e => { e.color = COLORS[e.status]; e.flags = HeroFraming.diagnosticFlags(e.shot); });
+    return { plan, list };
+  };
+  const L = entriesOf(left), R = entriesOf(right);
+  const match = HeroFraming.matchSubjects(
+    L.list.map(e => ({ subject_key: e.shot.subject_key, rule_id: e.shot.rule_id, subject_bbox: e.shot.subject_bbox, frame: e.shot.capture })),
+    R.list.map(e => ({ subject_key: e.shot.subject_key, rule_id: e.shot.rule_id, subject_bbox: e.shot.subject_bbox, frame: e.shot.capture })));
+  const rows = [];
+  const pairOfL = new Map(match.pairs.map(k => [k.ci, k]));
+  L.list.forEach((e, ci) => { const k = pairOfL.get(ci); rows.push({ l: e, r: k ? R.list[k.pi] : null, matchedBy: k ? k.basis : null }); });
+  match.onlyProp.forEach(pi => rows.push({ l: null, r: R.list[pi], matchedBy: null }));
+
+  const det = { normalized: left.detector || null, pixels: right.detector || null };
+  const detLine = d => d ? `${d.used}${d.requested !== d.used ? ' (' + d.requested + ' requested)' : ''}${d.imageSent ? ', image ' + d.imageSent.w + '×' + d.imageSent.h : ''}, prompt ${d.prompt}${d.used === 'pixels' ? ', ' + d.boxesAnsweredInPixels + ' boxes in pixels' : ''}` : 'not reported';
+  const warns = [];
+  if (!det.normalized || det.normalized.used !== 'normalized') warns.push('the left detection did not use normalized coordinates');
+  if (!det.pixels || det.pixels.used !== 'pixels') warns.push('the right detection did NOT use pixel coordinates' + (det.pixels && det.pixels.note ? ' — ' + det.pixels.note : ''));
+  if (det.normalized && det.pixels && det.normalized.prompt !== det.pixels.prompt) warns.push('the two sides used different Vision prompts');
+  const warn = warns.join('; ');
+
+  const crop = async box => 'data:image/jpeg;base64,' + await cropHeroCapture(sourceClean, box);
+  const subjPx = b => { const p = HeroFraming.toPixels(b, size.w, size.h); return `${p.x},${p.y} ${p.w}×${p.h}px`; };
+  const subjOf = e => HeroFraming.cleanBox(e.shot.subject_bbox);
+  const facts = e => { const m = e.shot.metrics, sb = subjOf(e);
+    return `${e.shot.category} · capture ${m.capturePx.w}×${m.capturePx.h}px · ${pct(m.sourceUsedPct)} of the source · prominence ${pct(m.subjectAreaShare)} (box)${m.visualProminence == null ? '' : ' · ' + pct(m.visualProminence) + ' (subject itself, fill ' + pct(m.subjectFill) + ')'}<br>Vision subject box ${sb ? 'x ' + pct(sb.x) + ' y ' + pct(sb.y) + ' w ' + pct(sb.w) + ' h ' + pct(sb.h) + ' (' + subjPx(sb) + ')' : 'none'}`; };
+  const flagsHtml = fl => fl.length ? `<div style="font-size:0.66rem;color:#8a4b00;">${fl.map(f => '⚑ ' + f.label + ' — ' + f.detail).join('<br>')}</div>` : '';
+  const flagsText = fl => fl.map(f => '⚑ ' + f.label + ' — ' + f.detail).join('  ');
+  // The crop with Vision's subject box drawn on it (percentages of the capture), so a box that missed its object is visible.
+  const picture = async e => {
+    const cap = e.shot.capture, sb = subjOf(e);
+    const ov = sb ? `<div style="position:absolute;left:${(sb.x - cap.x) / cap.w * 100}%;top:${(sb.y - cap.y) / cap.h * 100}%;width:${sb.w / cap.w * 100}%;height:${sb.h / cap.h * 100}%;border:2px solid #d0189a;box-sizing:border-box;"></div>` : '';
+    return `<div style="position:relative;overflow:hidden;border-radius:3px;line-height:0;"><img src="${await crop(cap)}" style="width:100%;display:block;">${ov}</div>`;
+  };
+  const cell = async (title, e, absent) => {
+    if (!e) return `<div style="flex:1 1 0;min-width:0;border:1px solid #ddd;border-radius:4px;padding:6px;background:#fff;"><div style="font-size:0.7rem;font-weight:700;color:#555;margin-bottom:3px;">${title}</div><div style="font-size:0.72rem;color:#999;padding:12px 4px;">${absent}</div></div>`;
+    return `<div style="flex:1 1 0;min-width:0;border:1px solid ${e.color};border-radius:4px;padding:6px;background:#fff;">
+      <div style="font-size:0.7rem;font-weight:700;color:#555;margin-bottom:3px;">${title} — ${e.status}</div>${await picture(e)}
+      <div style="font-weight:600;font-size:0.78rem;margin-top:4px;color:${e.color};">${e.shot.id}. ${e.shot.name}${e.shot.macroCandidate ? ' <span style="font-weight:400;color:#555;">· possible future Fixture Macro</span>' : ''}</div>
+      <div style="font-size:0.66rem;color:#555;line-height:1.5;">${facts(e)}</div>${flagsHtml(e.flags)}${e.reasons.length ? `<div style="font-size:0.66rem;color:${e.color};">${e.reasons.join('; ')}</div>` : ''}</div>`;
+  };
+  const entryData = e => e ? { id: e.shot.id, name: e.shot.name, status: e.status, category: e.shot.category, box: e.shot.capture, ...heroExportRepro(e.shot, e.shot.category, e.shot.metrics), metrics: e.shot.metrics, reasons: e.reasons, macroCandidate: !!e.shot.macroCandidate, flags: e.flags, containment: e.shot.containment || null } : null;
+  const sheetData = rows.map(r => ({ subject: (r.l || r.r).shot.name, matchedBy: r.matchedBy, normalized: entryData(r.l), pixels: entryData(r.r) }));
+  const htmlRows = await Promise.all(rows.map(async r => `<div style="display:flex;gap:10px;margin-bottom:10px;">${await cell('NORMALIZED', r.l, 'Not suggested with normalized coordinates.')}${await cell('PIXELS', r.r, 'Not suggested with pixel coordinates.')}</div>`));
+  const count = (E) => `Vision returned ${E.plan.all.length + E.plan.excluded.length} — ${E.plan.recommended.length} recommended, ${E.plan.available.length} available, ${E.plan.excluded.length} excluded`;
+
+  const overlay = document.createElement('div');
+  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.85);z-index:9999;overflow:auto;padding:16px;';
+  overlay.innerHTML = `<div style="background:#f6f3ee;border-radius:6px;padding:14px;max-width:1100px;margin:0 auto;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;"><div style="font-weight:700;">Hero Shot detector comparison — normalized (left) vs pixel (right) coordinates, identical Phase 1c logic (crop previews only, nothing generated)</div>
+    <button class="btn btn-ghost btn-sm" id="hero-compare-close">Close</button></div>
+    <div style="font-size:0.72rem;color:#555;margin:4px 0 4px;">Normalized: ${count(L)}<br>Pixels: ${count(R)}</div>
+    <div style="font-size:0.72rem;color:#555;margin:0 0 10px;">Detector — normalized: ${detLine(det.normalized)} · pixels: ${detLine(det.pixels)} · magenta box = Vision's subject box</div>${warn ? `<div style="font-size:0.74rem;color:#a03030;font-weight:600;margin:0 0 10px;">${warn}</div>` : ''}
+    ${htmlRows.join('') || '<div style="font-size:0.8rem;color:#777;">Nothing to compare.</div>'}</div>`;
+  document.body.appendChild(overlay);
+  overlay.querySelector('#hero-compare-close').onclick = () => document.body.removeChild(overlay);
+  const bar = document.createElement('div');
+  bar.style.cssText = 'display:flex;gap:8px;margin:0 0 10px;';
+  bar.innerHTML = '<button class="btn btn-outline btn-sm" id="hero-compare-png">Download sheet (PNG)</button><button class="btn btn-outline btn-sm" id="hero-compare-json">Download data (JSON)</button>';
+  overlay.firstElementChild.insertBefore(bar, overlay.firstElementChild.children[3] || null);
+  const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+  const save = (href, name) => { const a = document.createElement('a'); a.href = href; a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
+  overlay.querySelector('#hero-compare-json').onclick = () => {
+    const blob = new Blob([JSON.stringify({ mode: 'detector', photo: size, generated: new Date().toISOString(), visionReturned: { normalized: L.plan.all.length + L.plan.excluded.length, pixels: R.plan.all.length + R.plan.excluded.length },
+      detector: det, detectorWarning: warn || null, algorithm: heroExportAlgorithm(), thresholds: { diagnostics: HeroFraming.DIAG, containment: HeroFraming.VERSION.containment }, unmatched: { normalized: match.onlyCur.length, pixels: match.onlyProp.length }, rows: sheetData }, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob); save(url, `Hero-detector-compare-${stamp}.json`); setTimeout(() => URL.revokeObjectURL(url), 2000);
+  };
+  overlay.querySelector('#hero-compare-png').onclick = async () => {
+    try {
+      const load = src => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = src; });
+      const CW = 560, CH = 373, PAD = 16, TXT = 150, ROWH = CH + TXT + PAD, HEAD = 86;
+      const canvas = document.createElement('canvas');
+      canvas.width = PAD * 3 + CW * 2; canvas.height = HEAD + sheetData.length * ROWH + PAD;
+      const g = canvas.getContext('2d');
+      g.fillStyle = '#f6f3ee'; g.fillRect(0, 0, canvas.width, canvas.height);
+      g.fillStyle = '#222'; g.font = 'bold 20px sans-serif';
+      g.fillText('Hero Shot detector comparison — normalized (left) vs pixel (right) coordinates', PAD, 28);
+      g.font = '14px sans-serif'; g.fillStyle = '#555';
+      g.fillText(`Source ${size.w}×${size.h}px · normalized: ${count(L)}`, PAD, 50);
+      g.fillText(`pixels: ${count(R)}`, PAD, 68);
+      g.font = '12px sans-serif'; g.fillStyle = warn ? '#a03030' : '#555';
+      g.fillText(`Detector — normalized: ${detLine(det.normalized)} · pixels: ${detLine(det.pixels)}${warn ? ' · WARNING: ' + warn : ''}`, PAD, 83);
+      const wrap = (text, x, y, maxW, lh, color) => {
+        g.fillStyle = color; g.font = '13px sans-serif';
+        let line = '';
+        text.split(/\s+/).forEach(w => { const t = line ? line + ' ' + w : w; if (g.measureText(t).width > maxW && line) { g.fillText(line, x, y); y += lh; line = w; } else line = t; });
+        if (line) g.fillText(line, x, y); return y + lh;
+      };
+      for (let i = 0; i < sheetData.length; i++) {
+        const y0 = HEAD + 10 + i * ROWH;
+        for (const [side, label, x0] of [['normalized', 'NORMALIZED', PAD], ['pixels', 'PIXELS', PAD * 2 + CW]]) {
+          const e = sheetData[i][side], x = x0;
+          const edge = e ? COLORS[e.status] : '#cccccc';
+          g.fillStyle = '#fff'; g.fillRect(x, y0, CW, CH + TXT); g.strokeStyle = edge; g.lineWidth = 2; g.strokeRect(x, y0, CW, CH + TXT);
+          g.fillStyle = '#555'; g.font = 'bold 12px sans-serif'; g.fillText(label + (e ? ' — ' + e.status : ''), x + 8, y0 + 16);
+          if (!e) { g.fillStyle = '#999'; g.font = '14px sans-serif'; g.fillText('Not suggested with ' + side + ' coordinates.', x + 8, y0 + 50); continue; }
+          const im = await load(await crop(e.box));
+          const ix = x + 4, iy = y0 + 22, iw = CW - 8, ih = CH - 26;
+          g.drawImage(im, ix, iy, iw, ih);
+          const sb = HeroFraming.cleanBox(e.subject_bbox);
+          if (sb) { g.strokeStyle = '#d0189a'; g.lineWidth = 2; g.save(); g.beginPath(); g.rect(ix, iy, iw, ih); g.clip();
+            g.strokeRect(ix + (sb.x - e.box.x) / e.box.w * iw, iy + (sb.y - e.box.y) / e.box.h * ih, sb.w / e.box.w * iw, sb.h / e.box.h * ih); g.restore(); }
+          let ty = y0 + CH + 12;
+          g.fillStyle = '#222'; g.font = 'bold 14px sans-serif'; g.fillText(`${e.id}. ${e.name}${e.macroCandidate ? ' · possible future Fixture Macro' : ''}`, x + 8, ty); ty += 17;
+          const m = e.metrics;
+          ty = wrap(`${e.category} · ${m.capturePx.w}×${m.capturePx.h}px · ${pct(m.sourceUsedPct)} of source · prominence ${pct(m.subjectAreaShare)}` + (m.visualProminence == null ? '' : ` (subject itself ${pct(m.visualProminence)}, fill ${pct(m.subjectFill)})`) + (sb ? ` · subject box x ${pct(sb.x)} y ${pct(sb.y)} w ${pct(sb.w)} h ${pct(sb.h)}` : ''), x + 8, ty, CW - 16, 16, '#555');
+          if (e.flags.length) ty = wrap(flagsText(e.flags), x + 8, ty, CW - 16, 16, '#8a4b00');
+          if (e.reasons.length) wrap(e.reasons.join('; '), x + 8, ty, CW - 16, 16, edge);
+        }
+      }
+      canvas.toBlob(b => { const url = URL.createObjectURL(b); save(url, `Hero-detector-compare-${stamp}.png`); setTimeout(() => URL.revokeObjectURL(url), 2000); }, 'image/png');
     } catch (err) { showToast('Could not build the sheet: ' + err.message, 'error'); }
   };
 }

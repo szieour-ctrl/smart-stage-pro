@@ -92,7 +92,10 @@ function pixelsToFractions(heroShots, w, h) {
 }
 
 function callClaudeVision(imageBase64, mimeType, apiKey, size, pixels, styleAdvice, v2) {
-  const shape = size && size.w > 0 && size.h > 0 ? `This photo is ${Math.round(size.w)}×${Math.round(size.h)} pixels. ` : "";
+  // In pixel mode the model must be told the size of the copy it is actually sent (the upload copy is smaller than the
+  // original), or the prompt contradicts itself: "this photo is 3000×2000" and, further down, "exactly 1536 wide".
+  const dims = pixels && pixels.w > 0 && pixels.h > 0 ? pixels : size;
+  const shape = dims && dims.w > 0 && dims.h > 0 ? `This photo is ${Math.round(dims.w)}×${Math.round(dims.h)} pixels. ` : "";
   // Only send rule_id + use_when to the model — not full camera_technique/disallow
   // text — so Claude's job is just "pick the right rule," not "transcribe a large
   // object verbatim." This is what was causing truncated/invalid JSON: asking for
@@ -287,6 +290,14 @@ async function detectCore({ imageBase64, mimeType, width, height, pixelBoxes, co
       if (m.width > 0 && m.height > 0) pixels = { w: m.width, h: m.height };
     } catch (e) { console.warn("detect-hero-shots: could not read image size for pixel mode:", e.message); }
   }
+  // The size of the image actually sent to Vision, recorded for the administrator's comparison export (normalized mode too).
+  let sentSize = pixels;
+  if (!sentSize && admin) {
+    try {
+      const m = await require("sharp")(Buffer.from(imageBase64, "base64")).metadata();
+      if (m.width > 0 && m.height > 0) sentSize = { w: m.width, h: m.height };
+    } catch (e) { console.warn("detect-hero-shots: could not read image size:", e.message); }
+  }
   // Phase 1 composition experiment: administrator only, and only when asked for.
   const v2 = !!(admin && composition === "v2");
   const result = await callClaudeVision(imageBase64, mimeType || "image/jpeg", apiKey, { w: width, h: height }, pixels, admin, v2);
@@ -315,6 +326,8 @@ async function detectCore({ imageBase64, mimeType, width, height, pixelBoxes, co
     parsed.hero_shots.map(s => ({ id: s.id, rule_id: s.rule_id, subject_key: s.subject_key, subject_bbox: s.subject_bbox, context_bbox: s.context_bbox, focal_point: s.focal_point, name: s.name, reason: s.reason, window_visible: s.window_visible, confidence: s.confidence }))
   ));
 
+  // What the model actually answered with, counted before the conversion (administrator comparison record).
+  const answeredInPixels = pixels ? parsed.hero_shots.filter(s => s && s.subject_bbox && "x1" in s.subject_bbox).length : 0;
   if (pixels) parsed.hero_shots = pixelsToFractions(parsed.hero_shots, pixels.w, pixels.h);
   parsed.hero_shots = gateWindowClaims(normalizeGeometry(parsed.hero_shots));
   parsed.hero_shots = enrichWithRuleData(parsed.hero_shots);
@@ -326,6 +339,22 @@ async function detectCore({ imageBase64, mimeType, width, height, pixelBoxes, co
     return out;
   });
   parsed.composition = v2 ? "v2" : "v1";
+  // Administrator only: which coordinate system this detection really used, so a comparison export can prove it.
+  if (admin) {
+    const n = parsed.hero_shots.length;
+    const used = pixels && answeredInPixels > 0 ? "pixels" : "normalized";
+    parsed.detector = {
+      requested: pixelBoxes ? "pixels" : "normalized",
+      used,
+      prompt: v2 ? "v2" : "v1",
+      imageSent: sentSize,
+      boxesAnsweredInPixels: answeredInPixels,
+      boxesAnsweredInFractions: pixels ? n - answeredInPixels : n,
+      note: pixelBoxes && !pixels ? "Pixel mode was requested but the image size could not be read, so normalized coordinates were used."
+        : pixels && answeredInPixels === 0 && n > 0 ? "Pixel mode was requested but the model answered in fractions."
+        : pixels && answeredInPixels < n ? `${n - answeredInPixels} of ${n} boxes came back as fractions.` : "",
+    };
+  }
   parsed.usage = result.usage || null;
   console.log(`HERO_DETECT_USAGE ${JSON.stringify(parsed.usage)}`);
   console.log(`detect-hero-shots: ${parsed.hero_shots.length} shots suggested for ${parsed.room_type}`);

@@ -1,0 +1,533 @@
+{
+  "photo": {
+    "w": 3000,
+    "h": 2000
+  },
+  "generated": "2026-12-16T16:45:52.329Z",
+  "currentShots": 6,
+  "visionReturned": 6,
+  "rows": [
+    {
+      "subject": "Dining Nook to Family Room Open Plan",
+      "current": {
+        "id": 1,
+        "name": "Dining Nook to Family Room Open Plan",
+        "category": "environmental",
+        "box": {
+          "x": 0,
+          "y": 0,
+          "w": 1,
+          "h": 1
+        },
+        "metrics": {
+          "profile": "legacy",
+          "visionSubject": {
+            "x": 0.08,
+            "y": 0.25,
+            "w": 0.88,
+            "h": 0.7
+          },
+          "visionContext": {
+            "x": 0,
+            "y": 0.1,
+            "w": 1,
+            "h": 0.9
+          },
+          "finalCapture": {
+            "x": 0,
+            "y": 0,
+            "w": 1,
+            "h": 1
+          },
+          "capturePx": {
+            "w": 3000,
+            "h": 2000
+          },
+          "subjectAreaShare": 0.616,
+          "subjectWidthShare": 0.88,
+          "subjectFill": null,
+          "visualProminence": null,
+          "sourceUsedPct": 1,
+          "subjectFits": true
+        },
+        "wouldFail": [
+          "uses 100% of the photo, so it repeats the original (limit 65%)"
+        ]
+      },
+      "proposed": {
+        "id": 2,
+        "name": "Iron & Glass Dining Set",
+        "status": "Recommended",
+        "category": "grouping",
+        "box": {
+          "x": 0.14,
+          "y": 0.28,
+          "w": 0.72,
+          "h": 0.72
+        },
+        "metrics": {
+          "profile": "grouping",
+          "visionSubject": {
+            "x": 0.18,
+            "y": 0.38,
+            "w": 0.6200000000000001,
+            "h": 0.57
+          },
+          "visionContext": null,
+          "finalCapture": {
+            "x": 0.14,
+            "y": 0.28,
+            "w": 0.72,
+            "h": 0.72
+          },
+          "capturePx": {
+            "w": 2160,
+            "h": 1440
+          },
+          "subjectAreaShare": 0.682,
+          "subjectWidthShare": 0.861,
+          "subjectFill": 0.6,
+          "visualProminence": 0.409,
+          "sourceUsedPct": 0.518,
+          "subjectFits": true
+        },
+        "reasons": [],
+        "macroCandidate": false
+      }
+    },
+    {
+      "subject": "Iron & Glass Dining Table Detail",
+      "current": {
+        "id": 2,
+        "name": "Iron & Glass Dining Table Detail",
+        "category": "grouping",
+        "box": {
+          "x": 0.07966666666666666,
+          "y": 0.159,
+          "w": 0.841,
+          "h": 0.841
+        },
+        "metrics": {
+          "profile": "legacy",
+          "visionSubject": {
+            "x": 0.18,
+            "y": 0.35,
+            "w": 0.6200000000000001,
+            "h": 0.6
+          },
+          "visionContext": {
+            "x": 0.1,
+            "y": 0.28,
+            "w": 0.75,
+            "h": 0.68
+          },
+          "finalCapture": {
+            "x": 0.07966666666666666,
+            "y": 0.159,
+            "w": 0.841,
+            "h": 0.841
+          },
+          "capturePx": {
+            "w": 2523,
+            "h": 1682
+          },
+          "subjectAreaShare": 0.526,
+          "subjectWidthShare": 0.737,
+          "subjectFill": null,
+          "visualProminence": null,
+          "sourceUsedPct": 0.707,
+          "subjectFits": true
+        },
+        "wouldFail": []
+      },
+      "proposed": {
+        "id": 1,
+        "name": "Dining Nook to Family Room Flow",
+        "status": "Excluded",
+        "category": "environmental",
+        "box": {
+          "x": 0.048,
+          "y": 0.048,
+          "w": 0.952,
+          "h": 0.952
+        },
+        "metrics": {
+          "profile": "environmental",
+          "visionSubject": {
+            "x": 0.18,
+            "y": 0.25,
+            "w": 0.8200000000000001,
+            "h": 0.65
+          },
+          "visionContext": null,
+          "finalCapture": {
+            "x": 0.048,
+            "y": 0.048,
+            "w": 0.952,
+            "h": 0.952
+          },
+          "capturePx": {
+            "w": 2856,
+            "h": 1904
+          },
+          "subjectAreaShare": 0.588,
+          "subjectWidthShare": 0.861,
+          "subjectFill": 0.65,
+          "visualProminence": 0.382,
+          "sourceUsedPct": 0.906,
+          "subjectFits": true
+        },
+        "reasons": [
+          "uses 91% of the photo — effectively the original"
+        ],
+        "macroCandidate": false
+      }
+    },
+    {
+      "subject": "Brushed Steel Pendant Light",
+      "current": {
+        "id": 3,
+        "name": "Brushed Steel Pendant Light",
+        "category": "feature",
+        "box": {
+          "x": 0.24,
+          "y": 0,
+          "w": 0.56,
+          "h": 0.56
+        },
+        "metrics": {
+          "profile": "legacy",
+          "visionSubject": {
+            "x": 0.38,
+            "y": 0,
+            "w": 0.24,
+            "h": 0.42
+          },
+          "visionContext": {
+            "x": 0.32,
+            "y": 0,
+            "w": 0.3499999999999999,
+            "h": 0.5
+          },
+          "finalCapture": {
+            "x": 0.24,
+            "y": 0,
+            "w": 0.56,
+            "h": 0.56
+          },
+          "capturePx": {
+            "w": 1680,
+            "h": 1120
+          },
+          "subjectAreaShare": 0.321,
+          "subjectWidthShare": 0.429,
+          "subjectFill": null,
+          "visualProminence": null,
+          "sourceUsedPct": 0.314,
+          "subjectFits": true
+        },
+        "wouldFail": []
+      },
+      "proposed": {
+        "id": 3,
+        "name": "Brushed Nickel Pendant Light",
+        "status": "Recommended",
+        "category": "feature",
+        "box": {
+          "x": 0.25666666666666665,
+          "y": 0,
+          "w": 0.487,
+          "h": 0.487
+        },
+        "metrics": {
+          "profile": "feature",
+          "visionSubject": {
+            "x": 0.37,
+            "y": 0,
+            "w": 0.26,
+            "h": 0.38
+          },
+          "visionContext": null,
+          "finalCapture": {
+            "x": 0.25666666666666665,
+            "y": 0,
+            "w": 0.487,
+            "h": 0.487
+          },
+          "capturePx": {
+            "w": 1461,
+            "h": 974
+          },
+          "subjectAreaShare": 0.417,
+          "subjectWidthShare": 0.534,
+          "subjectFill": 0.55,
+          "visualProminence": 0.229,
+          "sourceUsedPct": 0.237,
+          "subjectFits": true
+        },
+        "reasons": [],
+        "macroCandidate": true
+      }
+    },
+    {
+      "subject": "Garden View Through Breakfast Nook Windows",
+      "current": {
+        "id": 4,
+        "name": "Garden View Through Breakfast Nook Windows",
+        "category": "environmental",
+        "box": {
+          "x": 0,
+          "y": 0,
+          "w": 0.807,
+          "h": 0.807
+        },
+        "metrics": {
+          "profile": "legacy",
+          "visionSubject": {
+            "x": 0.02,
+            "y": 0.1,
+            "w": 0.52,
+            "h": 0.6
+          },
+          "visionContext": {
+            "x": 0,
+            "y": 0.08,
+            "w": 0.6,
+            "h": 0.72
+          },
+          "finalCapture": {
+            "x": 0,
+            "y": 0,
+            "w": 0.807,
+            "h": 0.807
+          },
+          "capturePx": {
+            "w": 2421,
+            "h": 1614
+          },
+          "subjectAreaShare": 0.479,
+          "subjectWidthShare": 0.644,
+          "subjectFill": null,
+          "visualProminence": null,
+          "sourceUsedPct": 0.651,
+          "subjectFits": true
+        },
+        "wouldFail": [
+          "uses 65% of the photo, so it repeats the original (limit 65%)"
+        ]
+      },
+      "proposed": {
+        "id": 4,
+        "name": "Window Wall with Pergola View",
+        "status": "Recommended",
+        "category": "environmental",
+        "box": {
+          "x": 0,
+          "y": 0.002,
+          "w": 0.696,
+          "h": 0.696
+        },
+        "metrics": {
+          "profile": "environmental",
+          "visionSubject": {
+            "x": 0.02,
+            "y": 0.08,
+            "w": 0.5,
+            "h": 0.6
+          },
+          "visionContext": null,
+          "finalCapture": {
+            "x": 0,
+            "y": 0.002,
+            "w": 0.696,
+            "h": 0.696
+          },
+          "capturePx": {
+            "w": 2088,
+            "h": 1392
+          },
+          "subjectAreaShare": 0.619,
+          "subjectWidthShare": 0.718,
+          "subjectFill": 0.62,
+          "visualProminence": 0.384,
+          "sourceUsedPct": 0.484,
+          "subjectFits": true
+        },
+        "reasons": [],
+        "macroCandidate": false
+      }
+    },
+    {
+      "subject": "Family Room Sofa & Built-In Grouping",
+      "current": {
+        "id": 5,
+        "name": "Family Room Sofa & Built-In Grouping",
+        "category": "grouping",
+        "box": {
+          "x": 0.238,
+          "y": 0.2,
+          "w": 0.762,
+          "h": 0.762
+        },
+        "metrics": {
+          "profile": "legacy",
+          "visionSubject": {
+            "x": 0.52,
+            "y": 0.35,
+            "w": 0.45999999999999996,
+            "h": 0.52
+          },
+          "visionContext": {
+            "x": 0.48,
+            "y": 0.2,
+            "w": 0.5,
+            "h": 0.6800000000000002
+          },
+          "finalCapture": {
+            "x": 0.238,
+            "y": 0.2,
+            "w": 0.762,
+            "h": 0.762
+          },
+          "capturePx": {
+            "w": 2286,
+            "h": 1524
+          },
+          "subjectAreaShare": 0.412,
+          "subjectWidthShare": 0.604,
+          "subjectFill": null,
+          "visualProminence": null,
+          "sourceUsedPct": 0.581,
+          "subjectFits": true
+        },
+        "wouldFail": []
+      },
+      "proposed": {
+        "id": 5,
+        "name": "Family Room Seating Grouping",
+        "status": "Recommended",
+        "category": "grouping",
+        "box": {
+          "x": 0.496,
+          "y": 0.336,
+          "w": 0.488,
+          "h": 0.488
+        },
+        "metrics": {
+          "profile": "grouping",
+          "visionSubject": {
+            "x": 0.55,
+            "y": 0.38,
+            "w": 0.4,
+            "h": 0.42000000000000004
+          },
+          "visionContext": null,
+          "finalCapture": {
+            "x": 0.496,
+            "y": 0.336,
+            "w": 0.488,
+            "h": 0.488
+          },
+          "capturePx": {
+            "w": 1464,
+            "h": 976
+          },
+          "subjectAreaShare": 0.705,
+          "subjectWidthShare": 0.82,
+          "subjectFill": 0.5,
+          "visualProminence": 0.353,
+          "sourceUsedPct": 0.238,
+          "subjectFits": true
+        },
+        "reasons": [],
+        "macroCandidate": false
+      }
+    },
+    {
+      "subject": "Ceiling Fan in Family Room",
+      "current": {
+        "id": 6,
+        "name": "Ceiling Fan in Family Room",
+        "category": "feature",
+        "box": {
+          "x": 0.547,
+          "y": 0,
+          "w": 0.426,
+          "h": 0.426
+        },
+        "metrics": {
+          "profile": "legacy",
+          "visionSubject": {
+            "x": 0.6,
+            "y": 0.08,
+            "w": 0.29999999999999993,
+            "h": 0.21999999999999997
+          },
+          "visionContext": {
+            "x": 0.55,
+            "y": 0.06,
+            "w": 0.38,
+            "h": 0.28
+          },
+          "finalCapture": {
+            "x": 0.547,
+            "y": 0,
+            "w": 0.426,
+            "h": 0.426
+          },
+          "capturePx": {
+            "w": 1278,
+            "h": 852
+          },
+          "subjectAreaShare": 0.364,
+          "subjectWidthShare": 0.704,
+          "subjectFill": null,
+          "visualProminence": null,
+          "sourceUsedPct": 0.181,
+          "subjectFits": true
+        },
+        "wouldFail": []
+      },
+      "proposed": {
+        "id": 6,
+        "name": "Ceiling Fan Detail",
+        "status": "Recommended",
+        "category": "feature",
+        "box": {
+          "x": 0.689,
+          "y": 0.069,
+          "w": 0.282,
+          "h": 0.282
+        },
+        "metrics": {
+          "profile": "feature",
+          "visionSubject": {
+            "x": 0.72,
+            "y": 0.1,
+            "w": 0.21999999999999997,
+            "h": 0.22
+          },
+          "visionContext": null,
+          "finalCapture": {
+            "x": 0.689,
+            "y": 0.069,
+            "w": 0.282,
+            "h": 0.282
+          },
+          "capturePx": {
+            "w": 846,
+            "h": 564
+          },
+          "subjectAreaShare": 0.609,
+          "subjectWidthShare": 0.78,
+          "subjectFill": 0.6,
+          "visualProminence": 0.365,
+          "sourceUsedPct": 0.08,
+          "subjectFits": true
+        },
+        "reasons": [],
+        "macroCandidate": true
+      }
+    }
+  ]
+}

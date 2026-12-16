@@ -30,6 +30,8 @@
   const PROFILES = {
     legacy:        { pad: SUBJECT_PAD, minWidth: AI_MIN_WIDTH, widen: CONTEXT_WIDEN_LIMIT, useContext: true },
     environmental: { pad: 0.08, minWidth: 0.45, widen: 1.25, useContext: false, minProminence: 0.30, maxSourceUse: 0.80, minCapturePx: 1000 },
+    // Furniture groupings and dining sets (R08, R09): a zone, framed more tightly than a whole-room shot.
+    grouping:      { pad: 0.08, minWidth: 0.22, widen: 1.0,  useContext: false, minProminence: 0.25, maxSourceUse: 0.80, minCapturePx: 700 },
     feature:       { pad: 0.14, minWidth: 0.18, widen: 1.0,  useContext: false, minProminence: 0.15, maxSourceUse: 0.60, minCapturePx: 700 },
     // Reserved for the future Hero Fixture Macro category (faucets, hardware, finishes). Defined so the framing code is ready for it;
     // nothing selects it yet — categoryFor() never returns "macro" while `enabled` is false.
@@ -38,13 +40,18 @@
 
   // Which framing profile a shot gets. Decided from the rule Vision matched, not from anything Vision says about itself.
   const ENVIRONMENTAL_RULES = ['R01_ROOM_MASTER_HERO', 'R02_OPEN_PLAN_LIFESTYLE_HERO', 'R03_FOREGROUND_DEPTH_HERO',
-    'R08_FURNITURE_GROUPING_HERO', 'R09_DINING_TABLE_HERO', 'R12_INDOOR_OUTDOOR_CONNECTION_HERO'];
+    'R12_INDOOR_OUTDOOR_CONNECTION_HERO'];
+  const GROUPING_RULES = ['R08_FURNITURE_GROUPING_HERO', 'R09_DINING_TABLE_HERO'];
+  // Rules whose small, close shots are candidates for the future Hero Fixture Macro category. Only labelled for now.
+  const MACRO_CANDIDATE_RULES = ['R06_SINK_HERO', 'R11_FIXTURE_DETAIL'];
   function categoryFor(shot) {
     const c = shot && shot.category;
     if (c === 'macro' && PROFILES.macro.enabled) return 'macro';
-    if (c === 'environmental' || c === 'feature') return c;
-    return ENVIRONMENTAL_RULES.includes(shot && shot.rule_id) ? 'environmental' : 'feature';
+    if (c === 'environmental' || c === 'feature' || c === 'grouping') return c;
+    const rule = shot && shot.rule_id;
+    return ENVIRONMENTAL_RULES.includes(rule) ? 'environmental' : GROUPING_RULES.includes(rule) ? 'grouping' : 'feature';
   }
+  const isMacroCandidate = shot => MACRO_CANDIDATE_RULES.includes(shot && shot.rule_id);
 
   const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
 
@@ -145,25 +152,38 @@
     return { pass: reasons.length === 0, reasons };
   }
 
-  // Phase 1 composition plan: frame every shot with its own category profile, record the numbers, then keep only
-  // the worthwhile and distinct ones. Nothing is hidden silently — `dropped` carries each reason.
+  // Phase 1 composition plan: frame every shot with its own category profile and record the numbers, then sort each into
+  //   recommended — preselected in the Selector
+  //   available   — marginal but possibly useful: shown, NOT preselected, open to manual selection and Refine Composition
+  //   excluded    — effectively the whole source, or a near-identical repeat of another shot: not offered at all
+  // `all` is recommended + available in the order Vision gave them. Every reason is carried, nothing is hidden silently.
+  const FULL_SOURCE_USE = 0.90;     // a capture this large is the source photograph again
   function planComposition(shots, W, H) {
     const planned = shots.map(s => {
       const category = categoryFor(s);
       const ai = computeCapture(s, W, H, category);
-      return { ...s, category, capture: ai.box, metrics: ai.metrics, gate: prominenceGate(ai.metrics, category) };
+      return { ...s, category, capture: ai.box, metrics: ai.metrics, gate: prominenceGate(ai.metrics, category),
+        macroCandidate: isMacroCandidate(s) };
     });
-    const kept = [], dropped = [];
+    const excluded = [], live = [];
     planned.forEach(s => {
-      if (!s.gate.pass) dropped.push({ shot: s, reasons: s.gate.reasons });
+      if (s.metrics.sourceUsedPct > FULL_SOURCE_USE) excluded.push({ shot: s, reasons: [`uses ${Math.round(s.metrics.sourceUsedPct * 100)}% of the photo — effectively the original`] });
+      else live.push(s);
+    });
+    // Near-identical: frames that give the same photograph. Weaker overlaps stay available, just not preselected.
+    const kept = [], similarTo = {};
+    live.forEach(s => {
+      const twin = kept.find(t => overlap(s.capture, t.capture).iou >= SAME_PHOTO_IOU);
+      if (twin) excluded.push({ shot: s, reasons: [`near-identical to shot ${twin.id}`] });
       else kept.push(s);
     });
-    const similar = findSimilar(kept);
-    const distinct = kept.filter(s => {
-      if (similar[s.id]) { dropped.push({ shot: s, reasons: [`too similar to shot ${similar[s.id]}`] }); return false; }
-      return true;
+    const alike = findSimilar(kept);
+    const all = kept.map(s => {
+      const reasons = [...s.gate.reasons];
+      if (alike[s.id]) reasons.push(`similar to shot ${alike[s.id]}`);
+      return { ...s, tier: reasons.length ? 'available' : 'recommended', reasons };
     });
-    return { kept: distinct, dropped };
+    return { all, recommended: all.filter(s => s.tier === 'recommended'), available: all.filter(s => s.tier === 'available'), excluded };
   }
 
   // Manual adjustment. Sizes stay 3:2 and inside the image.
@@ -215,5 +235,5 @@
     return out;
   }
 
-  return { PROFILES, categoryFor, captureMetrics, prominenceGate, planComposition, cleanBox, computeCapture, moveBox, resizeBox, setZoom, zoomOf, maxZoom, overlap, contains, toPixels, findSimilar };
+  return { PROFILES, categoryFor, isMacroCandidate, FULL_SOURCE_USE, captureMetrics, prominenceGate, planComposition, cleanBox, computeCapture, moveBox, resizeBox, setZoom, zoomOf, maxZoom, overlap, contains, toPixels, findSimilar };
 });

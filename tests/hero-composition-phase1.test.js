@@ -177,3 +177,12 @@ test("Vision v2: individual architectural features and a subject_fill estimate; 
   assert.match(det, /"subject_fill": <0-1>/);
   assert.strictEqual((det.match(/callClaudeVision\(/g) || []).length, 2); // definition + the one call in detectCore
 });
+
+test("the compare sheet can be downloaded as a PNG and its numbers as JSON, entirely in the browser", () => {
+  const fn = html.slice(html.indexOf("async function showHeroCompare"), html.indexOf("// Keeps what Vision saw"));
+  assert.match(fn, /Download sheet \(PNG\)/);
+  assert.match(fn, /Download data \(JSON\)/);
+  assert.match(fn, /Hero-composition-compare-\$\{stamp\}\.png/);
+  assert.match(fn, /canvas\.toBlob/);
+  assert.doesNotMatch(fn, /fetch\(|callStageAPI|debit-credit|stage-openai/);
+});

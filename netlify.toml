@@ -153,6 +153,10 @@
 [functions."detect-hero-shots"]
   timeout = 60
 
+# Dec 15, 2026: administrator's detection with the photographic-style fields runs here (a synchronous call hit the 26 s cap).
+[functions."detect-hero-shots-background"]
+  timeout = 300
+
 [functions."serve-image"]
   timeout = 10
 

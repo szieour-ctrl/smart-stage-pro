@@ -5803,16 +5803,33 @@ async function openHeroShotMapModal(roomId, reanalyze) {
     size = await heroImageSize(sourceClean);
     // Coordinates come back as fractions, so a smaller upload copy is safe.
     const upload = await compressImageForUpload(sourceClean, 'image/jpeg');
-    const res = await fetch('/.netlify/functions/detect-hero-shots', {
-      method: 'POST',
-      headers: authJsonHeaders(),
-      // ?heroDetect=pixels is the admin comparison: boxes as pixel corners on the exact image sent. Ignored for non-admins.
-      body: JSON.stringify({ imageBase64: upload.base64, mimeType: upload.mimeType, width: size.w, height: size.h,
-        pixelBoxes: new URLSearchParams(location.search).get('heroDetect') === 'pixels' }),
-    });
-    detection = await res.json();
-    if (!res.ok || !Array.isArray(detection.hero_shots)) {
-      throw new Error(detection.error || 'Detection failed');
+    const detectBody = { imageBase64: upload.base64, mimeType: upload.mimeType, width: size.w, height: size.h,
+      pixelBoxes: new URLSearchParams(location.search).get('heroDetect') === 'pixels' };
+    if (_heroAdminFlagValue) {
+      // Administrator: the detection (with the photographic-style fields) can run past Netlify's 26 s cap, so it
+      // runs in the background and this polls for it. Subscribers keep the single synchronous call below.
+      const startRes = await fetch('/.netlify/functions/detect-hero-shots', { method: 'POST', headers: authJsonHeaders(), body: JSON.stringify({ ...detectBody, async: true }) });
+      const started = await startRes.json().catch(() => ({}));
+      if (!startRes.ok || !started.jobId) throw new Error(started.error || 'Detection could not start');
+      detection = null;
+      for (let i = 0; i < 90 && !detection; i++) {
+        await new Promise(r => setTimeout(r, 2000));
+        const poll = await fetch('/.netlify/functions/detect-hero-shots?jobId=' + encodeURIComponent(started.jobId)).then(r => r.json()).catch(() => ({ status: 'pending' }));
+        if (poll.status === 'error') throw new Error(poll.error || 'Detection failed');
+        if (poll.status === 'done') detection = poll.result;
+      }
+      if (!detection) throw new Error('Detection timed out — please try again.');
+    } else {
+      const res = await fetch('/.netlify/functions/detect-hero-shots', {
+        method: 'POST',
+        headers: authJsonHeaders(),
+        // ?heroDetect=pixels is the admin comparison: boxes as pixel corners on the exact image sent. Ignored for non-admins.
+        body: JSON.stringify(detectBody),
+      });
+      detection = await res.json();
+      if (!res.ok || !Array.isArray(detection.hero_shots)) {
+        throw new Error(detection.error || 'Detection failed');
+      }
     }
   } catch (err) {
     showToast('Hero shot detection error: ' + err.message, 'error');

@@ -260,65 +260,117 @@ function gateWindowClaims(heroShots) {
   });
 }
 
+// The whole detection: one Claude Vision call, then geometry, window gate and rule data. Used by the synchronous
+// path (every subscriber) and by the administrator's background path.
+async function detectCore({ imageBase64, mimeType, width, height, pixelBoxes }, apiKey, admin) {
+  console.log(`detect-hero-shots: image ${Math.round(imageBase64.length/1024)}KB, calling Claude Vision`);
+  // Administrator-only experiments: pixel boxes and the photographic-style advice. Subscribers get the detector as before.
+  let pixels = null;
+  if (pixelBoxes && admin) {
+    try {
+      const m = await require("sharp")(Buffer.from(imageBase64, "base64")).metadata();
+      if (m.width > 0 && m.height > 0) pixels = { w: m.width, h: m.height };
+    } catch (e) { console.warn("detect-hero-shots: could not read image size for pixel mode:", e.message); }
+  }
+  const result = await callClaudeVision(imageBase64, mimeType || "image/jpeg", apiKey, { w: width, h: height }, pixels, admin);
+
+  const textBlock = result?.content?.find(b => b.type === "text");
+  if (!textBlock) throw new Error("No text content in Claude response");
+
+  const cleaned = textBlock.text.trim().replace(/^```json\s*/i, "").replace(/```\s*$/,"");
+  let parsed;
+  try {
+    parsed = JSON.parse(cleaned);
+  } catch (e) {
+    throw new Error("Claude did not return valid JSON: " + cleaned.slice(0, 200));
+  }
+
+  if (!Array.isArray(parsed.hero_shots)) {
+    throw new Error("Response missing hero_shots array");
+  }
+
+  // TEMP DEBUG (July 2026 — rule-mismatch investigation, remove once resolved):
+  // logs Claude's raw pre-enrichment picks so we can see exactly which rule_id
+  // it matched each shot to, alongside its own reason text and window_visible
+  // judgment, before the fixed catalog's composition/camera_technique gets
+  // bolted on and before the window-claim gate runs.
+  console.log("detect-hero-shots: RAW pre-enrichment picks:", JSON.stringify(
+    parsed.hero_shots.map(s => ({ id: s.id, rule_id: s.rule_id, subject_key: s.subject_key, subject_bbox: s.subject_bbox, context_bbox: s.context_bbox, focal_point: s.focal_point, name: s.name, reason: s.reason, window_visible: s.window_visible, confidence: s.confidence }))
+  ));
+
+  if (pixels) parsed.hero_shots = pixelsToFractions(parsed.hero_shots, pixels.w, pixels.h);
+  parsed.hero_shots = gateWindowClaims(normalizeGeometry(parsed.hero_shots));
+  parsed.hero_shots = enrichWithRuleData(parsed.hero_shots);
+
+  parsed.usage = result.usage || null;
+  console.log(`HERO_DETECT_USAGE ${JSON.stringify(parsed.usage)}`);
+  console.log(`detect-hero-shots: ${parsed.hero_shots.length} shots suggested for ${parsed.room_type}`);
+  return parsed;
+}
+
+// Netlify caps a synchronous function at 26 s, and a detection that also asks for the photographic-style fields can
+// run past it (HTTP 504, Dec 15, 2026). The administrator's detection therefore runs in the background:
+// POST {async:true} stores the photo and starts detect-hero-shots-background.js, GET ?jobId= polls for the result.
+const blobStore = () => {
+  const { getStore } = require("@netlify/blobs");
+  const siteID = process.env.SZREG_SITE_ID || process.env.NETLIFY_SITE_ID, token = process.env.NETLIFY_ACCESS_TOKEN;
+  if (!siteID || !token) throw new Error("Storage not configured");
+  return getStore({ name: "hero-detect-jobs", siteID, token });
+};
+
+function triggerDetectBackground(payload, siteUrl) {
+  const body = Buffer.from(JSON.stringify(payload));
+  const url = new URL(`${siteUrl}/.netlify/functions/detect-hero-shots-background`);
+  const headers = { "Content-Type": "application/json", "Content-Length": body.length };
+  if (process.env.INTERNAL_API_KEY) headers["x-internal-key"] = process.env.INTERNAL_API_KEY;
+  return new Promise((resolve, reject) => {
+    const req = https.request({ hostname: url.hostname, path: url.pathname, method: "POST", headers }, (res) => {
+      res.on("data", () => {}); res.on("end", () => resolve(res.statusCode));
+    });
+    req.on("error", reject); req.write(body); req.end();
+  });
+}
+
 exports.handler = async (event) => {
-  if (event.httpMethod !== "POST") return { statusCode: 405, body: "Method Not Allowed" };
   const headers = {
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Headers": "Content-Type, Authorization",
     "Content-Type": "application/json",
   };
+  // Polling for an administrator's background detection.
+  if (event.httpMethod === "GET") {
+    const jobId = event.queryStringParameters?.jobId;
+    if (!jobId || !/^hd-[a-z0-9-]+$/.test(jobId)) return { statusCode: 400, headers, body: JSON.stringify({ error: "Missing jobId" }) };
+    try {
+      const r = await blobStore().get(jobId, { type: "json" });
+      return { statusCode: 200, headers, body: JSON.stringify(r && r.status !== "processing" ? r : { status: "pending" }) };
+    } catch (err) {
+      return { statusCode: 200, headers, body: JSON.stringify({ status: "pending" }) };
+    }
+  }
+  if (event.httpMethod !== "POST") return { statusCode: 405, body: "Method Not Allowed" };
 
   try {
-    const { imageBase64, mimeType, width, height, pixelBoxes } = JSON.parse(event.body);
+    const input = JSON.parse(event.body);
+    const { imageBase64 } = input;
     if (!imageBase64) return { statusCode: 400, headers, body: JSON.stringify({ error: "Missing imageBase64" }) };
 
     const apiKey = process.env.ANTHROPIC_API_KEY;
     if (!apiKey) return { statusCode: 500, headers, body: JSON.stringify({ error: "ANTHROPIC_API_KEY not configured" }) };
 
-    console.log(`detect-hero-shots: image ${Math.round(imageBase64.length/1024)}KB, calling Claude Vision`);
-    // Admin-only comparison: pixel-coordinate boxes on the exact size of the image sent. Ignored for everyone else.
-    let pixels = null;
-    // Administrator-only experiments: pixel boxes and the photographic-style advice. Subscribers get the detector as before.
     const admin = await callerIsAdmin(event);
-    if (pixelBoxes && admin) {
-      try {
-        const m = await require("sharp")(Buffer.from(imageBase64, "base64")).metadata();
-        if (m.width > 0 && m.height > 0) pixels = { w: m.width, h: m.height };
-      } catch (e) { console.warn("detect-hero-shots: could not read image size for pixel mode:", e.message); }
-    }
-    const result = await callClaudeVision(imageBase64, mimeType || "image/jpeg", apiKey, { w: width, h: height }, pixels, admin);
-
-    const textBlock = result?.content?.find(b => b.type === "text");
-    if (!textBlock) throw new Error("No text content in Claude response");
-
-    const cleaned = textBlock.text.trim().replace(/^```json\s*/i, "").replace(/```\s*$/,"");
-    let parsed;
-    try {
-      parsed = JSON.parse(cleaned);
-    } catch (e) {
-      throw new Error("Claude did not return valid JSON: " + cleaned.slice(0, 200));
+    if (input.async && admin) {
+      const { selfBase } = require("./lib/self-dispatch-lib");
+      const siteUrl = selfBase(event, process.env.NETLIFY_URL || "https://smart-stage-pro.netlify.app");
+      const jobId = "hd-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
+      const store = blobStore();
+      await store.setJSON("in-" + jobId, { imageBase64, mimeType: input.mimeType, width: input.width, height: input.height, pixelBoxes: !!input.pixelBoxes });
+      const status = await triggerDetectBackground({ jobId }, siteUrl);
+      if (status !== 202) return { statusCode: 500, headers, body: JSON.stringify({ error: `Detection could not start (${status})` }) };
+      return { statusCode: 200, headers, body: JSON.stringify({ jobId }) };
     }
 
-    if (!Array.isArray(parsed.hero_shots)) {
-      throw new Error("Response missing hero_shots array");
-    }
-
-    // TEMP DEBUG (July 2026 — rule-mismatch investigation, remove once resolved):
-    // logs Claude's raw pre-enrichment picks so we can see exactly which rule_id
-    // it matched each shot to, alongside its own reason text and window_visible
-    // judgment, before the fixed catalog's composition/camera_technique gets
-    // bolted on and before the window-claim gate runs.
-    console.log("detect-hero-shots: RAW pre-enrichment picks:", JSON.stringify(
-      parsed.hero_shots.map(s => ({ id: s.id, rule_id: s.rule_id, subject_key: s.subject_key, subject_bbox: s.subject_bbox, context_bbox: s.context_bbox, focal_point: s.focal_point, name: s.name, reason: s.reason, window_visible: s.window_visible, confidence: s.confidence }))
-    ));
-
-    if (pixels) parsed.hero_shots = pixelsToFractions(parsed.hero_shots, pixels.w, pixels.h);
-    parsed.hero_shots = gateWindowClaims(normalizeGeometry(parsed.hero_shots));
-    parsed.hero_shots = enrichWithRuleData(parsed.hero_shots);
-
-    parsed.usage = result.usage || null;
-    console.log(`HERO_DETECT_USAGE ${JSON.stringify(parsed.usage)}`);
-    console.log(`detect-hero-shots: ${parsed.hero_shots.length} shots suggested for ${parsed.room_type}`);
+    const parsed = await detectCore(input, apiKey, admin);
     return { statusCode: 200, headers, body: JSON.stringify(parsed) };
 
   } catch (err) {
@@ -328,3 +380,5 @@ exports.handler = async (event) => {
 };
 
 exports._pixelsToFractions = pixelsToFractions; // tests
+exports._detectCore = detectCore;
+exports._blobStore = blobStore;

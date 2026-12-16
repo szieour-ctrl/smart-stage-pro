@@ -27,6 +27,7 @@ const { selfBase } = require("./lib/self-dispatch-lib");   // Nov 5, 2026: backg
 const sharp = require("sharp");
 const { withTvRule } = require("./lib/tv-screen-rule");
 const { STAGING_KINDS } = require("./lib/image-model");
+const { heroPromptFor } = require("./lib/hero-style");
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SERVICE_KEY  = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -235,7 +236,7 @@ exports.handler = async (event) => {
     if (dryRun) {
       const caller = await verifyJWT(event.headers?.authorization || event.headers?.Authorization);
       const dim = STAGING_KINDS.has(ctx && ctx.kind) ? LARGE_DIMS[0] : inputDimFor(caller && caller.id, ctx && ctx.kind, ctx);
-      return { statusCode: 200, headers, body: JSON.stringify({ dryRun: true, inputDim: dim }) };
+      return { statusCode: 200, headers, body: JSON.stringify({ dryRun: true, inputDim: dim, admin: isPlatformAdmin(caller && caller.id) }) };
     }
     if (!imageBase64)   return { statusCode: 400, headers, body: JSON.stringify({ error: "Missing imageBase64" }) };
     if (!stagingPrompt) return { statusCode: 400, headers, body: JSON.stringify({ error: "Missing stagingPrompt" }) };
@@ -284,16 +285,24 @@ exports.handler = async (event) => {
     const jobId = "oai-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
 
     const staging = STAGING_KINDS.has(kind);
-    // Dec 15, 2026: admin-only minimal Hero prompt comparison (?heroPrompt=minimal). Ignored for everyone else.
-    const heroMinimal = kind === "hero" && ctx && ctx.heroPrompt === "minimal" && isPlatformAdmin(userId);
-    const prompt = (heroMinimal ? "[[HERO_MINIMAL]]" : "") + (staging && VACANT_KINDS.has(kind) ? `${withOptionalProps(stagingPrompt)}\n\n${WALL_CONTROLS_RULE}\n\n${TV_COVER_RULE}` : stagingPrompt);
-    // Dec 15, 2026: admin-only minimal Hero prompt comparison (?heroPrompt=minimal). Ignored for everyone else.
+    // Administrator experiment (Dec 15, 2026, Sam's Hero Shot spec). For the platform admin only, a Hero Shot sends the
+    // new Standard prompt, or Editorial Depth of Field, built here (lib/hero-style.js) with no AB 723 header and no
+    // television line. Every other Hero Shot, and every other job, keeps the prompt the page sends, unchanged.
+    const heroExperiment = kind === "hero" && isPlatformAdmin(userId);
+    const heroDof = heroExperiment && ctx && ctx.heroStyle === "editorial_dof";
+    if (heroDof) console.log("stage-openai: hero photographic style editorial_dof");
+    const prompt = heroExperiment
+      ? heroPromptFor(heroDof ? "editorial_dof" : "standard", ctx && ctx.heroFocal)
+      : (staging && VACANT_KINDS.has(kind) ? `${withOptionalProps(stagingPrompt)}\n\n${WALL_CONTROLS_RULE}\n\n${TV_COVER_RULE}` : stagingPrompt);
     const payloadFor = (image) => ({
-      jobId, imageBase64: image.base64, mimeType: image.mimeType, stagingPrompt: withTvRule(prompt, kind),
+      jobId, imageBase64: image.base64, mimeType: image.mimeType, stagingPrompt: heroExperiment ? prompt : withTvRule(prompt, kind),
       quality: QUALITY,
+      heroExperiment: heroExperiment || undefined,
+      heroComplexity: (heroExperiment && ctx && ["low", "medium", "high"].includes(ctx.heroComplexity)) ? ctx.heroComplexity : undefined,
       userId, authed: !!userId, kind, projectId, imageKey,
     });
 
+    let heroSubmitted = null; // the exact image handed to the Hero renderer (after resizing and compression), for ?heroDebug=1
     let triggerStatus;
     let heroSentDim = null;   // longest side actually handed to the Hero renderer, for the test record
     const heroDim = kind === "hero" ? inputDimFor(userId, kind, ctx) : DEFAULT_INPUT_DIM;
@@ -312,7 +321,7 @@ exports.handler = async (event) => {
           triggerStatus = await triggerBackground(payloadFor(large), siteUrl);
           console.log(`Job ${jobId}: ${large.dim}px trigger status = ${triggerStatus}`);
           if (triggerStatus === 202) {
-            if (kind === "hero") heroSentDim = Math.max(large.width, large.height);
+            if (kind === "hero") { heroSentDim = Math.max(large.width, large.height); heroSubmitted = { base64: large.base64, width: large.width, height: large.height }; }
             break;
           }
         } catch (err) {
@@ -327,6 +336,7 @@ exports.handler = async (event) => {
       if (kind === "hero") {
         const m = await sharp(Buffer.from(readyBase64, "base64")).metadata().catch(() => ({}));
         heroSentDim = Math.max(m.width || 0, m.height || 0) || null;
+        heroSubmitted = { base64: readyBase64, width: m.width || null, height: m.height || null };
       }
 
       // Retry up to 3 times — Netlify background functions intermittently return 500
@@ -348,7 +358,10 @@ exports.handler = async (event) => {
       return { statusCode: 500, headers, body: JSON.stringify({ error: `Background function trigger failed after 3 attempts: ${triggerStatus}` }) };
     }
 
-    return { statusCode: 200, headers, body: JSON.stringify(heroSentDim ? { jobId, inputDim: heroSentDim } : { jobId }) };
+    const out = heroSentDim ? { jobId, inputDim: heroSentDim } : { jobId };
+    // ?heroDebug=1, admin only: return the image actually submitted, so the test view shows what the model received.
+    if (heroExperiment && ctx && ctx.heroDebug && heroSubmitted) out.submitted = heroSubmitted;
+    return { statusCode: 200, headers, body: JSON.stringify(out) };
 
   } catch (err) {
     console.error("stage-openai error:", err.message);

@@ -24,7 +24,7 @@
   .hr-btns{display:flex;flex-wrap:wrap;gap:8px;}
   .hr-btns button{min-height:40px;}`;
 
-  // opts: { src, title, box, aiBox, confirmLabel, onConfirm(box), onCancel() }
+  // opts: { src, title, box, aiBox, confirmLabel, styleChoice?: { value, recommended }, onConfirm(box, style), onCancel() }
   async function open(opts) {
     const F = root.HeroFraming;
     const img = new Image();
@@ -78,6 +78,18 @@
     img.alt = 'Staged photo';
     source.insertBefore(img, frameEl);
     q('[data-act=ok]').textContent = opts.confirmLabel || 'Use this framing';
+    // Optional photographic style (admin trial). Choosing one starts nothing; it only travels with the framing.
+    let style = opts.styleChoice ? opts.styleChoice.value || 'standard' : null;
+    if (opts.styleChoice) {
+      const rec = opts.styleChoice.recommended ? ' <span style="color:#b8860b;font-weight:600;">✦ AI Recommended</span>' : '';
+      const box = document.createElement('div');
+      box.style.cssText = 'font-size:.75rem;display:flex;flex-direction:column;gap:4px;';
+      box.innerHTML = '<div style="font-weight:600;">Photographic Style</div>' +
+        '<label style="display:flex;gap:6px;"><input type="radio" name="hr-style" value="standard"><span><b>Standard</b><br>Maintain natural photographic clarity throughout the image.</span></label>' +
+        '<label style="display:flex;gap:6px;"><input type="radio" name="hr-style" value="editorial_dof"><span><b>Editorial Depth of Field</b>' + rec + '<br>Keep the featured area sharp with subtle background softness.</span></label>';
+      box.querySelectorAll('input').forEach(i => { i.checked = i.value === style; i.onchange = () => { style = i.value; }; });
+      q('.hr-btns').parentNode.insertBefore(box, q('.hr-btns'));
+    }
 
     const maxZ = F.maxZoom(W, H);
     function render() {
@@ -151,7 +163,7 @@
       document.removeEventListener('keydown', onKey, true);
       root.removeEventListener('resize', render);
       overlay.remove();
-      if (confirmed) opts.onConfirm(box);
+      if (confirmed) opts.onConfirm(box, style);
       else if (opts.onCancel) opts.onCancel();
     }
     function onKey(e) {

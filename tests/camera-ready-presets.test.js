@@ -44,7 +44,7 @@ test("Camera Ready cards: badge, no staging revision, next-step buttons, no empt
   assert.match(html, /_lbRefineTab = room\.correctedOnly \? 'presets'/);
 });
 
-test("a crop the person refined wins over the AI description of the original box", () => {
+test("a crop the person refined wins over the AI description of the original box (subscriber prompt)", () => {
   assert.match(html, /const userAdjusted = !!\(shot\.framing\?\.userCapture \|\| shot\.framing\?\.userConfirmed\);/);
   assert.match(html, /The person chose this exact crop\. Render exactly/);
   assert.match(html, /Do not zoom in, re-frame, crop tighter/);
@@ -63,15 +63,17 @@ test("Use this framing always means render exactly this crop", () => {
   assert.match(html, /shot\.framing\?\.userCapture \|\| shot\.framing\?\.userConfirmed/);
 });
 
-test("admin-only minimal Hero prompt: short header, long header stays the default", () => {
+test("Administrator experiment: header-free prompt only for the platform admin; subscribers unchanged", () => {
   const bg = fs.readFileSync(path.join(__dirname, "../netlify/functions/hero-openai-background.js"), "utf8");
   const so = fs.readFileSync(path.join(__dirname, "../netlify/functions/stage-openai.js"), "utf8");
-  assert.match(bg, /HERO_MINIMAL_MARKER/);
-  assert.match(bg, /Duplicate this photograph exactly/);
-  assert.match(bg, /: HERO_HEADER \+ prompt/);
-  assert.match(so, /ctx\.heroPrompt === "minimal" && isPlatformAdmin\(userId\)/);
-  assert.match(so, /\(heroMinimal \? "\[\[HERO_MINIMAL\]\]" : ""\)/);
-  assert.match(html, /get\('heroPrompt'\) === 'minimal'/);
+  assert.match(bg, /IMMUTABLE LOCK/); // the subscriber header is still there
+  assert.match(bg, /const wrappedPrompt = experiment \? prompt : HERO_HEADER \+ prompt;/);
+  assert.match(bg, /experimentAllowed = !!heroExperiment && meta\.kind === "hero" && internalKeyOk\(event\) && meta\.authed && !!meta\.userId && adminIds\.includes\(meta\.userId\)/);
+  assert.match(bg, /HERO_RENDER_RECORD/);
+  assert.match(so, /const heroExperiment = kind === "hero" && isPlatformAdmin\(userId\);/);
+  assert.match(so, /stagingPrompt: heroExperiment \? prompt : withTvRule\(prompt, kind\)/);
+  assert.doesNotMatch(so, /heroMinimal|HERO_MINIMAL/);
+  assert.doesNotMatch(html, /heroPrompt\b/);
 });
 
 test("Selector button and dialog read Preview & Refine Composition", () => {
@@ -90,6 +92,36 @@ test("detector pixel boxes: admin-only, converted to fractions, fractions left a
   assert.deepStrictEqual(out[0].focal_point, { x: 0.5, y: 0.5 });
   assert.deepStrictEqual(out[1].subject_bbox, { x: 0.1, y: 0.2, w: 0.3, h: 0.3 });
   const src = fs.readFileSync(path.join(__dirname, "../netlify/functions/detect-hero-shots.js"), "utf8");
-  assert.match(src, /pixelBoxes && await callerIsAdmin\(event\)/);
+  assert.match(src, /const admin = await callerIsAdmin\(event\);\s*if \(pixelBoxes && admin\)/);
   assert.match(html, /get\('heroDetect'\) === 'pixels'/);
+});
+
+test("Use As-Is picker: separate Interior and Exterior drop-downs, Open Plan label, either one counts", () => {
+  assert.match(html, /class="uai-room"[^>]*>\$\{interiorOptionsHtml\}/);
+  assert.match(html, /class="uai-ext"[^>]*>\$\{exteriorOptionsHtml\}/);
+  assert.match(html, /Open Plan \(Kitchen \/ Dining \/ Living\) \|\| greatroom/);
+  assert.match(html, /\.uai-room\[data-id="\$\{id\}"\]`\)\?\.value \|\| document\.querySelector\(`#use-as-is-modal \.uai-ext/);
+});
+
+test("?heroDebug=1 shows the image the server actually submitted, falling back to the page crop", () => {
+  const so = fs.readFileSync(path.join(__dirname, "../netlify/functions/stage-openai.js"), "utf8");
+  assert.match(so, /if \(heroExperiment && ctx && ctx\.heroDebug && heroSubmitted\) out\.submitted = heroSubmitted;/);
+  assert.match(so, /heroSubmitted = \{ base64: large\.base64/);
+  assert.match(html, /sentCropBase64: result\.submitted \? result\.submitted\.base64 : cropBase64/);
+  assert.match(html, /after server resizing and compression/);
+  assert.match(html, /get\('heroDebug'\) === '1'/);
+});
+
+test("admin-only Hero complexity comparison (?heroComplexity=) changes complexity and nothing else", () => {
+  const so = fs.readFileSync(path.join(__dirname, "../netlify/functions/stage-openai.js"), "utf8");
+  assert.match(so, /heroExperiment && ctx && \["low", "medium", "high"\]\.includes\(ctx\.heroComplexity\)/);
+  assert.match(so, /quality: QUALITY,/);
+  assert.doesNotMatch(so + html, /heroQuality/);
+  assert.match(html, /heroCtx\.heroComplexity = askedComplexity/);
+  const { imageSettingsFor } = require("../netlify/functions/lib/image-model");
+  const env = { PLATFORM_ADMIN_USER_IDS: "a1" };
+  const job = { kind: "hero", userId: "a1", authed: true, internal: true };
+  assert.deepStrictEqual(imageSettingsFor(job, env), { model: "gpt-image-2.6-flare", complexity: "high" });
+  assert.strictEqual(imageSettingsFor({ ...job, complexityOverride: "medium" }, env).complexity, "medium");
+  assert.strictEqual(imageSettingsFor({ ...job, complexityOverride: "bogus" }, env).complexity, "high");
 });

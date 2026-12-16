@@ -1,0 +1,120 @@
+// Dec 14, 2026: Hero Shot photographic style (Editorial Depth of Field), platform admins only.
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert");
+const fs = require("fs");
+const path = require("path");
+const https = require("https");
+const { EventEmitter } = require("events");
+const sharp = require("sharp");
+
+Object.assign(process.env, {
+  SUPABASE_URL: "https://example.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "k",
+  PLATFORM_ADMIN_USER_IDS: "admin-1", INTERNAL_API_KEY: "shared",
+});
+const { handler } = require("../netlify/functions/stage-openai");
+const { STANDARD_PROMPT, editorialDofPrompt, heroPromptFor, cleanStyleAdvice } = require("../netlify/functions/lib/hero-style");
+const html = fs.readFileSync(path.join(__dirname, "../index.html"), "utf8");
+const refine = fs.readFileSync(path.join(__dirname, "../hero-refine.js"), "utf8");
+const detect = fs.readFileSync(path.join(__dirname, "../netlify/functions/detect-hero-shots.js"), "utf8");
+
+async function run({ user, ctx, dryRun }) {
+  const sent = [];
+  const real = https.request;
+  https.request = (options, cb) => {
+    const req = new EventEmitter();
+    let body = Buffer.alloc(0);
+    req.write = (b) => { body = Buffer.concat([body, Buffer.from(b)]); };
+    req.setTimeout = () => {}; req.destroy = () => {};
+    req.end = () => setImmediate(() => {
+      const res = new EventEmitter();
+      const auth = options.path === "/auth/v1/user";
+      res.statusCode = auth ? 200 : 202;
+      if (!auth) sent.push(JSON.parse(body));
+      cb(res);
+      if (auth) res.emit("data", JSON.stringify({ id: user }));
+      res.emit("end");
+    });
+    return req;
+  };
+  try {
+    const image = await sharp({ create: { width: 900, height: 600, channels: 3, background: "#678" } }).jpeg().toBuffer();
+    const out = await handler({ httpMethod: "POST", headers: { authorization: "Bearer t" }, body: JSON.stringify(
+      dryRun ? { dryRun: true, ctx } : { imageBase64: image.toString("base64"), mimeType: "image/jpeg", stagingPrompt: "Render the crop.", ctx }) });
+    return { prompt: sent[0] && sent[0].stagingPrompt, body: JSON.parse(out.body) };
+  } finally { https.request = real; }
+}
+
+test("Standard and Editorial DOF prompts are exactly the approved wording", () => {
+  assert.ok(STANDARD_PROMPT.startsWith("Reproduce the supplied photograph exactly.\n\nPreserve the original framing, camera perspective,"));
+  assert.ok(STANDARD_PROMPT.endsWith("Maintain natural photographic sharpness and detail."));
+  assert.doesNotMatch(STANDARD_PROMPT, /AB 723|PRIMARY ROLE|Featured area/);
+  const d = editorialDofPrompt(null);
+  assert.ok(d.startsWith("Reproduce the supplied photograph exactly, changing\nonly the photographic depth of field."));
+  assert.match(d, /Keep the entire featured area in sharp focus,/);
+  assert.match(d, /Avoid pronounced blur, bokeh and isolated object focus\./);
+  assert.ok(d.endsWith("Do not force a visible blur effect."));
+  assert.doesNotMatch(d, /Duplicate|Featured area:|Background:/);
+  assert.strictEqual(heroPromptFor("standard"), STANDARD_PROMPT);
+  assert.strictEqual(heroPromptFor(undefined, { primary: "x" }), STANDARD_PROMPT);
+});
+
+test("focal lines are added only when Vision's descriptions are still reliable, and are trimmed", () => {
+  assert.doesNotMatch(editorialDofPrompt(null), /Featured area/);
+  const t = editorialDofPrompt({ primary: "Dining table and chairs", secondary: "Living room and yard" });
+  assert.match(t, /\nFeatured area: Dining table and chairs\nBackground: Living room and yard\n\nIf there is no meaningful background separation/);
+  assert.ok(editorialDofPrompt({ primary: "x".repeat(900) }).length < 1500);
+});
+
+test("Vision advice is cleaned: unknown values fall back to standard", () => {
+  assert.strictEqual(cleanStyleAdvice({}).recommended_photographic_style, "standard");
+  assert.strictEqual(cleanStyleAdvice({ recommended_photographic_style: "bokeh" }).recommended_photographic_style, "standard");
+  const a = cleanStyleAdvice({ recommended_photographic_style: "editorial_dof", primary_focal_area: " Dining  set ", recommendation_reason: "r" });
+  assert.deepStrictEqual([a.recommended_photographic_style, a.primary_focal_area, a.secondary_background], ["editorial_dof", "Dining set", null]);
+});
+
+test("the existing Vision request carries the new fields, with no second call", () => {
+  for (const f of ["recommended_style", "primary_focal_area", "secondary_background"]) assert.ok(detect.includes(f), f);
+  assert.strictEqual((detect.match(/api\.anthropic\.com/g) || []).length, 1);
+  assert.match(detect, /max_tokens: styleAdvice \? 4000 : 3000/);
+  assert.match(detect, /\(styleAdvice \? \(/); // style fields are asked for the administrator only
+});
+
+test("admin Hero Shot with the style gets the block and focal wording", async () => {
+  const { prompt } = await run({ user: "admin-1", ctx: { kind: "hero", heroStyle: "editorial_dof", heroFocal: { primary: "Dining set", secondary: "Yard" } } });
+  assert.match(prompt, /changing\s+only the photographic depth of field/);
+  assert.match(prompt, /Featured area: Dining set\nBackground: Yard/);
+  assert.doesNotMatch(prompt, /Render the crop|Duplicate this image/);
+});
+
+test("everyone else, and every other kind of job, is unchanged", async () => {
+  assert.doesNotMatch((await run({ user: "someone", ctx: { kind: "hero", heroStyle: "editorial_dof" } })).prompt, /changing\s+only the photographic depth of field/);
+  assert.doesNotMatch((await run({ user: "admin-1", ctx: { kind: "hero" } })).prompt, /changing\s+only the photographic depth of field/);
+  assert.doesNotMatch((await run({ user: "admin-1", ctx: { kind: "preset", heroStyle: "editorial_dof" } })).prompt, /changing\s+only the photographic depth of field/);
+  assert.doesNotMatch((await run({ user: "admin-1", ctx: { kind: "stage", heroStyle: "editorial_dof" } })).prompt, /changing\s+only the photographic depth of field/);
+});
+
+test("the dry run reports who is an admin and starts no job", async () => {
+  assert.strictEqual((await run({ user: "admin-1", ctx: { kind: "hero" }, dryRun: true })).body.admin, true);
+  assert.strictEqual((await run({ user: "someone", ctx: { kind: "hero" }, dryRun: true })).body.admin, false);
+});
+
+test("page: Standard is the default, the style is admin-only, and Generate Final is untouched", () => {
+  assert.match(html, /value="standard" \$\{on \? '' : 'checked'\}/);
+  assert.match(html, /if \(!_heroAdminFlagValue\) return '';/);
+  assert.match(html, /✦ AI Recommended/);
+  assert.match(html, /styleChoice: _heroAdminFlagValue/);
+  assert.match(refine, /Editorial Depth of Field/);
+  const a = html.indexOf("async function generateHeroShotFinal"), b = html.indexOf("\n}\n", a);
+  assert.doesNotMatch(html.slice(a, b), /photoStyle|heroStyle/);
+});
+
+test("subscribers keep the prompt the page sends; the experimental prompts are the administrator's only", async () => {
+  const sub = await run({ user: "someone", ctx: { kind: "hero", heroStyle: "editorial_dof" } });
+  assert.match(sub.prompt, /Render the crop\./);
+  assert.ok(sub.prompt.endsWith("Render the crop.") || /television/i.test(sub.prompt));
+  assert.doesNotMatch(sub.prompt, /Reproduce the supplied photograph exactly/);
+  const adm = (await run({ user: "admin-1", ctx: { kind: "hero" } })).prompt;
+  assert.strictEqual(adm, STANDARD_PROMPT);
+  assert.doesNotMatch(adm, /Render the crop|television/i);
+});

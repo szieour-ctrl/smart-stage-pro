@@ -3022,14 +3022,19 @@ function openUseAsIsPicker() {
   if (!photos.length) { showToast('Upload photos first.', 'error'); return; }
   document.getElementById('use-as-is-modal')?.remove();
   const optHtml = list => list.filter(v => !v.startsWith('──')).map(v => `<option value="${escHtml(v)}">${escHtml(v.split(' || ')[0])}</option>`).join('');
-  const roomOptionsHtml = `<option value="">Label this room…</option>` +
-    `<optgroup label="Interior">${optHtml(SINGLE_ROOM_OPTIONS.filter(v => !v.endsWith('|| __fp__')))}</optgroup>` +
-    `<optgroup label="Exterior">${optHtml(EXTERIOR_ROOM_OPTIONS)}</optgroup>`;
+  // Dec 15, 2026 (Sam): interior and exterior labels are two separate drop-downs, and Open Plan is a label.
+  // Open Plan is read as a great room by the Presets (these photos are not staged, so no zone logic applies).
+  const interiorOptionsHtml = `<option value="">Interior room…</option>` +
+    optHtml(["Open Plan (Kitchen / Dining / Living) || greatroom", ...SINGLE_ROOM_OPTIONS.filter(v => !v.endsWith('|| __fp__'))]);
+  const exteriorOptionsHtml = `<option value="">Exterior area…</option>` + optHtml(EXTERIOR_ROOM_OPTIONS);
   const rows = photos.map(o => `<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #eee;">
       <input type="checkbox" class="uai-check" data-id="${o.id}" />
       <img src="${o.dataUrl}" style="width:64px;height:48px;object-fit:cover;border-radius:3px;" />
       <div style="flex:1;font-size:0.8rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(o.name)}</div>
-      <select class="uai-room" data-id="${o.id}" style="font-size:0.78rem;max-width:190px;">${roomOptionsHtml}</select>
+      <div style="display:flex;flex-direction:column;gap:4px;">
+        <select class="uai-room" data-id="${o.id}" onchange="if(this.value){this.parentNode.querySelector('.uai-ext').value='';}" style="font-size:0.78rem;max-width:190px;">${interiorOptionsHtml}</select>
+        <select class="uai-ext" data-id="${o.id}" onchange="if(this.value){this.parentNode.querySelector('.uai-room').value='';}" style="font-size:0.78rem;max-width:190px;">${exteriorOptionsHtml}</select>
+      </div>
     </div>`).join('');
   const m = document.createElement('div');
   m.id = 'use-as-is-modal';
@@ -3058,15 +3063,16 @@ function openCameraReadyPresets(roomId, kind) {
 function launchUseAsIs() {
   const picks = [...document.querySelectorAll('#use-as-is-modal .uai-check:checked')].map(c => c.dataset.id);
   if (!picks.length) { showToast('Select at least one photo first.', 'error'); return; }
-  const unlabeled = picks.filter(id => !document.querySelector(`#use-as-is-modal .uai-room[data-id="${id}"]`)?.value);
+  const labelOf = id => document.querySelector(`#use-as-is-modal .uai-room[data-id="${id}"]`)?.value || document.querySelector(`#use-as-is-modal .uai-ext[data-id="${id}"]`)?.value || '';
+  const unlabeled = picks.filter(id => !labelOf(id));
   if (unlabeled.length) {
-    unlabeled.forEach(id => { const s = document.querySelector(`#use-as-is-modal .uai-room[data-id="${id}"]`); if (s) s.style.outline = '2px solid #a03030'; });
+    unlabeled.forEach(id => document.querySelectorAll(`#use-as-is-modal [data-id="${id}"].uai-room, #use-as-is-modal [data-id="${id}"].uai-ext`).forEach(s => { s.style.outline = '2px solid #a03030'; }));
     showToast('Label each selected photo with its room first.', 'error');
     return;
   }
   let count = 0;
   picks.forEach(id => {
-    const roomOpt = parseRoomOption(document.querySelector(`#use-as-is-modal .uai-room[data-id="${id}"]`).value);
+    const roomOpt = parseRoomOption(labelOf(id));
     const room = getOrCreateCorrectedOnlyRoom(id, roomOpt);
     if (!room) return;
     const orig = SESSION.originals.find(o => o.id === id);
@@ -4972,7 +4978,7 @@ async function callStageAPI(imageBase64, mimeType, prompt, quality, ctx) {
     if (d.code === 'UNAUTHORIZED' || d.code === 'DRAFT_LIMIT') { const e = new Error(d.error); e.code = d.code; throw e; }
     throw new Error('Staging failed to start: ' + (d.error || startRes.status));
   }
-  const { jobId, inputDim } = await startRes.json();
+  const { jobId, inputDim, submitted } = await startRes.json();
   if (!jobId) throw new Error('No jobId returned from staging dispatcher');
   console.log('Staging job fired:', jobId, `(${Math.round((readyBase64.length * 3) / 4 / 1024)}KB)`);
 
@@ -4989,7 +4995,7 @@ async function callStageAPI(imageBase64, mimeType, prompt, quality, ctx) {
         if (!result.stagedBase64) throw new Error('No image in completed job');
         const watermarked = await applyDraftWatermark(result.stagedBase64);
         // Return object with both — clean for Generate Final, watermarked for display
-        return { watermarked, clean: result.stagedBase64, inputDim };
+        return { watermarked, clean: result.stagedBase64, inputDim, submitted };
       }
       if (result.status === 'error') throw new Error('Staging error: ' + (result.error || 'unknown'));
       // status === 'pending' — keep polling
@@ -5782,6 +5788,7 @@ async function openHeroShotMapModal(roomId, reanalyze) {
   if (!room) return;
   const sourceClean = room.presetCleanBase64 || room.stagedCleanBase64 || room.stagedBase64;
   if (!sourceClean) { showToast('No staged draft found — stage this room first.', 'error'); return; }
+  await heroAdminFlag();
 
   // Reuse the last analysis of this exact image, so manual framing is not lost.
   if (!reanalyze && room.heroSelection && room.heroSelection.source === sourceClean) {
@@ -5820,6 +5827,25 @@ async function openHeroShotMapModal(roomId, reanalyze) {
   room.heroSelection = buildHeroSelection(room, sourceClean, detection, size);
   room.heroSelection.usage = detection.usage || null; // token counts, for cost records
   renderHeroShotMapUI(roomId, sourceClean, room.heroSelection);
+}
+
+// Platform-admin check for the Hero Shot photographic style trial. Asks the server, starts no generation.
+let _heroAdminPromise = null;
+let _heroAdminFlagValue = false;
+function heroAdminFlag() {
+  if (!_heroAdminPromise) {
+    _heroAdminPromise = fetch('/.netlify/functions/stage-openai', {
+      method: 'POST', headers: authJsonHeaders(), body: JSON.stringify({ dryRun: true, ctx: { kind: 'hero' } }),
+    }).then(r => r.json()).then(d => (_heroAdminFlagValue = d.admin === true)).catch(() => { _heroAdminPromise = null; return false; });
+  }
+  return _heroAdminPromise;
+}
+
+// Vision's focal wording is only used while the crop still holds Vision's subject box.
+function heroFocalFor(shot) {
+  const f = shot.framing;
+  if (!shot.primary_focal_area || !f || !HeroFraming.contains(shot.capture, f.vision.subject, f.imageW, f.imageH)) return null;
+  return { primary: shot.primary_focal_area, secondary: shot.secondary_background || '' };
 }
 
 function heroImageSize(base64) {
@@ -5881,6 +5907,16 @@ function heroFramingNote(shot) {
 }
 
 const _CAG_BOX_COLORS = ['#e94f37','#2a6bab','#3aa76d','#e0a800','#8a4fd1','#d15fa8','#4fb8d1','#c97b3a','#5f7fd1','#a3a83a'];
+
+// Photographic Style choice for one Selector row. Admin trial only. Standard is always the default.
+function heroStyleChoiceHtml(s) {
+  if (!_heroAdminFlagValue) return '';
+  const n = 'hero-style-' + s.id, on = s.photoStyle === 'editorial_dof';
+  const rec = s.recommended_photographic_style === 'editorial_dof' ? ' <span style="color:#b8860b;font-weight:600;">✦ AI Recommended</span>' : '';
+  return `<div style="margin-top:6px;font-size:0.72rem;"><div style="font-weight:600;">Photographic Style</div>
+    <label style="display:flex;gap:6px;margin-top:2px;"><input type="radio" name="${n}" value="standard" ${on ? '' : 'checked'}><span><b>Standard</b> — maintain natural photographic clarity throughout the image.</span></label>
+    <label style="display:flex;gap:6px;margin-top:2px;"><input type="radio" name="${n}" value="editorial_dof" ${on ? 'checked' : ''}><span><b>Editorial Depth of Field</b>${rec} — keep the featured area sharp with subtle background softness.</span></label></div>`;
+}
 
 function renderHeroShotMapUI(roomId, sourceClean, detection) {
   const shots = detection.shots;
@@ -5952,9 +5988,11 @@ function renderHeroShotMapUI(roomId, sourceClean, detection) {
         <div style="font-weight:600;font-size:0.85rem;">${s.id}. ${s.name} <span style="font-weight:400;font-size:0.7rem;color:var(--muted);">(${s.confidence})</span></div>
         <div style="font-size:0.72rem;color:var(--muted);">${s.reason}</div>
         ${similar[s.id] ? `<div style="font-size:0.7rem;color:#7a6000;">Similar to shot ${similar[s.id]} — tick it if you want both.</div>` : ''}
+        ${heroStyleChoiceHtml(s)}
         <div class="hero-framing-note" style="font-size:0.7rem;color:#7a6000;">${heroFramingNote(s)}</div>
       </span></label>
       <button type="button" class="btn btn-outline btn-sm hero-refine-btn" data-refine-id="${s.id}" style="margin-top:6px;">Preview &amp; Refine Composition</button>`;
+      row.querySelectorAll('input[name="hero-style-' + s.id + '"]').forEach(r => { r.onchange = () => { s.photoStyle = r.value; }; });
     row.querySelector('.hero-refine-btn').onclick = () => HeroRefine.open({
       src: 'data:image/jpeg;base64,' + sourceClean,
       title: s.name,
@@ -6076,6 +6114,7 @@ async function generateDraftCollage(roomId, sourceClean, selectedShots) {
     try {
       const cropBase64 = await cropHeroCapture(sourceClean, shot.capture);
 
+      const dofOn = _heroAdminFlagValue && shot.photoStyle === 'editorial_dof';
       const ct = shot.camera_technique || {};
       // PRECEDENCE FIX (July 2026 — rule-mismatch investigation): the rule catalog's
       // composition/camera_technique text is a FIXED, generic description tied to the
@@ -6115,18 +6154,24 @@ async function generateDraftCollage(roomId, sourceClean, selectedShots) {
 
       // ?heroInput=768 or 1024 is the controlled input-size comparison; the server honors it for platform admins only.
       const heroCtx = stageCtx('hero', roomId);
+      if (new URLSearchParams(location.search).get('heroDebug') === '1') heroCtx.heroDebug = true; // admin: server returns the image it submitted
       const askedDim = Number(new URLSearchParams(location.search).get('heroInput'));
       if (askedDim === 768 || askedDim === 1024) heroCtx.inputDim = askedDim;
-      // ?heroPrompt=minimal is the admin comparison: the short header plus "duplicate this image exactly".
-      const heroMinimal = new URLSearchParams(location.search).get('heroPrompt') === 'minimal';
-      if (heroMinimal) heroCtx.heroPrompt = 'minimal';
-      const result = await callStageAPI(cropBase64, 'image/jpeg', heroMinimal ? 'Duplicate this image exactly.' : groundedPrompt, 'low', heroCtx);
+      if (dofOn) { heroCtx.heroStyle = 'editorial_dof'; const fo = heroFocalFor(shot); if (fo) heroCtx.heroFocal = fo; }
+      // ?heroComplexity=low|medium|high is the admin complexity comparison. The server honors it for platform admins only.
+      const askedComplexity = new URLSearchParams(location.search).get('heroComplexity');
+      if (['low', 'medium', 'high'].includes(askedComplexity)) heroCtx.heroComplexity = askedComplexity;
+      const result = await callStageAPI(cropBase64, 'image/jpeg', groundedPrompt, 'low', heroCtx);
       if (!result) throw new Error('Draft rendering failed — no image returned');
 
       room.heroDetailShots[shot.id] = {
         ...room.heroDetailShots[shot.id],
         status: 'draft',
         draftBase64: result.clean,
+        // ?heroDebug=1 (admin): the image the server actually submitted, after resizing and compression. Without the
+        // server copy it falls back to the crop as the page cut it, before any server processing.
+        sentCropBase64: result.submitted ? result.submitted.base64 : cropBase64,
+        sentCropNote: result.submitted ? `Image submitted to the model (${result.submitted.width}×${result.submitted.height}, after server resizing and compression):` : 'Crop as cut by the page (before server resizing and compression; the server copy was not returned):',
         validation: { state: 'checking', issues: [] },
       };
       renderRoomQueue();
@@ -6182,8 +6227,10 @@ function refineAndRetryHeroShot(roomId, shotId) {
     box: shot.capture,
     aiBox: shot.framing.aiCapture,
     confirmLabel: 'Generate new draft (1 credit)',
-    onConfirm: box => {
+    styleChoice: _heroAdminFlagValue ? { value: shot.photoStyle || 'standard', recommended: shot.recommended_photographic_style === 'editorial_dof' } : null,
+    onConfirm: (box, style) => {
       const next = { ...shot, framing: { ...shot.framing } };
+      if (style) next.photoStyle = style;
       setHeroUserCapture(next, box);
       generateDraftCollage(roomId, shot.sourceClean, [next]);
     },
@@ -6209,6 +6256,13 @@ function openHeroShotPreview(roomId, shotId) {
   img.src = 'data:image/jpeg;base64,' + (isFinal ? shot.finalBase64 : shot.draftBase64);
   img.style.cssText = 'max-width:80vw;max-height:60vh;display:block;border-radius:4px;';
   imgWrap.appendChild(img);
+  // ?heroDebug=1: show the exact crop that was sent to the model, next to the draft.
+  if (shot.sentCropBase64 && new URLSearchParams(location.search).get('heroDebug') === '1') {
+    const dbg = document.createElement('div');
+    dbg.style.cssText = 'font-size:0.72rem;color:#555;text-align:center;';
+    dbg.innerHTML = (shot.sentCropNote || 'Crop sent to the model:') + '<br><img style="max-width:40vw;max-height:26vh;border:1px solid #ccc;border-radius:3px;margin-top:4px;" src="data:image/jpeg;base64,' + shot.sentCropBase64 + '">';
+    panel.appendChild(dbg);
+  }
 
   if (!isFinal) {
     const wm = document.createElement('div');
@@ -6220,7 +6274,7 @@ function openHeroShotPreview(roomId, shotId) {
 
   const info = document.createElement('div');
   info.style.cssText = 'font-size:0.78rem;color:var(--muted);text-align:center;max-width:500px;';
-  info.textContent = `${shot.name} — ${(shot.camera_technique||{}).composition || ''}`;
+  info.textContent = `${shot.name} — ${(shot.camera_technique||{}).composition || ''}` + (shot.photoStyle === 'editorial_dof' ? ' — Editorial Depth of Field' : '');
   panel.appendChild(info);
 
   if (!isFinal && shot.validation) {

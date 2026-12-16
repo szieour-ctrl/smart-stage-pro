@@ -28,7 +28,8 @@ function imageSettingsFor(job, env = process.env) {
   const staging = STAGING_KINDS.has(job.kind);
   const admins = clean(env.PLATFORM_ADMIN_USER_IDS).split(",").map((s) => s.trim()).filter(Boolean);
   const isAdmin = !!(job.internal && job.authed && job.userId && admins.includes(job.userId));
-  if (job.kind === "hero" && isAdmin) return { model: HERO_ADMIN_MODEL, complexity: HERO_ADMIN_COMPLEXITY };
+  // Admin-only complexity comparison (?heroComplexity=low|medium|high): the only setting that changes.
+  if (job.kind === "hero" && isAdmin) return { model: HERO_ADMIN_MODEL, complexity: COMPLEXITY.includes(job.complexityOverride) ? job.complexityOverride : HERO_ADMIN_COMPLEXITY };
   if (job.kind === "hero") model = clean(env.HERO_IMAGE_MODEL);
   else if (staging) {
     model = (isAdmin && clean(env.STAGE_ADMIN_IMAGE_MODEL)) || clean(env.OPENAI_IMAGE_MODEL) || DEFAULT_STAGING_MODEL;

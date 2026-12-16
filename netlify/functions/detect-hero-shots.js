@@ -21,6 +21,7 @@
 
 const HeroFraming = require("../../hero-framing");
 const https = require("https");
+const { cleanStyleAdvice } = require("./lib/hero-style");
 const { callerIsAdmin } = require("./lib/admin-check");
 
 // Condensed from Smart Stage PRO™ Hero Shot Photographer-Direction Rules v1.
@@ -90,7 +91,7 @@ function pixelsToFractions(heroShots, w, h) {
   });
 }
 
-function callClaudeVision(imageBase64, mimeType, apiKey, size, pixels) {
+function callClaudeVision(imageBase64, mimeType, apiKey, size, pixels, styleAdvice) {
   const shape = size && size.w > 0 && size.h > 0 ? `This photo is ${Math.round(size.w)}×${Math.round(size.h)} pixels. ` : "";
   // Only send rule_id + use_when to the model — not full camera_technique/disallow
   // text — so Claude's job is just "pick the right rule," not "transcribe a large
@@ -108,7 +109,7 @@ function callClaudeVision(imageBase64, mimeType, apiKey, size, pixels) {
     // (invented window/sink) already mitigated with the window_visible gate below.
     // Same escalation reasoning as declutter-prompt-background.js: real product-
     // quality stakes since this drives what GPT Image 2 actually renders.
-    max_tokens: 3000,
+    max_tokens: styleAdvice ? 4000 : 3000, // Dec 14, 2026: the photographic-style fields (administrator test only) need more room
     messages: [{
       role: "user",
       content: [
@@ -124,6 +125,14 @@ function callClaudeVision(imageBase64, mimeType, apiKey, size, pixels) {
           "- context_bbox: the subject plus the nearby architecture that makes it read well (built-ins, window frame, ceiling detail). Same as subject_bbox if nothing adds to it.\n" +
           "- focal_point: the single point inside the subject a viewer's eye should land on.\n" +
           shape + "The application frames each shot as a 3:2 LANDSCAPE photograph around subject_bbox, from the same viewpoint. A tall or very wide subject_bbox forces a wide frame in which the subject looks small, so box the part that identifies the subject (for a sliding door to a yard, the glass and the view through it, not floor-to-ceiling wall around it).\n\n" +
+          (styleAdvice ? (
+          "PHOTOGRAPHIC STYLE ADVICE — judge from the actual photo and how its areas relate in depth, not from the room type:\n" +
+          '- recommended_style: "editorial_dof" only when the featured area is a clear furniture grouping or zone that separates naturally from what lies beyond it (for example a dining set with a living area and a view behind it). Otherwise "standard". Wide whole-room shots, and close-ups of a single fixture or object, are "standard".\n' +
+          "- primary_focal_area: the complete featured area to keep sharp, in a few words.\n" +
+          "- secondary_background: what lies beyond it that could be gently soft, in a few words.\n" +
+          "- recommendation_reason: one short sentence.\n" +
+          "Keep primary_focal_area and secondary_background short, factual and limited to objects already visible in the photograph.\n\n"
+          ) : "") +
           "SHOT QUALITY — the subscriber will usually accept your suggestions without adjusting them:\n" +
           "- Each shot must stand on its own as a professionally composed photograph with a clear subject.\n" +
           "- Each shot must be meaningfully different from the others. Do not offer the same subject twice unless one is a wide view and the other a true close-up.\n" +
@@ -147,6 +156,12 @@ function callClaudeVision(imageBase64, mimeType, apiKey, size, pixels) {
             : '      "subject_bbox": { "x": <0-1>, "y": <0-1>, "w": <0-1>, "h": <0-1> },\n' +
               '      "context_bbox": { "x": <0-1>, "y": <0-1>, "w": <0-1>, "h": <0-1> },\n' +
               '      "focal_point": { "x": <0-1>, "y": <0-1> },\n') +
+          (styleAdvice ? (
+          '      "recommended_style": "editorial_dof" | "standard",\n' +
+          '      "primary_focal_area": "<few words>",\n' +
+          '      "secondary_background": "<few words>",\n' +
+          '      "recommendation_reason": "<one short sentence>",\n'
+          ) : "") +
           '      "window_visible": <true if a window is actually visible within this specific context_bbox, false otherwise — a forced explicit judgment, do not default to true>,\n' +
           '      "reason": "<one short sentence: what specific materials/colors/objects are visible in this crop>"\n' +
           "    }\n" +
@@ -199,7 +214,7 @@ function normalizeGeometry(heroShots) {
     const subject = HeroFraming.cleanBox(shot.subject_bbox) || HeroFraming.cleanBox(shot.bbox);
     if (!subject) return null;
     const context = HeroFraming.cleanBox(shot.context_bbox);
-    return { ...shot, bbox: subject, subject_bbox: subject, context_bbox: context };
+    return { ...shot, ...cleanStyleAdvice(shot), bbox: subject, subject_bbox: subject, context_bbox: context };
   }).filter(Boolean).map((shot, i) => ({ ...shot, id: i + 1 }));
 }
 
@@ -263,13 +278,15 @@ exports.handler = async (event) => {
     console.log(`detect-hero-shots: image ${Math.round(imageBase64.length/1024)}KB, calling Claude Vision`);
     // Admin-only comparison: pixel-coordinate boxes on the exact size of the image sent. Ignored for everyone else.
     let pixels = null;
-    if (pixelBoxes && await callerIsAdmin(event)) {
+    // Administrator-only experiments: pixel boxes and the photographic-style advice. Subscribers get the detector as before.
+    const admin = await callerIsAdmin(event);
+    if (pixelBoxes && admin) {
       try {
         const m = await require("sharp")(Buffer.from(imageBase64, "base64")).metadata();
         if (m.width > 0 && m.height > 0) pixels = { w: m.width, h: m.height };
       } catch (e) { console.warn("detect-hero-shots: could not read image size for pixel mode:", e.message); }
     }
-    const result = await callClaudeVision(imageBase64, mimeType || "image/jpeg", apiKey, { w: width, h: height }, pixels);
+    const result = await callClaudeVision(imageBase64, mimeType || "image/jpeg", apiKey, { w: width, h: height }, pixels, admin);
 
     const textBlock = result?.content?.find(b => b.type === "text");
     if (!textBlock) throw new Error("No text content in Claude response");

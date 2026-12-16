@@ -5914,8 +5914,8 @@ function heroStyleChoiceHtml(s) {
   const n = 'hero-style-' + s.id, on = s.photoStyle === 'editorial_dof';
   const rec = s.recommended_photographic_style === 'editorial_dof' ? ' <span style="color:#b8860b;font-weight:600;">✦ AI Recommended</span>' : '';
   return `<div style="margin-top:6px;font-size:0.72rem;"><div style="font-weight:600;">Photographic Style</div>
-    <label style="display:flex;gap:6px;margin-top:2px;"><input type="radio" name="${n}" value="standard" ${on ? '' : 'checked'}><span><b>Standard</b> — maintain photographic clarity throughout the composition.</span></label>
-    <label style="display:flex;gap:6px;margin-top:2px;"><input type="radio" name="${n}" value="editorial_dof" ${on ? 'checked' : ''}><span><b>Editorial Depth of Field</b>${rec} — keep the featured area sharp with subtle background softness for a professional editorial appearance.</span></label></div>`;
+    <label style="display:flex;gap:6px;margin-top:2px;"><input type="radio" name="${n}" value="standard" ${on ? '' : 'checked'}><span><b>Standard</b> — maintain natural photographic clarity throughout the image.</span></label>
+    <label style="display:flex;gap:6px;margin-top:2px;"><input type="radio" name="${n}" value="editorial_dof" ${on ? 'checked' : ''}><span><b>Editorial Depth of Field</b>${rec} — keep the featured area sharp with subtle background softness.</span></label></div>`;
 }
 
 function renderHeroShotMapUI(roomId, sourceClean, detection) {
@@ -6115,18 +6115,18 @@ async function generateDraftCollage(roomId, sourceClean, selectedShots) {
       const cropBase64 = await cropHeroCapture(sourceClean, shot.capture);
 
       const dofOn = _heroAdminFlagValue && shot.photoStyle === 'editorial_dof';
-      // Dec 15, 2026 (Sam): the cropped image is all the model needs. The Hero Shot prompt is the AB 723 header
-      // (added server-side) plus this one line. Depth of Field (admin) is a new generation: the server adds its block.
-      const groundedPrompt = 'Duplicate this image exactly.';
+      // Dec 15, 2026 (Sam's Hero Shot spec): the model gets the approved crop and the prompt the server builds for the
+      // chosen Photographic Style, nothing else. This text is only a placeholder for the dispatcher.
+      const groundedPrompt = 'Hero Shot'; // placeholder: the server builds the whole Hero prompt (lib/hero-style.js)
 
       // ?heroInput=768 or 1024 is the controlled input-size comparison; the server honors it for platform admins only.
       const heroCtx = stageCtx('hero', roomId);
       const askedDim = Number(new URLSearchParams(location.search).get('heroInput'));
       if (askedDim === 768 || askedDim === 1024) heroCtx.inputDim = askedDim;
       if (dofOn) { heroCtx.heroStyle = 'editorial_dof'; const fo = heroFocalFor(shot); if (fo) heroCtx.heroFocal = fo; }
-      // ?heroQuality=medium|high is the admin render-quality comparison (Hero Shots render at low quality for everyone else).
-      const askedQuality = new URLSearchParams(location.search).get('heroQuality');
-      if (askedQuality === 'medium' || askedQuality === 'high') heroCtx.heroQuality = askedQuality;
+      // ?heroComplexity=low|medium|high is the admin complexity comparison. The server honors it for platform admins only.
+      const askedComplexity = new URLSearchParams(location.search).get('heroComplexity');
+      if (['low', 'medium', 'high'].includes(askedComplexity)) heroCtx.heroComplexity = askedComplexity;
       const result = await callStageAPI(cropBase64, 'image/jpeg', groundedPrompt, 'low', heroCtx);
       if (!result) throw new Error('Draft rendering failed — no image returned');
 

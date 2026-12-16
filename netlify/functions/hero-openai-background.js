@@ -62,14 +62,8 @@ function internalKeyOk(event) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-// ✅ AB 723 COMPLIANCE HEADER — Prepended to every Hero Shot prompt sent to GPT.
-// Dec 15, 2026 (Sam): with the cropped image in hand the model needs very little. The whole Hero Shot prompt is
-// this header plus "Duplicate this image exactly." Depth of Field (admin) is a new generation and adds its own block.
-const HERO_HEADER = `You are producing a detail photograph of an already-finished room for a real estate listing, operating under California AB 723 §10140.6.
-
-PRIMARY ROLE: Photographic rendering ONLY. This is not a staging or decorating task.
-
-`;
+// Dec 15, 2026 (Sam's Hero Shot spec): no header of any kind is added here. stage-openai.js builds the complete Hero
+// prompt (lib/hero-style.js) and it goes to the model exactly as built, with the approved crop.
 
 function buildOpenAIMultipart(imageBuffer, imageMime, prompt, quality, size, settings) {
   const boundary = "----OAIBoundary" + Math.random().toString(36).slice(2);
@@ -109,7 +103,7 @@ async function callOpenAI(imageBase64, mimeType, prompt, apiKey, quality, settin
   console.log(`OpenAI: prompt ${prompt.length} chars, image ${Math.round(rawBuffer.length/1024)}KB → PNG ${Math.round(imageBuffer.length/1024)}KB quality=${quality||"low"} size=${outputSize} input=${w}x${h}`);
   
   // ✅ LOCATION 4: Wrap prompt with AB 723 header
-  const wrappedPrompt = HERO_HEADER + prompt;
+  const wrappedPrompt = prompt;
   
   const { body, boundary } = buildOpenAIMultipart(imageBuffer, "image/png", wrappedPrompt, quality, outputSize, settings);
   return new Promise((resolve, reject) => {
@@ -129,7 +123,7 @@ async function callOpenAI(imageBase64, mimeType, prompt, apiKey, quality, settin
         try {
           const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
           if (res.statusCode !== 200) reject(new Error(`OpenAI error ${res.statusCode}: ${JSON.stringify(parsed).slice(0,300)}`));
-          else resolve(parsed);
+          else { parsed.__input = { w, h, size: outputSize, prompt: wrappedPrompt }; resolve(parsed); }
         } catch(e) { reject(new Error("OpenAI parse error")); }
       });
     });
@@ -155,10 +149,10 @@ exports.handler = async (event) => {
   let usage = null;
   let settings = { model: null, complexity: null };
   try {
-    const { jobId: jId, imageBase64, mimeType, stagingPrompt, quality, userId, authed, kind, projectId, imageKey } = JSON.parse(event.body);
+    const { jobId: jId, imageBase64, mimeType, stagingPrompt, quality, userId, authed, kind, projectId, imageKey, heroComplexity } = JSON.parse(event.body);
     jobId = jId;
     meta = { userId: userId || null, authed: !!authed, kind: kind || null, projectId: projectId || null, imageKey: imageKey || null, quality: quality || "low" };
-    settings = imageSettingsFor({ kind: meta.kind, userId: meta.userId, authed: meta.authed, internal: internalKeyOk(event) });
+    settings = imageSettingsFor({ kind: meta.kind, userId: meta.userId, authed: meta.authed, internal: internalKeyOk(event), complexityOverride: heroComplexity });
     console.log(`Job ${jobId}: model=${settings.model} complexity=${settings.complexity || "not sent"}`);
     console.log(`Job ${jobId} starting... siteID=${siteID ? "SET" : "MISSING"} token=${token ? "SET" : "MISSING"}`);
 
@@ -186,6 +180,15 @@ exports.handler = async (event) => {
     try {
       const returnedMeta = await sharp(Buffer.from(stagedBase64, "base64")).metadata();
       console.log(`Job ${jobId}: OpenAI returned ${returnedMeta.width}x${returnedMeta.height} (${Math.round(stagedBase64.length/1024)}KB)`);
+      // Administrator test record (Dec 15, 2026 spec): the complete outgoing prompt and the effective settings of this call.
+      const dd = (usage && usage.input_tokens_details) || {};
+      console.log("HERO_RENDER_RECORD " + JSON.stringify({
+        jobId, prompt: result.__input && result.__input.prompt, model: settings.model, complexity: settings.complexity || null,
+        quality: meta.quality, input: result.__input ? `${result.__input.w}x${result.__input.h}` : null,
+        requestedSize: result.__input && result.__input.size, output: `${returnedMeta.width}x${returnedMeta.height}`,
+        ms: Date.now() - startedAtMs, inputTextTokens: dd.text_tokens ?? null, inputImageTokens: dd.image_tokens ?? null,
+        outputTokens: usage ? (usage.output_tokens ?? null) : null, estCostUsd: estimateCost(usage),
+      }));
     } catch (metaErr) {
       console.warn(`Job ${jobId}: could not read returned image dimensions —`, metaErr.message);
     }

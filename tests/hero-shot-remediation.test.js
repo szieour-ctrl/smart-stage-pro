@@ -94,15 +94,11 @@ test('Hero Shot never receives the staging header; every other job is unchanged'
   const read = n => fs.readFileSync(path.join(__dirname, '../netlify/functions', n), 'utf8');
   const staging = read('stage-openai-background.js'), hero = read('hero-openai-background.js');
   assert.doesNotMatch(hero, /Stage furniture|virtual staging assistant|adds furniture/i);
-  assert.match(hero, /This is not a staging or decorating task/);
-  assert.match(hero, /HERO_HEADER \+ prompt/);
+  // Dec 15, 2026 (Sam's Hero Shot spec): the Hero renderer adds no header; stage-openai.js sends the complete prompt.
+  assert.doesNotMatch(hero, /HERO_HEADER|PRIMARY ROLE|IMMUTABLE LOCK/);
+  assert.match(hero, /const wrappedPrompt = prompt;/);
   assert.match(staging, /Stage furniture and decor ONLY/);
-  // identical apart from the header
-  const code = s => (s.slice(s.indexOf('const https'), s.search(/(\/\/[^\n]*\n)*const (AB723|HERO)_HEADER/)) +
-    s.slice(s.indexOf('function buildOpenAIMultipart'))).replace(/(AB723|HERO)_HEADER \+/, 'HEADER +').replace(/\/\/[^\n]*\n/g, '').replace(/\s+/g, ' ');
-  // the admin-only minimal-header branch (Dec 15, 2026) is the only other difference
-  const minimalBranch = /const minimal = [^;]*; const wrappedPrompt = minimal \? [^:]*: /;
-  assert.strictEqual(code(hero).replace(minimalBranch, 'const wrappedPrompt = '), code(staging));
+  assert.match(staging, /HEADER \+ prompt/);
   assert.match(read('stage-openai.js'), /payload\.kind === "hero"\s*\? `[^`]*hero-openai-background`\s*: `[^`]*stage-openai-background`/);
 });
 
@@ -127,11 +123,11 @@ test('QA record marks automatic versus adjusted shots and keeps only known field
   assert.deepStrictEqual([row.adjusted, row.cropWidth, row.failed, 'extra' in row], [false, 756, ['composition_sound'], false]);
 });
 
-test('hero draft instructions: the header says not a staging task, the one-line prompt says duplicate exactly', () => {
+test('hero draft instructions: the page sends no prompt wording, the server prompt says reproduce exactly', () => {
   const draft = fn("async function generateDraftCollage", "function openHeroShotPreview");
-  assert.match(draft, /Duplicate this image exactly\./);
-  assert.doesNotMatch(draft, /ct\.lens_feel|ct\.camera_angle|ct\.composition/);
-  assert.match(fs.readFileSync(path.join(__dirname, '../netlify/functions/hero-openai-background.js'), 'utf8'), /This is not a staging or decorating task/);
+  assert.match(draft, /const groundedPrompt = 'Hero Shot'/);
+  assert.doesNotMatch(draft, /ct\.lens_feel|ct\.camera_angle|ct\.composition|render_constraints|shot\.disallow/);
+  assert.match(require('../netlify/functions/lib/hero-style').STANDARD_PROMPT, /Reproduce the supplied photograph exactly\./);
 });
 
 test('validation requires a signed-in user', async () => {

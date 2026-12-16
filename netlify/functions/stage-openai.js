@@ -27,7 +27,7 @@ const { selfBase } = require("./lib/self-dispatch-lib");   // Nov 5, 2026: backg
 const sharp = require("sharp");
 const { withTvRule } = require("./lib/tv-screen-rule");
 const { STAGING_KINDS } = require("./lib/image-model");
-const { withEditorialDof } = require("./lib/hero-style");
+const { heroPromptFor } = require("./lib/hero-style");
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SERVICE_KEY  = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -285,15 +285,17 @@ exports.handler = async (event) => {
     const jobId = "oai-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
 
     const staging = STAGING_KINDS.has(kind);
-    const basePrompt = staging && VACANT_KINDS.has(kind) ? `${withOptionalProps(stagingPrompt)}\n\n${WALL_CONTROLS_RULE}\n\n${TV_COVER_RULE}` : stagingPrompt;
-    // Dec 14, 2026: Hero Shot photographic style, platform admins only. Wording only; no extra generation call.
-    // Depth of Field is a new generation, so it adds its own block to the one-line Hero prompt.
+    // Hero Shots (Dec 15, 2026 spec): the server owns the whole prompt. Standard, or Editorial Depth of Field for admins.
+    // Nothing the browser sends as prompt text reaches the model for a Hero Shot.
     const heroDof = kind === "hero" && ctx && ctx.heroStyle === "editorial_dof" && isPlatformAdmin(userId);
     if (heroDof) console.log("stage-openai: hero photographic style editorial_dof");
-    const prompt = heroDof ? withEditorialDof(basePrompt, ctx.heroFocal) : basePrompt;
+    const prompt = kind === "hero"
+      ? heroPromptFor(heroDof ? "editorial_dof" : "standard", ctx && ctx.heroFocal)
+      : (staging && VACANT_KINDS.has(kind) ? `${withOptionalProps(stagingPrompt)}\n\n${WALL_CONTROLS_RULE}\n\n${TV_COVER_RULE}` : stagingPrompt);
     const payloadFor = (image) => ({
       jobId, imageBase64: image.base64, mimeType: image.mimeType, stagingPrompt: withTvRule(prompt, kind),
-      quality: (kind === "hero" && ctx && (ctx.heroQuality === "medium" || ctx.heroQuality === "high") && isPlatformAdmin(userId)) ? ctx.heroQuality : QUALITY, // admin-only render-quality comparison (?heroQuality=)
+      quality: QUALITY,
+      heroComplexity: (kind === "hero" && ctx && ["low", "medium", "high"].includes(ctx.heroComplexity) && isPlatformAdmin(userId)) ? ctx.heroComplexity : undefined,
       userId, authed: !!userId, kind, projectId, imageKey,
     });
 

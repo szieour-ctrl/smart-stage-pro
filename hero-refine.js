@@ -85,8 +85,8 @@
       const box = document.createElement('div');
       box.style.cssText = 'font-size:.75rem;display:flex;flex-direction:column;gap:4px;';
       box.innerHTML = '<div style="font-weight:600;">Photographic Style</div>' +
-        '<label style="display:flex;gap:6px;"><input type="radio" name="hr-style" value="standard"><span><b>Standard</b><br>Maintain photographic clarity throughout the composition.</span></label>' +
-        '<label style="display:flex;gap:6px;"><input type="radio" name="hr-style" value="editorial_dof"><span><b>Editorial Depth of Field</b>' + rec + '<br>Keep the featured area sharp with subtle background softness for a professional editorial appearance.</span></label>';
+        '<label style="display:flex;gap:6px;"><input type="radio" name="hr-style" value="standard"><span><b>Standard</b><br>Maintain natural photographic clarity throughout the image.</span></label>' +
+        '<label style="display:flex;gap:6px;"><input type="radio" name="hr-style" value="editorial_dof"><span><b>Editorial Depth of Field</b>' + rec + '<br>Keep the featured area sharp with subtle background softness.</span></label>';
       box.querySelectorAll('input').forEach(i => { i.checked = i.value === style; i.onchange = () => { style = i.value; }; });
       q('.hr-btns').parentNode.insertBefore(box, q('.hr-btns'));
     }

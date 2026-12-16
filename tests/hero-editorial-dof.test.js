@@ -13,7 +13,7 @@ Object.assign(process.env, {
   PLATFORM_ADMIN_USER_IDS: "admin-1", INTERNAL_API_KEY: "shared",
 });
 const { handler } = require("../netlify/functions/stage-openai");
-const { EDITORIAL_DOF, withEditorialDof, cleanStyleAdvice } = require("../netlify/functions/lib/hero-style");
+const { STANDARD_PROMPT, editorialDofPrompt, heroPromptFor, cleanStyleAdvice } = require("../netlify/functions/lib/hero-style");
 const html = fs.readFileSync(path.join(__dirname, "../index.html"), "utf8");
 const refine = fs.readFileSync(path.join(__dirname, "../hero-refine.js"), "utf8");
 const detect = fs.readFileSync(path.join(__dirname, "../netlify/functions/detect-hero-shots.js"), "utf8");
@@ -45,19 +45,25 @@ async function run({ user, ctx, dryRun }) {
   } finally { https.request = real; }
 }
 
-test("the style block carries the approved wording", () => {
-  assert.match(EDITORIAL_DOF, /^EDITORIAL REAL ESTATE PHOTOGRAPHY — DEPTH OF FIELD/);
-  assert.match(EDITORIAL_DOF, /f\/5\.6–f\/8/);
-  assert.match(EDITORIAL_DOF, /Avoid pronounced bokeh, portrait-style blur/);
-  assert.match(EDITORIAL_DOF, /sole focal point\.$/);
+test("Standard and Editorial DOF prompts are exactly the approved wording", () => {
+  assert.ok(STANDARD_PROMPT.startsWith("Reproduce the supplied photograph exactly.\n\nPreserve the original framing, camera perspective,"));
+  assert.ok(STANDARD_PROMPT.endsWith("Maintain natural photographic sharpness and detail."));
+  assert.doesNotMatch(STANDARD_PROMPT, /AB 723|PRIMARY ROLE|Featured area/);
+  const d = editorialDofPrompt(null);
+  assert.ok(d.startsWith("Reproduce the supplied photograph exactly, changing\nonly the photographic depth of field."));
+  assert.match(d, /Keep the entire featured area in sharp focus,/);
+  assert.match(d, /Avoid pronounced blur, bokeh and isolated object focus\./);
+  assert.ok(d.endsWith("Do not force a visible blur effect."));
+  assert.doesNotMatch(d, /Duplicate|Featured area:|Background:/);
+  assert.strictEqual(heroPromptFor("standard"), STANDARD_PROMPT);
+  assert.strictEqual(heroPromptFor(undefined, { primary: "x" }), STANDARD_PROMPT);
 });
 
-test("focal wording is added only when given, and is trimmed", () => {
-  assert.doesNotMatch(withEditorialDof("P", null), /Featured area/);
-  const t = withEditorialDof("P", { primary: "Dining table and chairs", secondary: "Living room and yard" });
-  assert.match(t, /Featured area \(keep sharp\): Dining table and chairs\./);
-  assert.match(t, /Beyond it \(gently soft\): Living room and yard\./);
-  assert.ok(withEditorialDof("P", { primary: "x".repeat(900) }).length < 2200);
+test("focal lines are added only when Vision's descriptions are still reliable, and are trimmed", () => {
+  assert.doesNotMatch(editorialDofPrompt(null), /Featured area/);
+  const t = editorialDofPrompt({ primary: "Dining table and chairs", secondary: "Living room and yard" });
+  assert.match(t, /\nFeatured area: Dining table and chairs\nBackground: Living room and yard\n\nIf there is no meaningful background separation/);
+  assert.ok(editorialDofPrompt({ primary: "x".repeat(900) }).length < 1500);
 });
 
 test("Vision advice is cleaned: unknown values fall back to standard", () => {
@@ -68,22 +74,23 @@ test("Vision advice is cleaned: unknown values fall back to standard", () => {
 });
 
 test("the existing Vision request carries the new fields, with no second call", () => {
-  for (const f of ["recommended_photographic_style", "primary_focal_area", "secondary_background", "recommendation_reason"]) assert.ok(detect.includes(f), f);
+  for (const f of ["recommended_style", "primary_focal_area", "secondary_background"]) assert.ok(detect.includes(f), f);
   assert.strictEqual((detect.match(/api\.anthropic\.com/g) || []).length, 1);
   assert.match(detect, /max_tokens: 4000/);
 });
 
 test("admin Hero Shot with the style gets the block and focal wording", async () => {
   const { prompt } = await run({ user: "admin-1", ctx: { kind: "hero", heroStyle: "editorial_dof", heroFocal: { primary: "Dining set", secondary: "Yard" } } });
-  assert.match(prompt, /EDITORIAL REAL ESTATE PHOTOGRAPHY/);
-  assert.match(prompt, /Featured area \(keep sharp\): Dining set\./);
+  assert.match(prompt, /changing\s+only the photographic depth of field/);
+  assert.match(prompt, /Featured area: Dining set\nBackground: Yard/);
+  assert.doesNotMatch(prompt, /Render the crop|Duplicate this image/);
 });
 
 test("everyone else, and every other kind of job, is unchanged", async () => {
-  assert.doesNotMatch((await run({ user: "someone", ctx: { kind: "hero", heroStyle: "editorial_dof" } })).prompt, /EDITORIAL REAL ESTATE/);
-  assert.doesNotMatch((await run({ user: "admin-1", ctx: { kind: "hero" } })).prompt, /EDITORIAL REAL ESTATE/);
-  assert.doesNotMatch((await run({ user: "admin-1", ctx: { kind: "preset", heroStyle: "editorial_dof" } })).prompt, /EDITORIAL REAL ESTATE/);
-  assert.doesNotMatch((await run({ user: "admin-1", ctx: { kind: "stage", heroStyle: "editorial_dof" } })).prompt, /EDITORIAL REAL ESTATE/);
+  assert.doesNotMatch((await run({ user: "someone", ctx: { kind: "hero", heroStyle: "editorial_dof" } })).prompt, /changing\s+only the photographic depth of field/);
+  assert.doesNotMatch((await run({ user: "admin-1", ctx: { kind: "hero" } })).prompt, /changing\s+only the photographic depth of field/);
+  assert.doesNotMatch((await run({ user: "admin-1", ctx: { kind: "preset", heroStyle: "editorial_dof" } })).prompt, /changing\s+only the photographic depth of field/);
+  assert.doesNotMatch((await run({ user: "admin-1", ctx: { kind: "stage", heroStyle: "editorial_dof" } })).prompt, /changing\s+only the photographic depth of field/);
 });
 
 test("the dry run reports who is an admin and starts no job", async () => {
@@ -101,15 +108,8 @@ test("page: Standard is the default, the style is admin-only, and Generate Final
   assert.doesNotMatch(html.slice(a, b), /photoStyle|heroStyle/);
 });
 
-test("Depth of Field rides on the one-line Hero prompt: the server adds its block, nothing else is sent", () => {
-  assert.match(html, /const groundedPrompt = 'Duplicate this image exactly\.';/);
-  assert.match(html, /if \(dofOn\) \{ heroCtx\.heroStyle = 'editorial_dof'/);
-});
-
-test("Depth of Field prompt does not carry 'Duplicate this image exactly.'", () => {
-  const { withEditorialDof, EDITORIAL_DOF } = require("../netlify/functions/lib/hero-style");
-  const out = withEditorialDof("Duplicate this image exactly.", { primary: "island", secondary: "living room" });
-  assert.doesNotMatch(out, /Duplicate this image exactly/);
-  assert.ok(out.startsWith(EDITORIAL_DOF));
-  assert.match(out, /Featured area \(keep sharp\): island\. Beyond it \(gently soft\): living room\./);
+test("the server owns the Hero prompt: Standard for everyone, browser text never reaches the model", async () => {
+  const std = (await run({ user: "someone", ctx: { kind: "hero" } })).prompt;
+  assert.strictEqual(std, STANDARD_PROMPT);
+  assert.strictEqual((await run({ user: "admin-1", ctx: { kind: "hero" } })).prompt, STANDARD_PROMPT);
 });

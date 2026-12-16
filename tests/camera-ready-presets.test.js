@@ -44,8 +44,8 @@ test("Camera Ready cards: badge, no staging revision, next-step buttons, no empt
   assert.match(html, /_lbRefineTab = room\.correctedOnly \? 'presets'/);
 });
 
-test("Hero Shot prompt is the AB 723 header plus one line: the crop is all the model needs", () => {
-  assert.match(html, /const groundedPrompt = 'Duplicate this image exactly\.';/);
+test("Hero Shot prompt is built on the server; the page sends only a placeholder", () => {
+  assert.match(html, /const groundedPrompt = 'Hero Shot';/);
   assert.doesNotMatch(html, /ground-truth description of what's actually in this crop/);
   assert.doesNotMatch(html, /render_constraints \|\| \[\]/);
 });
@@ -62,14 +62,15 @@ test("Use this framing always means render exactly this crop", () => {
   assert.match(html, /shot\.framing\.userConfirmed = true;/);
 });
 
-test("Hero background function sends exactly the short AB 723 header plus the one-line prompt", () => {
+test("Hero background function adds no header and writes an admin test record", () => {
   const bg = fs.readFileSync(path.join(__dirname, "../netlify/functions/hero-openai-background.js"), "utf8");
   const so = fs.readFileSync(path.join(__dirname, "../netlify/functions/stage-openai.js"), "utf8");
-  assert.match(bg, /PRIMARY ROLE: Photographic rendering ONLY\. This is not a staging or decorating task\.\n\n`;/);
-  assert.doesNotMatch(bg, /IMMUTABLE LOCK|FRAMING LOCK|HERO_MINIMAL/);
-  assert.match(bg, /const wrappedPrompt = HERO_HEADER \+ prompt;/);
+  assert.doesNotMatch(bg, /HERO_HEADER|IMMUTABLE LOCK|FRAMING LOCK|PRIMARY ROLE/);
+  assert.match(bg, /const wrappedPrompt = prompt;/);
+  assert.match(bg, /HERO_RENDER_RECORD/);
+  assert.match(so, /heroPromptFor\(heroDof \? "editorial_dof" : "standard"/);
   assert.doesNotMatch(so, /heroMinimal|HERO_MINIMAL/);
-  assert.doesNotMatch(html, /heroPrompt/);
+  assert.doesNotMatch(html, /heroPrompt\b/);
 });
 
 test("Selector button and dialog read Preview & Refine Composition", () => {
@@ -104,8 +105,16 @@ test("?heroDebug=1 shows the exact crop sent to the model", () => {
   assert.match(html, /get\('heroDebug'\) === '1'/);
 });
 
-test("admin-only Hero render-quality comparison (?heroQuality=)", () => {
+test("admin-only Hero complexity comparison (?heroComplexity=) changes complexity and nothing else", () => {
   const so = fs.readFileSync(path.join(__dirname, "../netlify/functions/stage-openai.js"), "utf8");
-  assert.match(so, /ctx\.heroQuality === "medium" \|\| ctx\.heroQuality === "high"\) && isPlatformAdmin\(userId\)\) \? ctx\.heroQuality : QUALITY/);
-  assert.match(html, /heroCtx\.heroQuality = askedQuality/);
+  assert.match(so, /\["low", "medium", "high"\]\.includes\(ctx\.heroComplexity\) && isPlatformAdmin\(userId\)/);
+  assert.match(so, /quality: QUALITY,/);
+  assert.doesNotMatch(so + html, /heroQuality/);
+  assert.match(html, /heroCtx\.heroComplexity = askedComplexity/);
+  const { imageSettingsFor } = require("../netlify/functions/lib/image-model");
+  const env = { PLATFORM_ADMIN_USER_IDS: "a1" };
+  const job = { kind: "hero", userId: "a1", authed: true, internal: true };
+  assert.deepStrictEqual(imageSettingsFor(job, env), { model: "gpt-image-2.6-flare", complexity: "high" });
+  assert.strictEqual(imageSettingsFor({ ...job, complexityOverride: "medium" }, env).complexity, "medium");
+  assert.strictEqual(imageSettingsFor({ ...job, complexityOverride: "bogus" }, env).complexity, "high");
 });

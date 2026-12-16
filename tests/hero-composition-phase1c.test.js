@@ -231,3 +231,64 @@ test("prompts, Flare, presets, credits, watermark handling and thresholds are un
   assert.strictEqual(HF.PROFILES.feature.minCapturePx, 700);
   assert.strictEqual(HF.PROFILES.macro.enabled, false);
 });
+
+// ---------- 6. replay of the recorded exports (regression fixtures; no Vision call) ----------
+const FIX = path.join(__dirname, "fixtures/hero-compare");
+const fixture = n => JSON.parse(fs.readFileSync(path.join(FIX, `Hero-composition-compare-2026-12-16-${n}.json`), "utf8"));
+const recorded = j => j.rows.filter(r => r.proposed && r.proposed.status !== "Excluded").map(r => { const p = r.proposed;
+  return { id: p.id, name: p.name, tier: /^Rec/.test(p.status) ? "recommended" : "available", subject_bbox: p.metrics.visionSubject, capture: p.box, metrics: p.metrics, reasons: [] }; });
+
+test("replay: the recorded Built-in Fireplace / Rich Wood Cabinetry pair reproduces the hand-calculated figures", () => {
+  const items = recorded(fixture("16-44"));
+  const fire = items.find(i => i.id === 2), cab = items.find(i => i.id === 3);
+  const so = HF.overlap(fire.subject_bbox, cab.subject_bbox), co = HF.overlap(fire.capture, cab.capture);
+  assert.ok(Math.abs(so.aInB - 0.857) < 0.001, "subject containment 85.7%");
+  assert.ok(Math.abs(co.aInB - 0.747) < 0.001, "capture containment 74.7%");
+  assert.ok(Math.abs(co.iou - 0.419) < 0.001, "capture IoU 41.9%");
+});
+
+test("replay: with the Phase 1c thresholds as built, the three recorded exports change no recommendation (the fireplace pair is not caught)", () => {
+  // Documents the measured behaviour of the CURRENT thresholds on the recorded data. It is not a statement that this is right:
+  // the fireplace/cabinetry pair is the known miss (capture containment 74.7% < 80%, capture IoU 41.9% < 50%).
+  for (const n of ["16-41", "16-44", "16-45"]) {
+    const items = recorded(fixture(n));
+    const out = HF.applyContainment(items);
+    assert.deepStrictEqual(out.map(s => s.tier), items.map(s => s.tier), n);
+    assert.ok(out.every(s => !s.containment), n);
+  }
+});
+
+// ---------- 7. detector comparison mode ----------
+test("?heroCompare=1&heroCompareMode=detector runs one pipeline twice, differing only in the coordinate representation", () => {
+  assert.ok(/qs\.get\('heroCompareMode'\) === 'detector'/.test(html));
+  assert.ok(/adminDetect\(\{ \.\.\.same, pixelBoxes: false \}\), adminDetect\(\{ \.\.\.same, pixelBoxes: true \}\)/.test(html));
+  assert.ok(/const same = \{ \.\.\.detectBody, width: sent\.w, height: sent\.h, composition: 'v2' \}/.test(html), "same source, same size, same Phase 1c pipeline");
+  assert.ok(/showHeroDetectorCompare : showHeroCompare/.test(html), "the existing comparison is still the default");
+  // inside the administrator branch only
+  const i = html.indexOf("heroCompareMode"), a = html.indexOf("if (_heroAdminFlagValue) {"), b = html.indexOf("} else {\n      const res = await fetch('/.netlify/functions/detect-hero-shots'");
+  assert.ok(a > 0 && i > a && i < b, "subscribers never reach it");
+});
+
+test("the detector comparison shows crops, subject boxes, capture size, visual prominence, flags and status, and exports them", () => {
+  const fn = html.slice(html.indexOf("async function showHeroDetectorCompare"), html.indexOf("// Keeps what Vision saw"));
+  for (const needle of ["picture(e)", "Vision subject box", "capturePx", "visualProminence", "flagsHtml(e.flags)", "e.status", "Hero-detector-compare-", "mode: 'detector'", "detector: det", "HeroFraming.planComposition", "HeroFraming.matchSubjects"]) assert.ok(fn.includes(needle), needle);
+  assert.ok(!/fetch\(/.test(fn), "no network call, so no generation and no credit");
+  assert.ok(/did NOT use pixel coordinates/.test(fn) && /different Vision prompts/.test(fn));
+});
+
+test("both detector sides get the same Vision instructions except the coordinate lines", async () => {
+  const img = await jpeg(1536, 1024);
+  const frac = { ...pxShot, subject_bbox: { x: 0.2, y: 0.04, w: 0.1, h: 0.08 } };
+  const base = { imageBase64: img, mimeType: "image/jpeg", width: 1536, height: 1024, composition: "v2" };
+  const n = await runDetect({ ...base, pixelBoxes: false }, true, [frac]);
+  const p = await runDetect({ ...base, pixelBoxes: true }, true, [pxShot]);
+  const strip = t => t.split("\n").filter(l => !/"subject_bbox":|"focal_point":/.test(l)).join("\n").replace(/All coordinates are[^]*?(?=Only suggest a shot)/, "");
+  assert.notStrictEqual(n.sent, p.sent);
+  assert.strictEqual(strip(n.sent), strip(p.sent), "identical apart from the coordinate representation");
+  assert.strictEqual(n.out.composition, "v2"); assert.strictEqual(p.out.composition, "v2");
+});
+
+test("the four diagnostic thresholds are unchanged", () => {
+  assert.deepStrictEqual(HF.DIAG, { smallSubjectArea: 0.06, sourceEdge: 0.01, captureEdge: 0.02, nativeWidthPx: 1000 });
+  assert.strictEqual(HF.CONTAINMENT, 0.8);
+});

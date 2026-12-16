@@ -389,5 +389,5 @@
     return out;
   }
 
-  return { PROFILES, categoryFor, isMacroCandidate, FULL_SOURCE_USE, strength, captureMetrics, prominenceGate, planComposition, cleanBox, computeCapture, moveBox, resizeBox, setZoom, zoomOf, maxZoom, overlap, contains, toPixels, findSimilar, containment, diagnosticFlags, matchSubjects, DIAG, CONTAINMENT };
+  return { PROFILES, categoryFor, isMacroCandidate, FULL_SOURCE_USE, strength, captureMetrics, prominenceGate, planComposition, cleanBox, computeCapture, moveBox, resizeBox, setZoom, zoomOf, maxZoom, overlap, contains, toPixels, findSimilar, containment, applyContainment, diagnosticFlags, matchSubjects, DIAG, CONTAINMENT };
 });

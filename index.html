@@ -407,6 +407,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--cream);color:var(--ink);m
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.90.0/dist/umd/supabase.min.js"></script>
 <script src="/ssp-public-config.js"></script>  <!-- Supabase config per deployment (Nov 5, 2026) -->
+<script src="/hero-detector-input.js"></script>  <!-- Hero Shot detector image sizing (Vision limits) -->
 <script src="/hero-framing.js"></script>  <!-- Hero Shot composition geometry -->
 <script src="/hero-refine.js"></script>   <!-- Hero Shot "Refine Composition" dialog -->
 <script src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js"></script>
@@ -5828,8 +5829,8 @@ async function openHeroShotMapModal(roomId, reanalyze) {
       // from the encoded bytes. Both coordinate modes get this identical image, and the prompt states its size.
       const prep = await prepareHeroDetectorImage(sourceClean, 'image/jpeg');
       const src = heroSourceInfo(room);
-      _heroPrepInfo = { sourceType: src.type, preset: src.preset, originalDimensions: size, detectorImage: { w: prep.w, h: prep.h, encodedKB: prep.encodedKB, scale: Math.round(prep.scale * 10000) / 10000, maxEdge: prep.maxEdge, quality: prep.quality, mimeType: prep.mimeType } };
-      Object.assign(detectBody, { imageBase64: prep.base64, mimeType: prep.mimeType, width: prep.w, height: prep.h, originalWidth: size.w, originalHeight: size.h, sourceType: src.type, preset: src.preset && src.preset.key });
+      _heroPrepInfo = { sourceType: src.type, preset: src.preset, originalDimensions: size, detectorImage: { w: prep.w, h: prep.h, encodedKB: prep.encodedKB, scale: Math.round(prep.scale * 10000) / 10000, quality: prep.quality, mimeType: prep.mimeType, resolution: prep.resolution } };
+      Object.assign(detectBody, { imageBase64: prep.base64, mimeType: prep.mimeType, width: prep.w, height: prep.h, originalWidth: size.w, originalHeight: size.h, strictImage: qs.get('heroStrictImage') === '1', sourceType: src.type, preset: src.preset && src.preset.key });
       if (qs.get('heroCompare') === '1' && qs.get('heroCompareMode') === 'detector') {
         // Detector comparison (administrator only): the SAME Phase 1c pipeline, source photo, image size and instructions on both
         // sides; only the coordinate representation differs (left normalized, right pixels). Both prompts state the size of the
@@ -5907,24 +5908,24 @@ function heroImageSize(base64) {
 
 // Phase 1d — ONE preparation for what Claude Vision sees, for every Hero Shot source (Camera Ready, staged draft, either with a Preset).
 // It never depends on the file size (the old helper returned any image under 1.5 MB untouched, which is why Preset images reached
-// Vision at full size). Long edge at most 1536 (below the 1568 px the Vision API itself resizes to, so what is sent is what is read),
+// Vision at full size). Sized to satisfy BOTH Vision limits — long edge and visual tokens (28 px patches; 1536×1024 would be 2,035 tokens against a 1,568 budget) — so what is sent is what is read,
 // aspect ratio kept, never upscaled, always re-encoded the same way, and the size is read back from the ENCODED bytes.
 // It affects detection only: the full-resolution photograph stays in the room for crops, Refine, Flare and the final render.
-const HERO_DETECT_MAX_EDGE = 1536, HERO_DETECT_QUALITY = 0.88;
+const HERO_DETECT_QUALITY = 0.88;
 async function prepareHeroDetectorImage(base64, mimeType) {
   const img = new Image();
   await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = () => reject(new Error('Could not read the image for detection')); img.src = `data:${mimeType || 'image/jpeg'};base64,${base64}`; });
   // naturalWidth/Height are the displayed (EXIF-oriented) size in current browsers, and drawImage draws it the same way up.
   const ow = img.naturalWidth, oh = img.naturalHeight;
-  const scale = Math.min(1, HERO_DETECT_MAX_EDGE / Math.max(ow, oh));
-  const w = Math.max(1, Math.round(ow * scale)), h = Math.max(1, Math.round(oh * scale));
+  // Size from the model's own limits (long edge AND visual tokens), never larger than the original — see hero-detector-input.js.
+  const fit = HeroDetectorInput.fit(ow, oh), w = fit.w, h = fit.h, scale = w / ow;
   const canvas = document.createElement('canvas');
   canvas.width = w; canvas.height = h;
   canvas.getContext('2d').drawImage(img, 0, 0, w, h);
   const out = canvas.toDataURL('image/jpeg', HERO_DETECT_QUALITY).split(',')[1];
   if (!out || out.length < 100) throw new Error('Detector image could not be encoded');
   const enc = await heroImageSize(out);   // decode the encoded payload itself, not the canvas
-  return { base64: out, mimeType: 'image/jpeg', w: enc.w, h: enc.h, original: { w: ow, h: oh }, scale, encodedKB: Math.round(out.length * 3 / 4 / 1024), maxEdge: HERO_DETECT_MAX_EDGE, quality: HERO_DETECT_QUALITY };
+  return { base64: out, mimeType: 'image/jpeg', w: enc.w, h: enc.h, original: { w: ow, h: oh }, scale, encodedKB: Math.round(out.length * 3 / 4 / 1024), resolution: HeroDetectorInput.describe(enc.w, enc.h), quality: HERO_DETECT_QUALITY };
 }
 // What kind of source a Hero Shot analysis starts from, for the administrator export.
 function heroSourceInfo(room) {

@@ -62,8 +62,24 @@ function internalKeyOk(event) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-// Dec 15, 2026 (Sam's Hero Shot spec): no header of any kind is added here. stage-openai.js builds the complete Hero
-// prompt (lib/hero-style.js) and it goes to the model exactly as built, with the approved crop.
+// ✅ AB 723 COMPLIANCE HEADER — Prepended to every prompt sent to GPT
+// HERO SHOT header (Dec 13, 2026). Same AB 723 locks as stage-openai-background.js, but
+// no staging or decorating role: a Hero Shot photographs a room that is already finished.
+const HERO_HEADER = `You are producing a detail photograph of an already-finished room for a real estate listing, operating under California AB 723 §10140.6.
+
+PRIMARY ROLE: Photographic rendering ONLY. This is not a staging or decorating task. Do not add, remove, replace, restyle or move any furniture, decor, rug, plant, art, fixture or appliance.
+
+IMMUTABLE LOCK: Never alter, move, remove, replace, or touch: structural walls | ceilings | kitchen/bathroom cabinets | countertops | lighting fixtures. These must be preserved exactly as photographed.
+
+FRAMING LOCK: Preserve the EXACT camera framing, angle, field of view, and crop of the input photo. Do not recompose, reframe, zoom in/out, pan, or shift what is visible at the edges of the shot.
+
+═══════════════════════════════════════════════════════════════════════════════
+
+`;
+
+// Administrator experiment (Dec 15, 2026, Sam's Hero Shot spec): stage-openai.js sends heroExperiment:true for a platform
+// admin only, with the complete experimental prompt (lib/hero-style.js). That prompt goes to the model exactly as built,
+// with no AB 723 header. Every other Hero Shot keeps the header and the prompt the page builds, as before.
 
 function buildOpenAIMultipart(imageBuffer, imageMime, prompt, quality, size, settings) {
   const boundary = "----OAIBoundary" + Math.random().toString(36).slice(2);
@@ -85,7 +101,7 @@ function buildOpenAIMultipart(imageBuffer, imageMime, prompt, quality, size, set
   return { body: Buffer.concat([textBuf, fileHdr, imageBuffer, closing]), boundary };
 }
 
-async function callOpenAI(imageBase64, mimeType, prompt, apiKey, quality, settings) {
+async function callOpenAI(imageBase64, mimeType, prompt, apiKey, quality, settings, experiment) {
   // OpenAI edits endpoint requires PNG — convert regardless of input format
   const rawBuffer = Buffer.from(imageBase64, "base64");
   const imageBuffer = await sharp(rawBuffer).png().toBuffer();
@@ -103,7 +119,7 @@ async function callOpenAI(imageBase64, mimeType, prompt, apiKey, quality, settin
   console.log(`OpenAI: prompt ${prompt.length} chars, image ${Math.round(rawBuffer.length/1024)}KB → PNG ${Math.round(imageBuffer.length/1024)}KB quality=${quality||"low"} size=${outputSize} input=${w}x${h}`);
   
   // ✅ LOCATION 4: Wrap prompt with AB 723 header
-  const wrappedPrompt = prompt;
+  const wrappedPrompt = experiment ? prompt : HERO_HEADER + prompt;
   
   const { body, boundary } = buildOpenAIMultipart(imageBuffer, "image/png", wrappedPrompt, quality, outputSize, settings);
   return new Promise((resolve, reject) => {
@@ -149,10 +165,13 @@ exports.handler = async (event) => {
   let usage = null;
   let settings = { model: null, complexity: null };
   try {
-    const { jobId: jId, imageBase64, mimeType, stagingPrompt, quality, userId, authed, kind, projectId, imageKey, heroComplexity } = JSON.parse(event.body);
+    const { jobId: jId, imageBase64, mimeType, stagingPrompt, quality, userId, authed, kind, projectId, imageKey, heroComplexity, heroExperiment } = JSON.parse(event.body);
     jobId = jId;
     meta = { userId: userId || null, authed: !!authed, kind: kind || null, projectId: projectId || null, imageKey: imageKey || null, quality: quality || "low" };
     settings = imageSettingsFor({ kind: meta.kind, userId: meta.userId, authed: meta.authed, internal: internalKeyOk(event), complexityOverride: heroComplexity });
+    // The experimental prompt is honored only for the platform admin, by the same rule that picks the admin model.
+    const adminIds = String(process.env.PLATFORM_ADMIN_USER_IDS || "").split(",").map(x => x.trim()).filter(Boolean);
+    const experimentAllowed = !!heroExperiment && meta.kind === "hero" && internalKeyOk(event) && meta.authed && !!meta.userId && adminIds.includes(meta.userId);
     console.log(`Job ${jobId}: model=${settings.model} complexity=${settings.complexity || "not sent"}`);
     console.log(`Job ${jobId} starting... siteID=${siteID ? "SET" : "MISSING"} token=${token ? "SET" : "MISSING"}`);
 
@@ -167,7 +186,7 @@ exports.handler = async (event) => {
     console.log(`Job ${jobId}: heartbeat written`);
 
     // Call GPT Image 2 with wrapped prompt
-    const result = await callOpenAI(imageBase64, mimeType, stagingPrompt, openAIKey, quality, settings);
+    const result = await callOpenAI(imageBase64, mimeType, stagingPrompt, openAIKey, quality, settings, experimentAllowed);
     usage = result?.usage || null;
     const stagedBase64 = result?.data?.[0]?.b64_json;
     if (!stagedBase64) throw new Error("No image data in OpenAI response");

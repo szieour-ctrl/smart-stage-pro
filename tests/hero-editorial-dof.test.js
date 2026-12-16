@@ -76,7 +76,8 @@ test("Vision advice is cleaned: unknown values fall back to standard", () => {
 test("the existing Vision request carries the new fields, with no second call", () => {
   for (const f of ["recommended_style", "primary_focal_area", "secondary_background"]) assert.ok(detect.includes(f), f);
   assert.strictEqual((detect.match(/api\.anthropic\.com/g) || []).length, 1);
-  assert.match(detect, /max_tokens: 4000/);
+  assert.match(detect, /max_tokens: styleAdvice \? 4000 : 3000/);
+  assert.match(detect, /\(styleAdvice \? \(/); // style fields are asked for the administrator only
 });
 
 test("admin Hero Shot with the style gets the block and focal wording", async () => {
@@ -108,8 +109,12 @@ test("page: Standard is the default, the style is admin-only, and Generate Final
   assert.doesNotMatch(html.slice(a, b), /photoStyle|heroStyle/);
 });
 
-test("the server owns the Hero prompt: Standard for everyone, browser text never reaches the model", async () => {
-  const std = (await run({ user: "someone", ctx: { kind: "hero" } })).prompt;
-  assert.strictEqual(std, STANDARD_PROMPT);
-  assert.strictEqual((await run({ user: "admin-1", ctx: { kind: "hero" } })).prompt, STANDARD_PROMPT);
+test("subscribers keep the prompt the page sends; the experimental prompts are the administrator's only", async () => {
+  const sub = await run({ user: "someone", ctx: { kind: "hero", heroStyle: "editorial_dof" } });
+  assert.match(sub.prompt, /Render the crop\./);
+  assert.ok(sub.prompt.endsWith("Render the crop.") || /television/i.test(sub.prompt));
+  assert.doesNotMatch(sub.prompt, /Reproduce the supplied photograph exactly/);
+  const adm = (await run({ user: "admin-1", ctx: { kind: "hero" } })).prompt;
+  assert.strictEqual(adm, STANDARD_PROMPT);
+  assert.doesNotMatch(adm, /Render the crop|television/i);
 });

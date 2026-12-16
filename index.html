@@ -4978,7 +4978,7 @@ async function callStageAPI(imageBase64, mimeType, prompt, quality, ctx) {
     if (d.code === 'UNAUTHORIZED' || d.code === 'DRAFT_LIMIT') { const e = new Error(d.error); e.code = d.code; throw e; }
     throw new Error('Staging failed to start: ' + (d.error || startRes.status));
   }
-  const { jobId, inputDim } = await startRes.json();
+  const { jobId, inputDim, submitted } = await startRes.json();
   if (!jobId) throw new Error('No jobId returned from staging dispatcher');
   console.log('Staging job fired:', jobId, `(${Math.round((readyBase64.length * 3) / 4 / 1024)}KB)`);
 
@@ -4995,7 +4995,7 @@ async function callStageAPI(imageBase64, mimeType, prompt, quality, ctx) {
         if (!result.stagedBase64) throw new Error('No image in completed job');
         const watermarked = await applyDraftWatermark(result.stagedBase64);
         // Return object with both — clean for Generate Final, watermarked for display
-        return { watermarked, clean: result.stagedBase64, inputDim };
+        return { watermarked, clean: result.stagedBase64, inputDim, submitted };
       }
       if (result.status === 'error') throw new Error('Staging error: ' + (result.error || 'unknown'));
       // status === 'pending' — keep polling
@@ -6115,12 +6115,46 @@ async function generateDraftCollage(roomId, sourceClean, selectedShots) {
       const cropBase64 = await cropHeroCapture(sourceClean, shot.capture);
 
       const dofOn = _heroAdminFlagValue && shot.photoStyle === 'editorial_dof';
-      // Dec 15, 2026 (Sam's Hero Shot spec): the model gets the approved crop and the prompt the server builds for the
-      // chosen Photographic Style, nothing else. This text is only a placeholder for the dispatcher.
-      const groundedPrompt = 'Hero Shot'; // placeholder: the server builds the whole Hero prompt (lib/hero-style.js)
+      const ct = shot.camera_technique || {};
+      // PRECEDENCE FIX (July 2026 — rule-mismatch investigation): the rule catalog's
+      // composition/camera_technique text is a FIXED, generic description tied to the
+      // matched rule_id — it is not necessarily a match for what's actually in this
+      // specific crop (e.g. a rule written for a wall-mounted sink can still get
+      // attached to an island-sink shot). shot.reason is Claude's own grounded
+      // observation of THIS crop and must win on content; camera_technique fields are
+      // photographic DIRECTION ONLY (angle/lens/lighting/DOF) and must never be read
+      // as a description of what's physically present or where fixtures are located.
+      // Dec 15, 2026 (Sam): a crop the person moved or resized must win over the AI's description of its
+      // ORIGINAL box. That description and the rule's framing constraints made the model zoom back to the
+      // AI's subject, so the refined crop was ignored. A user-adjusted crop gets neutral wording instead.
+      const userAdjusted = !!(shot.framing?.userCapture || shot.framing?.userConfirmed);
+      const groundedPrompt = userAdjusted
+        ? `This is a cropped detail from an already-staged real estate photo. This is NOT a staging task: ` +
+          `the room is finished, so add no furniture or decor. The person chose this exact crop. Render exactly ` +
+          `what is visible in it, at exactly this framing. Do not zoom in, re-frame, crop tighter or re-center on ` +
+          `any one object, and do not add, move, remove or relocate anything. Keep the camera viewpoint and ` +
+          `framing exactly as this crop shows them. Use the light sources already in the crop (add no new lamp, ` +
+          `glow or flame). Depth of field — ${ct.depth_of_field || 'natural'}; lighting — ${ct.lighting || 'as shown'}.\n` +
+          `Do not: ${(shot.disallow || []).join('; ')}.`
+        : `This is a cropped detail from an already-staged real estate photo. This is NOT a staging task: ` +
+        `the room is finished, so add no furniture or decor. Render ONLY what is ` +
+        `actually visible in this crop — do not add, move, or relocate any fixture, material, ` +
+        `furniture, or decor. The ground-truth description of what's actually in this crop is: ` +
+        `${shot.reason}\n` +
+        `If that description mentions anything that is not visible in this crop, do not add it.\n\n` +
+        `Keep the camera viewpoint and framing exactly as this crop shows them. ` +
+        `Apply this photographic direction for lighting and depth of field ONLY, using the light sources ` +
+        `already in the crop (add no new lamp, glow or flame) — ` +
+        `these describe HOW to shoot it, not WHAT is in it. If any wording below conflicts with the ` +
+        `ground-truth description above (e.g. implies a different fixture location or layout), the ` +
+        `ground-truth description above always wins: ` +
+        `depth of field — ${ct.depth_of_field || 'natural'}; lighting — ${ct.lighting || 'as shown'}.\n\n` +
+        `Constraints: ${(shot.render_constraints || []).join('; ')}.\n` +
+        `Do not: ${(shot.disallow || []).join('; ')}.`;
 
       // ?heroInput=768 or 1024 is the controlled input-size comparison; the server honors it for platform admins only.
       const heroCtx = stageCtx('hero', roomId);
+      if (new URLSearchParams(location.search).get('heroDebug') === '1') heroCtx.heroDebug = true; // admin: server returns the image it submitted
       const askedDim = Number(new URLSearchParams(location.search).get('heroInput'));
       if (askedDim === 768 || askedDim === 1024) heroCtx.inputDim = askedDim;
       if (dofOn) { heroCtx.heroStyle = 'editorial_dof'; const fo = heroFocalFor(shot); if (fo) heroCtx.heroFocal = fo; }
@@ -6134,7 +6168,10 @@ async function generateDraftCollage(roomId, sourceClean, selectedShots) {
         ...room.heroDetailShots[shot.id],
         status: 'draft',
         draftBase64: result.clean,
-        sentCropBase64: cropBase64, // the exact crop sent to the model; shown with ?heroDebug=1
+        // ?heroDebug=1 (admin): the image the server actually submitted, after resizing and compression. Without the
+        // server copy it falls back to the crop as the page cut it, before any server processing.
+        sentCropBase64: result.submitted ? result.submitted.base64 : cropBase64,
+        sentCropNote: result.submitted ? `Image submitted to the model (${result.submitted.width}×${result.submitted.height}, after server resizing and compression):` : 'Crop as cut by the page (before server resizing and compression; the server copy was not returned):',
         validation: { state: 'checking', issues: [] },
       };
       renderRoomQueue();
@@ -6223,7 +6260,7 @@ function openHeroShotPreview(roomId, shotId) {
   if (shot.sentCropBase64 && new URLSearchParams(location.search).get('heroDebug') === '1') {
     const dbg = document.createElement('div');
     dbg.style.cssText = 'font-size:0.72rem;color:#555;text-align:center;';
-    dbg.innerHTML = 'Crop sent to the model:<br><img style="max-width:40vw;max-height:26vh;border:1px solid #ccc;border-radius:3px;margin-top:4px;" src="data:image/jpeg;base64,' + shot.sentCropBase64 + '">';
+    dbg.innerHTML = (shot.sentCropNote || 'Crop sent to the model:') + '<br><img style="max-width:40vw;max-height:26vh;border:1px solid #ccc;border-radius:3px;margin-top:4px;" src="data:image/jpeg;base64,' + shot.sentCropBase64 + '">';
     panel.appendChild(dbg);
   }
 

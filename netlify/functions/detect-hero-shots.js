@@ -91,7 +91,7 @@ function pixelsToFractions(heroShots, w, h) {
   });
 }
 
-function callClaudeVision(imageBase64, mimeType, apiKey, size, pixels, styleAdvice) {
+function callClaudeVision(imageBase64, mimeType, apiKey, size, pixels, styleAdvice, v2) {
   const shape = size && size.w > 0 && size.h > 0 ? `This photo is ${Math.round(size.w)}×${Math.round(size.h)} pixels. ` : "";
   // Only send rule_id + use_when to the model — not full camera_technique/disallow
   // text — so Claude's job is just "pick the right rule," not "transcribe a large
@@ -120,11 +120,17 @@ function callClaudeVision(imageBase64, mimeType, apiKey, size, pixels, styleAdvi
           "IMPORTANT FRAMING NOTE — read carefully, this depends on shot type:\n" +
           "For WIDE/ROOM shots (R01 Room Master, R02 Open Plan Lifestyle, R03 Foreground Depth): do not cluster your suggested crops toward the ceiling or upper portion of the frame — there is rarely anything worth featuring on blank ceiling. Bias these bboxes toward the foreground and floor-level two-thirds of the image, where furniture, fixtures, cabinetry, and staged assets actually are.\n" +
           "For FIXTURE/DETAIL shots where the fixture itself is mounted at or near the ceiling or extends toward the top of the frame — R11 Fixture Detail (chandeliers, pendant lights, ceiling fans, sconces mounted high), and any shot of a tall or arched window (R12, R01) — the OPPOSITE applies: the bbox MUST fully contain the entire fixture or window, including its topmost point, even if that means a y-origin near 0. A cropped-off chandelier, a pendant light cut off above the shade, or an arched window with the arch cut off is a failed shot, not a well-composed one. Never sacrifice showing the complete subject to satisfy a 'avoid the ceiling' bias — that bias only applies to wide/room shots, never to a shot whose entire purpose is that specific fixture.\n\n" +
+          (v2 ?
+          "SUBJECT AND FOCAL POINT — you are only locating things; the application decides the surrounding composition and builds the 3:2 photograph itself:\n" +
+          "- subject_bbox: the SMALLEST complete box around the primary subject and nothing else (for a fireplace, the mantel and firebox, not the wall it sits on; for a kitchen island, the island itself; for a faucet, the faucet). Every part of the subject is inside it and nothing that is not the subject. Never cut through the subject. Do not add margin, surrounding architecture or context.\n" +
+          "- focal_point: the single point inside the subject a viewer's eye should land on.\n" +
+          shape + "Do NOT widen a box to make a nicer photograph, and do NOT box a whole wall, a whole room or a whole side of the photo for a single feature. A tall or very wide subject_bbox is a sign you boxed too much; box the part that identifies the subject.\n\n"
+          :
           "SUBJECT, CONTEXT AND FOCAL POINT — report these separately; you are locating things, not choosing the final photo frame (the application composes the 3:2 photograph itself):\n" +
           "- subject_bbox: tight around the COMPLETE primary subject only (for a fireplace, the mantel and firebox, not the whole wall it sits on). Never cut through the subject.\n" +
           "- context_bbox: the subject plus the nearby architecture that makes it read well (built-ins, window frame, ceiling detail). Same as subject_bbox if nothing adds to it.\n" +
           "- focal_point: the single point inside the subject a viewer's eye should land on.\n" +
-          shape + "The application frames each shot as a 3:2 LANDSCAPE photograph around subject_bbox, from the same viewpoint. A tall or very wide subject_bbox forces a wide frame in which the subject looks small, so box the part that identifies the subject (for a sliding door to a yard, the glass and the view through it, not floor-to-ceiling wall around it).\n\n" +
+          shape + "The application frames each shot as a 3:2 LANDSCAPE photograph around subject_bbox, from the same viewpoint. A tall or very wide subject_bbox forces a wide frame in which the subject looks small, so box the part that identifies the subject (for a sliding door to a yard, the glass and the view through it, not floor-to-ceiling wall around it).\n\n") +
           (styleAdvice ? (
           "PHOTOGRAPHIC STYLE ADVICE — judge from the actual photo and how its areas relate in depth, not from the room type:\n" +
           '- recommended_style: "editorial_dof" only when the featured area is a clear furniture grouping or zone that separates naturally from what lies beyond it (for example a dining set with a living area and a view behind it). Otherwise "standard". Wide whole-room shots, and close-ups of a single fixture or object, are "standard".\n' +
@@ -151,10 +157,10 @@ function callClaudeVision(imageBase64, mimeType, apiKey, size, pixels, styleAdvi
           '      "subject_key": "<short lowercase noun>",\n' +
           (pixels
             ? '      "subject_bbox": { "x1": <px>, "y1": <px>, "x2": <px>, "y2": <px> },\n' +
-              '      "context_bbox": { "x1": <px>, "y1": <px>, "x2": <px>, "y2": <px> },\n' +
+              (v2 ? "" : '      "context_bbox": { "x1": <px>, "y1": <px>, "x2": <px>, "y2": <px> },\n') +
               '      "focal_point": { "x": <px>, "y": <px> },\n'
             : '      "subject_bbox": { "x": <0-1>, "y": <0-1>, "w": <0-1>, "h": <0-1> },\n' +
-              '      "context_bbox": { "x": <0-1>, "y": <0-1>, "w": <0-1>, "h": <0-1> },\n' +
+              (v2 ? "" : '      "context_bbox": { "x": <0-1>, "y": <0-1>, "w": <0-1>, "h": <0-1> },\n') +
               '      "focal_point": { "x": <0-1>, "y": <0-1> },\n') +
           (styleAdvice ? (
           '      "recommended_style": "editorial_dof" | "standard",\n' +
@@ -162,7 +168,7 @@ function callClaudeVision(imageBase64, mimeType, apiKey, size, pixels, styleAdvi
           '      "secondary_background": "<few words>",\n' +
           '      "recommendation_reason": "<one short sentence>",\n'
           ) : "") +
-          '      "window_visible": <true if a window is actually visible within this specific context_bbox, false otherwise — a forced explicit judgment, do not default to true>,\n' +
+          '      "window_visible": <true if a window is actually visible within this specific shot, false otherwise — a forced explicit judgment, do not default to true>,\n' +
           '      "reason": "<one short sentence: what specific materials/colors/objects are visible in this crop>"\n' +
           "    }\n" +
           "  ]\n" +
@@ -170,7 +176,10 @@ function callClaudeVision(imageBase64, mimeType, apiKey, size, pixels, styleAdvi
           (pixels
             ? `All coordinates are PIXELS in the image you were sent, which is exactly ${pixels.w} wide by ${pixels.h} tall: x from 0 to ${pixels.w}, y from 0 to ${pixels.h}, origin at the top-left. A box is its top-left corner (x1,y1) and bottom-right corner (x2,y2). Before you answer, find each subject in the image and read its left, top, right and bottom edges, so the box sits on that object and not on a neighbor. `
             : "All coordinates are fractions of the image width/height (0-1), x/y is the top-left corner. ") +
-          "Only suggest a shot where its rule's use_when condition is clearly satisfied by what is actually visible. Suggest between 3 and 8 hero shots — fewer, well-chosen shots are better than many marginal ones."
+          "Only suggest a shot where its rule's use_when condition is clearly satisfied by what is actually visible. " +
+          (v2
+            ? "Suggest only worthwhile, clearly distinct compositions: as few as none and no more than 8. There is NO minimum — a photo with two strong features gets two shots. Do not suggest a full-room or whole-view shot that substantially repeats the photograph you were given, because the original already is that photograph; suggest a wide shot only when it is a genuinely different composition, such as one distinct zone of the room. Prefer tightly composed feature photographs of individual features that make a meaningful additional marketing image."
+            : "Suggest between 3 and 8 hero shots — fewer, well-chosen shots are better than many marginal ones.")
         }
       ]
     }]
@@ -262,7 +271,7 @@ function gateWindowClaims(heroShots) {
 
 // The whole detection: one Claude Vision call, then geometry, window gate and rule data. Used by the synchronous
 // path (every subscriber) and by the administrator's background path.
-async function detectCore({ imageBase64, mimeType, width, height, pixelBoxes }, apiKey, admin) {
+async function detectCore({ imageBase64, mimeType, width, height, pixelBoxes, composition }, apiKey, admin) {
   console.log(`detect-hero-shots: image ${Math.round(imageBase64.length/1024)}KB, calling Claude Vision`);
   // Administrator-only experiments: pixel boxes and the photographic-style advice. Subscribers get the detector as before.
   let pixels = null;
@@ -272,7 +281,9 @@ async function detectCore({ imageBase64, mimeType, width, height, pixelBoxes }, 
       if (m.width > 0 && m.height > 0) pixels = { w: m.width, h: m.height };
     } catch (e) { console.warn("detect-hero-shots: could not read image size for pixel mode:", e.message); }
   }
-  const result = await callClaudeVision(imageBase64, mimeType || "image/jpeg", apiKey, { w: width, h: height }, pixels, admin);
+  // Phase 1 composition experiment: administrator only, and only when asked for.
+  const v2 = !!(admin && composition === "v2");
+  const result = await callClaudeVision(imageBase64, mimeType || "image/jpeg", apiKey, { w: width, h: height }, pixels, admin, v2);
 
   const textBlock = result?.content?.find(b => b.type === "text");
   if (!textBlock) throw new Error("No text content in Claude response");
@@ -302,6 +313,9 @@ async function detectCore({ imageBase64, mimeType, width, height, pixelBoxes }, 
   parsed.hero_shots = gateWindowClaims(normalizeGeometry(parsed.hero_shots));
   parsed.hero_shots = enrichWithRuleData(parsed.hero_shots);
 
+  // The framing category comes from the rule Vision matched (see hero-framing.js), never from Vision itself.
+  parsed.hero_shots = parsed.hero_shots.map(sh => ({ ...sh, category: HeroFraming.categoryFor(sh) }));
+  parsed.composition = v2 ? "v2" : "v1";
   parsed.usage = result.usage || null;
   console.log(`HERO_DETECT_USAGE ${JSON.stringify(parsed.usage)}`);
   console.log(`detect-hero-shots: ${parsed.hero_shots.length} shots suggested for ${parsed.room_type}`);
@@ -364,7 +378,7 @@ exports.handler = async (event) => {
       const siteUrl = selfBase(event, process.env.NETLIFY_URL || "https://smart-stage-pro.netlify.app");
       const jobId = "hd-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
       const store = blobStore();
-      await store.setJSON("in-" + jobId, { imageBase64, mimeType: input.mimeType, width: input.width, height: input.height, pixelBoxes: !!input.pixelBoxes });
+      await store.setJSON("in-" + jobId, { imageBase64, mimeType: input.mimeType, width: input.width, height: input.height, pixelBoxes: !!input.pixelBoxes, composition: input.composition === "v2" ? "v2" : undefined });
       const status = await triggerDetectBackground({ jobId }, siteUrl);
       if (status !== 202) return { statusCode: 500, headers, body: JSON.stringify({ error: `Detection could not start (${status})` }) };
       return { statusCode: 200, headers, body: JSON.stringify({ jobId }) };

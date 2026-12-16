@@ -5798,7 +5798,7 @@ async function openHeroShotMapModal(roomId, reanalyze) {
 
   showToast('Analyzing staged image for hero shot opportunities…', '');
 
-  let detection, size;
+  let detection, detectionV2, size;
   try {
     size = await heroImageSize(sourceClean);
     // Coordinates come back as fractions, so a smaller upload copy is safe.
@@ -5808,17 +5808,27 @@ async function openHeroShotMapModal(roomId, reanalyze) {
     if (_heroAdminFlagValue) {
       // Administrator: the detection (with the photographic-style fields) can run past Netlify's 26 s cap, so it
       // runs in the background and this polls for it. Subscribers keep the single synchronous call below.
-      const startRes = await fetch('/.netlify/functions/detect-hero-shots', { method: 'POST', headers: authJsonHeaders(), body: JSON.stringify({ ...detectBody, async: true }) });
-      const started = await startRes.json().catch(() => ({}));
-      if (!startRes.ok || !started.jobId) throw new Error(started.error || 'Detection could not start');
-      detection = null;
-      for (let i = 0; i < 90 && !detection; i++) {
-        await new Promise(r => setTimeout(r, 2000));
-        const poll = await fetch('/.netlify/functions/detect-hero-shots?jobId=' + encodeURIComponent(started.jobId)).then(r => r.json()).catch(() => ({ status: 'pending' }));
-        if (poll.status === 'error') throw new Error(poll.error || 'Detection failed');
-        if (poll.status === 'done') detection = poll.result;
+      const adminDetect = async (body) => {
+        const startRes = await fetch('/.netlify/functions/detect-hero-shots', { method: 'POST', headers: authJsonHeaders(), body: JSON.stringify({ ...body, async: true }) });
+        const started = await startRes.json().catch(() => ({}));
+        if (!startRes.ok || !started.jobId) throw new Error(started.error || 'Detection could not start');
+        for (let i = 0; i < 90; i++) {
+          await new Promise(r => setTimeout(r, 2000));
+          const poll = await fetch('/.netlify/functions/detect-hero-shots?jobId=' + encodeURIComponent(started.jobId)).then(r => r.json()).catch(() => ({ status: 'pending' }));
+          if (poll.status === 'error') throw new Error(poll.error || 'Detection failed');
+          if (poll.status === 'done') return poll.result;
+        }
+        throw new Error('Detection timed out — please try again.');
+      };
+      // Phase 1 composition experiment (administrator only):
+      //   ?heroCompare=1       current and proposed automatic selections side by side as crop previews — nothing is generated
+      //   ?heroComposition=v2  the proposed selection in the normal Selector
+      const qs = new URLSearchParams(location.search);
+      if (qs.get('heroCompare') === '1') {
+        [detection, detectionV2] = await Promise.all([adminDetect(detectBody), adminDetect({ ...detectBody, composition: 'v2' })]);
+      } else {
+        detection = await adminDetect(qs.get('heroComposition') === 'v2' ? { ...detectBody, composition: 'v2' } : detectBody);
       }
-      if (!detection) throw new Error('Detection timed out — please try again.');
     } else {
       const res = await fetch('/.netlify/functions/detect-hero-shots', {
         method: 'POST',
@@ -5836,12 +5846,18 @@ async function openHeroShotMapModal(roomId, reanalyze) {
     return;
   }
 
+  if (detectionV2) { showHeroCompare(sourceClean, size, detection, detectionV2); return; }
+
   if (detection.hero_shots.length === 0) {
     showToast('No well-composed hero shots detected in this photo.', 'error');
     return;
   }
 
   room.heroSelection = buildHeroSelection(room, sourceClean, detection, size);
+  if (!room.heroSelection.shots.length) {
+    showToast('No worthwhile, distinct compositions found in this photo.', 'error');
+    return;
+  }
   room.heroSelection.usage = detection.usage || null; // token counts, for cost records
   renderHeroShotMapUI(roomId, sourceClean, room.heroSelection);
 }
@@ -5874,17 +5890,80 @@ function heroImageSize(base64) {
   });
 }
 
+// Administrator only (?heroCompare=1): the current and the proposed automatic selections for the same photograph, as crop
+// previews with the numbers behind each. It generates nothing and touches no credits.
+async function showHeroCompare(sourceClean, size, current, proposed) {
+  const pct = n => Math.round(n * 100) + '%';
+  const cur = current.hero_shots.map(s => {
+    const m = HeroFraming.computeCapture(s, size.w, size.h).metrics;
+    const category = HeroFraming.categoryFor(s);
+    return { shot: s, box: m.finalCapture, m, category, gate: HeroFraming.prominenceGate(m, category) };
+  });
+  const plan = HeroFraming.planComposition(proposed.hero_shots, size.w, size.h);
+  const prop = [
+    ...plan.recommended.map(e => ({ shot: e, status: 'Recommended', color: '#2f6f3a', reasons: [] })),
+    ...plan.available.map(e => ({ shot: e, status: 'Available — not preselected', color: '#7a6000', reasons: e.reasons })),
+    ...plan.excluded.map(d => ({ shot: d.shot, status: 'Excluded', color: '#a03030', reasons: d.reasons })),
+  ];
+  // One row per subject: a current shot and a proposed shot are the same subject when they share a subject_key, or their
+  // subject boxes largely overlap, or they matched the same rule. The two detections are separate Vision calls.
+  const same = (a, b) => {
+    const k = x => String(x.subject_key || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+    if (k(a) && k(a) === k(b)) return true;
+    const ba = HeroFraming.cleanBox(a.subject_bbox), bb = HeroFraming.cleanBox(b.subject_bbox);
+    if (ba && bb && HeroFraming.overlap(ba, bb).iou >= 0.3) return true;
+    return !!a.rule_id && a.rule_id === b.rule_id;
+  };
+  const rows = [], usedProp = new Set();
+  cur.forEach(c => {
+    const j = prop.findIndex((p, i) => !usedProp.has(i) && same(c.shot, p.shot));
+    if (j >= 0) usedProp.add(j);
+    rows.push({ cur: c, prop: j >= 0 ? prop[j] : null });
+  });
+  prop.forEach((p, i) => { if (!usedProp.has(i)) rows.push({ cur: null, prop: p }); });
+
+  const crop = async box => 'data:image/jpeg;base64,' + await cropHeroCapture(sourceClean, box);
+  const facts = (m, category) => `${category} · capture ${m.capturePx.w}×${m.capturePx.h}px · ${pct(m.sourceUsedPct)} of the source · prominence ${pct(m.subjectAreaShare)}<br>Vision subject ${pct(m.visionSubject.w)} × ${pct(m.visionSubject.h)}${m.visionContext ? `, context ${pct(m.visionContext.w)} × ${pct(m.visionContext.h)}` : ', no context box'}`;
+  const cell = async (title, img, body, edge) => `<div style="flex:1 1 0;min-width:0;border:1px solid ${edge || '#ddd'};border-radius:4px;padding:6px;background:#fff;">
+      <div style="font-size:0.7rem;font-weight:700;color:#555;margin-bottom:3px;">${title}</div>${img ? `<img src="${await crop(img)}" style="width:100%;display:block;border-radius:3px;">` : ''}${body}</div>`;
+  const empty = (t) => `<div style="font-size:0.72rem;color:#999;padding:12px 4px;">${t}</div>`;
+  const htmlRows = await Promise.all(rows.map(async r => {
+    const name = (r.cur || r.prop).shot.name;
+    const left = r.cur
+      ? await cell('CURRENT', r.cur.box, `<div style="font-weight:600;font-size:0.78rem;margin-top:4px;">${r.cur.shot.id}. ${r.cur.shot.name}</div><div style="font-size:0.66rem;color:#555;line-height:1.5;">${facts(r.cur.m, r.cur.category)}</div>${r.cur.gate.pass ? '' : `<div style="font-size:0.66rem;color:#a03030;">would fail the proposed gate: ${r.cur.gate.reasons.join('; ')}</div>`}`)
+      : await cell('CURRENT', null, empty('Not suggested by the current detection.'));
+    const right = r.prop
+      ? await cell('PROPOSED — ' + r.prop.status, r.prop.shot.capture, `<div style="font-weight:600;font-size:0.78rem;margin-top:4px;color:${r.prop.color};">${r.prop.shot.id}. ${r.prop.shot.name}${r.prop.shot.macroCandidate ? ' <span style="font-weight:400;color:#555;">· possible future Fixture Macro</span>' : ''}</div><div style="font-size:0.66rem;color:#555;line-height:1.5;">${facts(r.prop.shot.metrics, r.prop.shot.category)}</div>${r.prop.reasons.length ? `<div style="font-size:0.66rem;color:${r.prop.color};">${r.prop.reasons.join('; ')}</div>` : ''}`, r.prop.color)
+      : await cell('PROPOSED', null, empty('Not suggested by the proposed detection.'));
+    return `<div style="display:flex;gap:10px;margin-bottom:10px;">${left}${right}</div>`;
+  }));
+  const overlay = document.createElement('div');
+  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.85);z-index:9999;overflow:auto;padding:16px;';
+  overlay.innerHTML = `<div style="background:#f6f3ee;border-radius:6px;padding:14px;max-width:1100px;margin:0 auto;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;"><div style="font-weight:700;">Hero Shot composition — current vs proposed, live Vision (crop previews only, nothing generated)</div>
+    <button class="btn btn-ghost btn-sm" id="hero-compare-close">Close</button></div>
+    <div style="font-size:0.72rem;color:#555;margin:4px 0 10px;">Current ${cur.length} shots · Proposed: Vision returned ${proposed.hero_shots.length} — ${plan.recommended.length} recommended, ${plan.available.length} available, ${plan.excluded.length} excluded.</div>
+    ${htmlRows.join('') || '<div style="font-size:0.8rem;color:#777;">Nothing to compare.</div>'}</div>`;
+  document.body.appendChild(overlay);
+  overlay.querySelector('#hero-compare-close').onclick = () => document.body.removeChild(overlay);
+}
+
 // Keeps what Vision saw (framing.vision), what SSP recommends (framing.aiCapture)
 // and what the subscriber chose (framing.userCapture) as three separate things.
 function buildHeroSelection(room, sourceClean, detection, size) {
   // Number after any existing shots so a new analysis never overwrites a paid draft or final.
   const offset = Math.max(0, ...Object.keys(room.heroDetailShots || {}).map(Number));
-  const shots = detection.hero_shots.map(s => {
+  // Administrator composition experiment (v2): each shot is framed by its own category and only worthwhile, distinct ones are kept.
+  const v2 = detection.composition === 'v2';
+  const plan = v2 ? HeroFraming.planComposition(detection.hero_shots, size.w, size.h) : null;
+  const source = v2 ? plan.all : detection.hero_shots;
+  const shots = source.map(s => {
     const vision = { subject: s.subject_bbox || s.bbox, context: s.context_bbox || null, focal: s.focal_point || null };
-    const ai = HeroFraming.computeCapture(s, size.w, size.h);
-    return { ...s, id: s.id + offset, capture: ai.box, framing: { vision, aiCapture: ai.box, userCapture: null, imageW: size.w, imageH: size.h } };
+    const ai = v2 ? { box: s.capture, metrics: s.metrics } : HeroFraming.computeCapture(s, size.w, size.h);
+    console.log('HERO_FRAMING', JSON.stringify({ id: s.id, rule: s.rule_id, composition: v2 ? 'v2' : 'v1', ...ai.metrics }));
+    return { ...s, id: s.id + offset, capture: ai.box, framing: { vision, aiCapture: ai.box, userCapture: null, imageW: size.w, imageH: size.h, metrics: ai.metrics, composition: v2 ? 'v2' : 'v1' } };
   });
-  return { source: sourceClean, room_type: detection.room_type, size, shots };
+  return { source: sourceClean, room_type: detection.room_type, size, shots, droppedByComposition: v2 ? plan.excluded.map(d => ({ id: d.shot.id, name: d.shot.name, reasons: d.reasons })) : [] };
 }
 
 // The exact source pixels inside the capture frame — cut in the browser, at full
@@ -5918,6 +5997,8 @@ function heroFramingNote(shot) {
   const f = shot.framing;
   const fits = HeroFraming.contains(shot.capture, f.vision.subject, f.imageW, f.imageH);
   return [
+    shot.tier === 'available' && !f.userCapture ? 'Marginal — not preselected (' + (shot.reasons || []).join('; ') + '). Tick it or refine the composition if you want it.' : '',
+    shot.macroCandidate ? 'Close detail — a possible future Fixture Macro shot.' : '',
     f.userCapture ? 'Your framing.' : '',
     fits ? '' : (f.userCapture ? 'Cuts into the detected subject.' : 'The subject does not fit a 3:2 frame — check the framing.'),
   ].filter(Boolean).join(' ');
@@ -5997,7 +6078,8 @@ function renderHeroShotMapUI(roomId, sourceClean, detection) {
     const color = _CAG_BOX_COLORS[i % _CAG_BOX_COLORS.length];
     const row = document.createElement('div');
     row.style.cssText = 'padding:8px;border:1px solid var(--border);border-radius:4px;';
-    const preselect = s.confidence === 'high' && !similar[s.id];
+    // v2: only the recommended tier is preselected; marginal (available) shots stay one tick away.
+    const preselect = s.framing.composition === 'v2' ? (s.tier === 'recommended' && s.confidence !== 'low') : (s.confidence === 'high' && !similar[s.id]);
     row.innerHTML = `<label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;">
       <input type="checkbox" data-shot-id="${s.id}" ${preselect ? 'checked' : ''} style="margin-top:2px;">
       <span style="width:10px;height:10px;border-radius:50%;background:${color};display:inline-block;margin-top:4px;flex-shrink:0;"></span>
@@ -6198,6 +6280,10 @@ async function generateDraftCollage(roomId, sourceClean, selectedShots) {
         subjectKey: shot.subject_key,
         adjusted: !!shot.framing?.userCapture,
         frameShare: Math.round(shot.capture.w * 100) / 100,
+        composition: shot.framing.composition || 'v1',
+        category: (shot.framing.metrics || {}).profile || null,
+        subjectAreaShare: (shot.framing.metrics || {}).subjectAreaShare ?? null,
+        sourceUsedPct: (shot.framing.metrics || {}).sourceUsedPct ?? null,
         cropWidth: HeroFraming.toPixels(shot.capture, shot.framing.imageW, shot.framing.imageH).w,
         inputDim: result.inputDim || 768,
       });

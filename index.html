@@ -407,6 +407,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--cream);color:var(--ink);m
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.90.0/dist/umd/supabase.min.js"></script>
 <script src="/ssp-public-config.js"></script>  <!-- Supabase config per deployment (Nov 5, 2026) -->
+<script src="/hero-detector-input.js"></script>  <!-- Hero Shot detector image sizing (Vision limits) -->
 <script src="/hero-framing.js"></script>  <!-- Hero Shot composition geometry -->
 <script src="/hero-refine.js"></script>   <!-- Hero Shot "Refine Composition" dialog -->
 <script src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js"></script>
@@ -5824,12 +5825,17 @@ async function openHeroShotMapModal(roomId, reanalyze) {
       //   ?heroCompare=1       current and proposed automatic selections side by side as crop previews — nothing is generated
       //   ?heroComposition=v2  the proposed selection in the normal Selector
       const qs = new URLSearchParams(location.search);
+      // Phase 1d: the administrator's detector input is prepared by ONE function whatever the source, and its size is read back
+      // from the encoded bytes. Both coordinate modes get this identical image, and the prompt states its size.
+      const prep = await prepareHeroDetectorImage(sourceClean, 'image/jpeg');
+      const src = heroSourceInfo(room);
+      _heroPrepInfo = { sourceType: src.type, preset: src.preset, originalDimensions: size, detectorImage: { w: prep.w, h: prep.h, encodedKB: prep.encodedKB, scale: Math.round(prep.scale * 10000) / 10000, quality: prep.quality, mimeType: prep.mimeType, resolution: prep.resolution } };
+      Object.assign(detectBody, { imageBase64: prep.base64, mimeType: prep.mimeType, width: prep.w, height: prep.h, originalWidth: size.w, originalHeight: size.h, strictImage: qs.get('heroStrictImage') === '1', sourceType: src.type, preset: src.preset && src.preset.key });
       if (qs.get('heroCompare') === '1' && qs.get('heroCompareMode') === 'detector') {
         // Detector comparison (administrator only): the SAME Phase 1c pipeline, source photo, image size and instructions on both
         // sides; only the coordinate representation differs (left normalized, right pixels). Both prompts state the size of the
         // copy actually sent, so the instructions differ only where the coordinates do.
-        const sent = await heroImageSize(upload.base64);
-        const same = { ...detectBody, width: sent.w, height: sent.h, composition: 'v2' };
+        const same = { ...detectBody, composition: 'v2' };
         [detection, detectionV2] = await Promise.all([adminDetect({ ...same, pixelBoxes: false }), adminDetect({ ...same, pixelBoxes: true })]);
         detectorCompare = true;
       } else if (qs.get('heroCompare') === '1') {
@@ -5900,6 +5906,44 @@ function heroImageSize(base64) {
   });
 }
 
+// Phase 1d — ONE preparation for what Claude Vision sees, for every Hero Shot source (Camera Ready, staged draft, either with a Preset).
+// It never depends on the file size (the old helper returned any image under 1.5 MB untouched, which is why Preset images reached
+// Vision at full size). Sized to satisfy BOTH Vision limits — long edge and visual tokens (28 px patches; 1536×1024 would be 2,035 tokens against a 1,568 budget) — so what is sent is what is read,
+// aspect ratio kept, never upscaled, always re-encoded the same way, and the size is read back from the ENCODED bytes.
+// It affects detection only: the full-resolution photograph stays in the room for crops, Refine, Flare and the final render.
+const HERO_DETECT_QUALITY = 0.88;
+async function prepareHeroDetectorImage(base64, mimeType) {
+  const img = new Image();
+  await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = () => reject(new Error('Could not read the image for detection')); img.src = `data:${mimeType || 'image/jpeg'};base64,${base64}`; });
+  // naturalWidth/Height are the displayed (EXIF-oriented) size in current browsers, and drawImage draws it the same way up.
+  const ow = img.naturalWidth, oh = img.naturalHeight;
+  // Size from the model's own limits (long edge AND visual tokens), never larger than the original — see hero-detector-input.js.
+  const fit = HeroDetectorInput.fit(ow, oh), w = fit.w, h = fit.h, scale = w / ow;
+  const canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+  const out = canvas.toDataURL('image/jpeg', HERO_DETECT_QUALITY).split(',')[1];
+  if (!out || out.length < 100) throw new Error('Detector image could not be encoded');
+  const enc = await heroImageSize(out);   // decode the encoded payload itself, not the canvas
+  return { base64: out, mimeType: 'image/jpeg', w: enc.w, h: enc.h, original: { w: ow, h: oh }, scale, encodedKB: Math.round(out.length * 3 / 4 / 1024), resolution: HeroDetectorInput.describe(enc.w, enc.h), quality: HERO_DETECT_QUALITY };
+}
+// What kind of source a Hero Shot analysis starts from, for the administrator export.
+function heroSourceInfo(room) {
+  const preset = room.presetCleanBase64 ? { key: room.presetKey || null, label: (PHOTOGRAPHIC_PRESETS[room.presetKey] || {}).label || null } : null;
+  const type = room.correctedOnly ? (preset ? 'camera_ready_preset' : 'camera_ready') : (preset ? 'staged_preset' : 'staged_draft');
+  return { type, preset };
+}
+let _heroPrepInfo = null;   // set per analysis (administrator), read by the comparison exports
+// Per shot: the coordinates exactly as Vision returned them, the fractions they became, and the crop in the full-resolution photograph.
+function heroExportGeometry(shot, detectorRec, size) {
+  const raw = detectorRec && Array.isArray(detectorRec.rawCoordinates) ? detectorRec.rawCoordinates.find(r => r && r.id === shot.id) || null : null;
+  const cap = shot.capture || (shot.metrics && shot.metrics.finalCapture) || null;
+  return { visionRaw: raw ? { unit: detectorRec.used === 'pixels' ? 'pixels of the detector image' : 'fractions', subject_bbox: raw.subject_bbox, context_bbox: raw.context_bbox, focal_point: raw.focal_point } : null,
+    normalized: { subject_bbox: shot.subject_bbox || null, context_bbox: shot.context_bbox || null, focal_point: shot.focal_point || null },
+    sourceCropPx: cap && size ? { x: Math.round(cap.x * size.w), y: Math.round(cap.y * size.h), w: Math.round(cap.w * size.w), h: Math.round(cap.h * size.h), of: { w: size.w, h: size.h } } : null };
+}
+const heroExportSource = (detectorRecs) => (_heroPrepInfo ? { ..._heroPrepInfo, promptDimensions: (detectorRecs || []).map(d => d && d.promptDimensions || null) } : null);
+
 // Administrator only (?heroCompare=1): the current and the proposed automatic selections for the same photograph, as crop
 // previews with the numbers behind each. It generates nothing and touches no credits.
 // What a future reader needs to reproduce a capture from an export: Vision's focal point and boxes, the framing profile (with its
@@ -5952,8 +5996,8 @@ async function showHeroCompare(sourceClean, size, current, proposed) {
     sheetData[idx] = {
       subject: name,
       matchedBy: r.matchedBy,
-      current: r.cur ? { id: r.cur.shot.id, name: r.cur.shot.name, category: r.cur.category, box: r.cur.box, metrics: r.cur.m, wouldFail: r.cur.gate.pass ? [] : r.cur.gate.reasons, flags: r.cur.flags, ...heroExportRepro(r.cur.shot, r.cur.category, r.cur.m), algorithm: 'v1 (subscriber detection, legacy framing)' } : null,
-      proposed: r.prop ? { id: r.prop.shot.id, name: r.prop.shot.name, status: r.prop.status, category: r.prop.shot.category, box: r.prop.shot.capture, metrics: r.prop.shot.metrics, reasons: r.prop.reasons, macroCandidate: !!r.prop.shot.macroCandidate, flags: r.prop.flags, ...heroExportRepro(r.prop.shot, r.prop.shot.category, r.prop.shot.metrics), containment: r.prop.shot.containment || null } : null,
+      current: r.cur ? { id: r.cur.shot.id, name: r.cur.shot.name, category: r.cur.category, box: r.cur.box, metrics: r.cur.m, wouldFail: r.cur.gate.pass ? [] : r.cur.gate.reasons, flags: r.cur.flags, ...heroExportRepro(r.cur.shot, r.cur.category, r.cur.m), ...heroExportGeometry(r.cur.shot, current.detector, size), algorithm: 'v1 (subscriber detection, legacy framing)' } : null,
+      proposed: r.prop ? { id: r.prop.shot.id, name: r.prop.shot.name, status: r.prop.status, category: r.prop.shot.category, box: r.prop.shot.capture, metrics: r.prop.shot.metrics, reasons: r.prop.reasons, macroCandidate: !!r.prop.shot.macroCandidate, flags: r.prop.flags, ...heroExportRepro(r.prop.shot, r.prop.shot.category, r.prop.shot.metrics), ...heroExportGeometry(r.prop.shot, proposed.detector, size), containment: r.prop.shot.containment || null } : null,
     };
     const left = r.cur
       ? await cell('CURRENT', r.cur.box, `<div style="font-weight:600;font-size:0.78rem;margin-top:4px;">${r.cur.shot.id}. ${r.cur.shot.name}</div><div style="font-size:0.66rem;color:#555;line-height:1.5;">${facts(r.cur.m, r.cur.category)}</div>${flagsHtml(r.cur.flags)}${r.cur.gate.pass ? '' : `<div style="font-size:0.66rem;color:#a03030;">would fail the proposed gate: ${r.cur.gate.reasons.join('; ')}</div>`}`)
@@ -5982,7 +6026,7 @@ async function showHeroCompare(sourceClean, size, current, proposed) {
   const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
   const save = (href, name) => { const a = document.createElement('a'); a.href = href; a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
   overlay.querySelector('#hero-compare-json').onclick = () => {
-    const blob = new Blob([JSON.stringify({ photo: size, generated: new Date().toISOString(), currentShots: cur.length, visionReturned: proposed.hero_shots.length, detector: det, detectorWarning: detWarn || null, algorithm: heroExportAlgorithm(), thresholds: { diagnostics: HeroFraming.DIAG, containment: HeroFraming.VERSION.containment }, unmatched: { current: match.onlyCur.length, proposed: match.onlyProp.length }, rows: sheetData }, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify({ photo: size, generated: new Date().toISOString(), currentShots: cur.length, visionReturned: proposed.hero_shots.length, source: heroExportSource([current.detector, proposed.detector]), detector: det, detectorWarning: detWarn || null, algorithm: heroExportAlgorithm(), thresholds: { diagnostics: HeroFraming.DIAG, containment: HeroFraming.VERSION.containment }, unmatched: { current: match.onlyCur.length, proposed: match.onlyProp.length }, rows: sheetData }, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob); save(url, `Hero-composition-compare-${stamp}.json`); setTimeout(() => URL.revokeObjectURL(url), 2000);
   };
   overlay.querySelector('#hero-compare-png').onclick = async () => {
@@ -6084,8 +6128,8 @@ async function showHeroDetectorCompare(sourceClean, size, left, right) {
       <div style="font-weight:600;font-size:0.78rem;margin-top:4px;color:${e.color};">${e.shot.id}. ${e.shot.name}${e.shot.macroCandidate ? ' <span style="font-weight:400;color:#555;">· possible future Fixture Macro</span>' : ''}</div>
       <div style="font-size:0.66rem;color:#555;line-height:1.5;">${facts(e)}</div>${flagsHtml(e.flags)}${e.reasons.length ? `<div style="font-size:0.66rem;color:${e.color};">${e.reasons.join('; ')}</div>` : ''}</div>`;
   };
-  const entryData = e => e ? { id: e.shot.id, name: e.shot.name, status: e.status, category: e.shot.category, box: e.shot.capture, ...heroExportRepro(e.shot, e.shot.category, e.shot.metrics), metrics: e.shot.metrics, reasons: e.reasons, macroCandidate: !!e.shot.macroCandidate, flags: e.flags, containment: e.shot.containment || null } : null;
-  const sheetData = rows.map(r => ({ subject: (r.l || r.r).shot.name, matchedBy: r.matchedBy, normalized: entryData(r.l), pixels: entryData(r.r) }));
+  const entryData = (e, rec) => e ? { id: e.shot.id, name: e.shot.name, status: e.status, category: e.shot.category, box: e.shot.capture, ...heroExportRepro(e.shot, e.shot.category, e.shot.metrics), ...heroExportGeometry(e.shot, rec, size), metrics: e.shot.metrics, reasons: e.reasons, macroCandidate: !!e.shot.macroCandidate, flags: e.flags, containment: e.shot.containment || null } : null;
+  const sheetData = rows.map(r => ({ subject: (r.l || r.r).shot.name, matchedBy: r.matchedBy, normalized: entryData(r.l, det.normalized), pixels: entryData(r.r, det.pixels) }));
   const htmlRows = await Promise.all(rows.map(async r => `<div style="display:flex;gap:10px;margin-bottom:10px;">${await cell('NORMALIZED', r.l, 'Not suggested with normalized coordinates.')}${await cell('PIXELS', r.r, 'Not suggested with pixel coordinates.')}</div>`));
   const count = (E) => `Vision returned ${E.plan.all.length + E.plan.excluded.length} — ${E.plan.recommended.length} recommended, ${E.plan.available.length} available, ${E.plan.excluded.length} excluded`;
 
@@ -6107,7 +6151,7 @@ async function showHeroDetectorCompare(sourceClean, size, left, right) {
   const save = (href, name) => { const a = document.createElement('a'); a.href = href; a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
   overlay.querySelector('#hero-compare-json').onclick = () => {
     const blob = new Blob([JSON.stringify({ mode: 'detector', photo: size, generated: new Date().toISOString(), visionReturned: { normalized: L.plan.all.length + L.plan.excluded.length, pixels: R.plan.all.length + R.plan.excluded.length },
-      detector: det, detectorWarning: warn || null, algorithm: heroExportAlgorithm(), thresholds: { diagnostics: HeroFraming.DIAG, containment: HeroFraming.VERSION.containment }, unmatched: { normalized: match.onlyCur.length, pixels: match.onlyProp.length }, rows: sheetData }, null, 2)], { type: 'application/json' });
+      source: heroExportSource([det.normalized, det.pixels]), detector: det, detectorWarning: warn || null, algorithm: heroExportAlgorithm(), thresholds: { diagnostics: HeroFraming.DIAG, containment: HeroFraming.VERSION.containment }, unmatched: { normalized: match.onlyCur.length, pixels: match.onlyProp.length }, rows: sheetData }, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob); save(url, `Hero-detector-compare-${stamp}.json`); setTimeout(() => URL.revokeObjectURL(url), 2000);
   };
   overlay.querySelector('#hero-compare-png').onclick = async () => {

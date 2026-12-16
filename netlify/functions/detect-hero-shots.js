@@ -20,6 +20,7 @@
 // which uses the same one.
 
 const HeroFraming = require("../../hero-framing");
+const HeroDetectorInput = require("../../hero-detector-input");
 const https = require("https");
 const { cleanStyleAdvice } = require("./lib/hero-style");
 const { callerIsAdmin } = require("./lib/admin-check");
@@ -91,7 +92,7 @@ function pixelsToFractions(heroShots, w, h) {
   });
 }
 
-function callClaudeVision(imageBase64, mimeType, apiKey, size, pixels, styleAdvice, v2) {
+function callClaudeVision(imageBase64, mimeType, apiKey, size, pixels, styleAdvice, v2, strictImage) {
   // In pixel mode the model must be told the size of the copy it is actually sent (the upload copy is smaller than the
   // original), or the prompt contradicts itself: "this photo is 3000×2000" and, further down, "exactly 1536 wide".
   const dims = pixels && pixels.w > 0 && pixels.h > 0 ? pixels : size;
@@ -105,7 +106,7 @@ function callClaudeVision(imageBase64, mimeType, apiKey, size, pixels, styleAdvi
   const rulesJson = JSON.stringify(ruleSummaries);
 
   const body = JSON.stringify({
-    model: "claude-sonnet-4-6", // upgraded from claude-haiku-4-5-20251001 (this session) —
+    model: HeroDetectorInput.MODEL, // "claude-sonnet-4-6" (hero-detector-input.js, same string as before). Upgraded from claude-haiku-4-5-20251001 (this session) —
     // this file confirmed a second hallucination incident on real production images
     // (invented mountain view + hardwood flooring, repeated across 4 separate fields
     // including the top-level room_type summary), following an earlier incident
@@ -116,7 +117,7 @@ function callClaudeVision(imageBase64, mimeType, apiKey, size, pixels, styleAdvi
     messages: [{
       role: "user",
       content: [
-        { type: "image", source: { type: "base64", media_type: mimeType, data: imageBase64 } },
+        { type: "image", source: { type: "base64", media_type: mimeType, data: imageBase64 }, ...(strictImage ? { oversized_image: "error" } : {}) },
         { type: "text", text:
           "You are analyzing an already-staged real estate interior photo to suggest premium hero/detail shots for a real estate marketing tool, using a FIXED catalog of photographer-direction rules. Look ONLY at what is actually visible in this specific photo.\n\n" +
           "CRITICAL — DO NOT INFER TYPICAL LAYOUTS: every specific fixture, feature, or element you mention in 'reason' must be something you can point to directly and unambiguously in THIS exact photo. Do not assume a feature is present because it's commonly found near another feature (for example: do not assume a sink is near a window just because sinks are often placed near windows — many sinks, including island sinks, have no window nearby at all). If you are not certain a feature is actually visible in the frame, leave it out of 'reason' entirely rather than guessing or describing a typical/expected layout.\n\n" +
@@ -280,7 +281,7 @@ function gateWindowClaims(heroShots) {
 
 // The whole detection: one Claude Vision call, then geometry, window gate and rule data. Used by the synchronous
 // path (every subscriber) and by the administrator's background path.
-async function detectCore({ imageBase64, mimeType, width, height, pixelBoxes, composition }, apiKey, admin) {
+async function detectCore({ imageBase64, mimeType, width, height, pixelBoxes, composition, originalWidth, originalHeight, sourceType, preset, strictImage }, apiKey, admin) {
   console.log(`detect-hero-shots: image ${Math.round(imageBase64.length/1024)}KB, calling Claude Vision`);
   // Administrator-only experiments: pixel boxes and the photographic-style advice. Subscribers get the detector as before.
   let pixels = null;
@@ -300,7 +301,9 @@ async function detectCore({ imageBase64, mimeType, width, height, pixelBoxes, co
   }
   // Phase 1 composition experiment: administrator only, and only when asked for.
   const v2 = !!(admin && composition === "v2");
-  const result = await callClaudeVision(imageBase64, mimeType || "image/jpeg", apiKey, { w: width, h: height }, pixels, admin, v2);
+  // Administrator: the size stated in the prompt comes from the bytes actually encoded, never from what the browser reported.
+  const promptSize = admin && sentSize ? sentSize : { w: width, h: height };
+  const result = await callClaudeVision(imageBase64, mimeType || "image/jpeg", apiKey, promptSize, pixels, admin, v2, !!(admin && strictImage));
 
   const textBlock = result?.content?.find(b => b.type === "text");
   if (!textBlock) throw new Error("No text content in Claude response");
@@ -327,6 +330,8 @@ async function detectCore({ imageBase64, mimeType, width, height, pixelBoxes, co
   ));
 
   // What the model actually answered with, counted before the conversion (administrator comparison record).
+  // Phase 1d: exactly what Vision returned, before any conversion (administrator export).
+  const rawReturned = admin ? parsed.hero_shots.map(s => ({ id: s.id, name: s.name, subject_bbox: s.subject_bbox || null, context_bbox: s.context_bbox || null, focal_point: s.focal_point || null })) : null;
   const answeredInPixels = pixels ? parsed.hero_shots.filter(s => s && s.subject_bbox && "x1" in s.subject_bbox).length : 0;
   if (pixels) parsed.hero_shots = pixelsToFractions(parsed.hero_shots, pixels.w, pixels.h);
   parsed.hero_shots = gateWindowClaims(normalizeGeometry(parsed.hero_shots));
@@ -348,11 +353,19 @@ async function detectCore({ imageBase64, mimeType, width, height, pixelBoxes, co
       used,
       prompt: v2 ? "v2" : "v1",
       imageSent: sentSize,
+      promptDimensions: promptSize,
+      originalDimensions: Number(originalWidth) > 0 && Number(originalHeight) > 0 ? { w: Number(originalWidth), h: Number(originalHeight) } : null,
+      sourceType: sourceType || null,
+      preset: preset || null,
+      rawCoordinates: rawReturned,
+      // Resolution rules in force for the image actually encoded (Vision resizes when either the long edge or the visual-token budget is exceeded).
+      resolution: sentSize ? { ...HeroDetectorInput.describe(sentSize.w, sentSize.h, HeroDetectorInput.MODEL), modelReturned: result.model || null, oversizedImage: strictImage ? "error" : "default (silent resize)" } : null,
       boxesAnsweredInPixels: answeredInPixels,
       boxesAnsweredInFractions: pixels ? n - answeredInPixels : n,
       note: pixelBoxes && !pixels ? "Pixel mode was requested but the image size could not be read, so normalized coordinates were used."
         : pixels && answeredInPixels === 0 && n > 0 ? "Pixel mode was requested but the model answered in fractions."
-        : pixels && answeredInPixels < n ? `${n - answeredInPixels} of ${n} boxes came back as fractions.` : "",
+        : pixels && answeredInPixels < n ? `${n - answeredInPixels} of ${n} boxes came back as fractions.`
+        : sentSize && !HeroDetectorInput.describe(sentSize.w, sentSize.h).withinLimits ? `The image sent is ${sentSize.w}×${sentSize.h} (${HeroDetectorInput.visualTokens(sentSize.w, sentSize.h)} visual tokens); it exceeds the Vision size limits, so the API downsizes it and coordinates may not be in the stated space.` : "",
     };
   }
   parsed.usage = result.usage || null;
@@ -417,7 +430,7 @@ exports.handler = async (event) => {
       const siteUrl = selfBase(event, process.env.NETLIFY_URL || "https://smart-stage-pro.netlify.app");
       const jobId = "hd-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
       const store = blobStore();
-      await store.setJSON("in-" + jobId, { imageBase64, mimeType: input.mimeType, width: input.width, height: input.height, pixelBoxes: !!input.pixelBoxes, composition: input.composition === "v2" ? "v2" : undefined });
+      await store.setJSON("in-" + jobId, { imageBase64, mimeType: input.mimeType, width: input.width, height: input.height, originalWidth: input.originalWidth, originalHeight: input.originalHeight, strictImage: !!input.strictImage, sourceType: input.sourceType, preset: input.preset, pixelBoxes: !!input.pixelBoxes, composition: input.composition === "v2" ? "v2" : undefined });
       const status = await triggerDetectBackground({ jobId }, siteUrl);
       if (status !== 202) return { statusCode: 500, headers, body: JSON.stringify({ error: `Detection could not start (${status})` }) };
       return { statusCode: 200, headers, body: JSON.stringify({ jobId }) };

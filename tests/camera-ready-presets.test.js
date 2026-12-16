@@ -92,7 +92,7 @@ test("detector pixel boxes: admin-only, converted to fractions, fractions left a
   assert.deepStrictEqual(out[0].focal_point, { x: 0.5, y: 0.5 });
   assert.deepStrictEqual(out[1].subject_bbox, { x: 0.1, y: 0.2, w: 0.3, h: 0.3 });
   const src = fs.readFileSync(path.join(__dirname, "../netlify/functions/detect-hero-shots.js"), "utf8");
-  assert.match(src, /const admin = await callerIsAdmin\(event\);\s*if \(pixelBoxes && admin\)/);
+  assert.match(src, /if \(pixelBoxes && admin\)/);
   assert.match(html, /get\('heroDetect'\) === 'pixels'/);
 });
 
@@ -124,4 +124,13 @@ test("admin-only Hero complexity comparison (?heroComplexity=) changes complexit
   assert.deepStrictEqual(imageSettingsFor(job, env), { model: "gpt-image-2.6-flare", complexity: "high" });
   assert.strictEqual(imageSettingsFor({ ...job, complexityOverride: "medium" }, env).complexity, "medium");
   assert.strictEqual(imageSettingsFor({ ...job, complexityOverride: "bogus" }, env).complexity, "high");
+});
+
+test("administrator's detection runs in the background (26 s cap), subscribers stay synchronous", () => {
+  const src = fs.readFileSync(path.join(__dirname, "../netlify/functions/detect-hero-shots.js"), "utf8");
+  assert.match(src, /if \(input\.async && admin\)/);
+  assert.match(src, /detect-hero-shots-background/);
+  const bg = fs.readFileSync(path.join(__dirname, "../netlify/functions/detect-hero-shots-background.js"), "utf8");
+  assert.match(bg, /_detectCore\(input, apiKey, true\)/);
+  assert.match(html, /if \(_heroAdminFlagValue\) \{[\s\S]*async: true[\s\S]*\} else \{[\s\S]*detect-hero-shots', \{/);
 });

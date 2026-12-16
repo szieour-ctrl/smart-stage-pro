@@ -134,3 +134,13 @@ test("administrator's detection runs in the background (26 s cap), subscribers s
   assert.match(bg, /_detectCore\(input, apiKey, true\)/);
   assert.match(html, /if \(_heroAdminFlagValue\) \{[\s\S]*async: true[\s\S]*\} else \{[\s\S]*detect-hero-shots', \{/);
 });
+
+test("Hero preview: draft style shown with the submitted image, Previous/Next, redraft offers the style choice", () => {
+  assert.match(html, /draftStyle: dofOn \? 'editorial_dof' : 'standard'/);
+  assert.match(html, /Draft style: ' \+ styleLabel/);
+  assert.match(html, /function heroPreviewIds\(roomId\)/);
+  assert.match(html, /'← Previous'[\s\S]*'Next →'/);
+  assert.match(html, /e\.key === 'ArrowLeft'/);
+  assert.match(html, /Refine & Redraft \(1 credit\)/);
+  assert.match(html, /styleChoice: _heroAdminFlagValue \? \{ value: shot\.draftStyle/);
+});

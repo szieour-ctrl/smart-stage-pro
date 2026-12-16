@@ -6185,6 +6185,7 @@ async function generateDraftCollage(roomId, sourceClean, selectedShots) {
         ...room.heroDetailShots[shot.id],
         status: 'draft',
         draftBase64: result.clean,
+        draftStyle: dofOn ? 'editorial_dof' : 'standard',
         // ?heroDebug=1 (admin): the image the server actually submitted, after resizing and compression. Without the
         // server copy it falls back to the crop as the page cut it, before any server processing.
         sentCropBase64: result.submitted ? result.submitted.base64 : cropBase64,
@@ -6244,7 +6245,7 @@ function refineAndRetryHeroShot(roomId, shotId) {
     box: shot.capture,
     aiBox: shot.framing.aiCapture,
     confirmLabel: 'Generate new draft (1 credit)',
-    styleChoice: _heroAdminFlagValue ? { value: shot.photoStyle || 'standard', recommended: shot.recommended_photographic_style === 'editorial_dof' } : null,
+    styleChoice: _heroAdminFlagValue ? { value: shot.draftStyle || shot.photoStyle || 'standard', recommended: shot.recommended_photographic_style === 'editorial_dof' } : null,
     onConfirm: (box, style) => {
       const next = { ...shot, framing: { ...shot.framing } };
       if (style) next.photoStyle = style;
@@ -6255,16 +6256,44 @@ function refineAndRetryHeroShot(roomId, shotId) {
 }
 
 // ── Preview modal — opened on thumbnail click instead of downloading directly ──
+// The Hero Shots in a room that have an image to look at, in the order they were made.
+function heroPreviewIds(roomId) {
+  const shots = SESSION.rooms.find(r => r.id === roomId)?.heroDetailShots || {};
+  return Object.keys(shots).filter(id => shots[id] && (shots[id].draftBase64 || shots[id].finalBase64));
+}
+
 function openHeroShotPreview(roomId, shotId) {
   const room = SESSION.rooms.find(r => r.id === roomId);
   const shot = room?.heroDetailShots?.[shotId];
   if (!shot) return;
+  const navIds = heroPreviewIds(roomId);
+  const navAt = navIds.indexOf(shotId);
 
   const overlay = document.createElement('div');
   overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.8);z-index:9999;display:flex;align-items:center;justify-content:center;';
 
   const panel = document.createElement('div');
   panel.style.cssText = 'background:#fff;border-radius:6px;padding:16px;max-width:90vw;max-height:92vh;overflow:auto;display:flex;flex-direction:column;gap:10px;align-items:center;';
+
+  // Previous / Next step through this room's Hero Shot previews without closing the card.
+  const goTo = (id) => { if (!overlay.isConnected) return; document.body.removeChild(overlay); openHeroShotPreview(roomId, id); };
+  if (navIds.length > 1 && navAt >= 0) {
+    const nav = document.createElement('div');
+    nav.style.cssText = 'display:flex;gap:10px;align-items:center;justify-content:center;width:100%;';
+    const prevId = navIds[(navAt - 1 + navIds.length) % navIds.length], nextId = navIds[(navAt + 1) % navIds.length];
+    const mk = (label, id) => { const b = document.createElement('button'); b.className = 'btn btn-outline btn-sm'; b.textContent = label; b.onclick = () => goTo(id); return b; };
+    const pos = document.createElement('span');
+    pos.style.cssText = 'font-size:0.75rem;color:var(--muted);';
+    pos.textContent = `${navAt + 1} of ${navIds.length}`;
+    nav.append(mk('← Previous', prevId), pos, mk('Next →', nextId));
+    panel.appendChild(nav);
+    const onKey = (e) => {
+      if (!overlay.isConnected) { document.removeEventListener('keydown', onKey); return; }
+      if (e.key === 'ArrowLeft') { document.removeEventListener('keydown', onKey); goTo(prevId); }
+      else if (e.key === 'ArrowRight') { document.removeEventListener('keydown', onKey); goTo(nextId); }
+    };
+    document.addEventListener('keydown', onKey);
+  }
 
   const imgWrap = document.createElement('div');
   imgWrap.style.cssText = 'position:relative;line-height:0;';
@@ -6277,7 +6306,8 @@ function openHeroShotPreview(roomId, shotId) {
   if (shot.sentCropBase64 && new URLSearchParams(location.search).get('heroDebug') === '1') {
     const dbg = document.createElement('div');
     dbg.style.cssText = 'font-size:0.72rem;color:#555;text-align:center;';
-    dbg.innerHTML = (shot.sentCropNote || 'Crop sent to the model:') + '<br><img style="max-width:40vw;max-height:26vh;border:1px solid #ccc;border-radius:3px;margin-top:4px;" src="data:image/jpeg;base64,' + shot.sentCropBase64 + '">';
+    const styleLabel = shot.draftStyle === 'editorial_dof' ? 'Editorial Depth of Field' : 'Standard';
+    dbg.innerHTML = '<b>Draft style: ' + styleLabel + '</b><br>' + (shot.sentCropNote || 'Crop sent to the model:') + '<br><img style="max-width:40vw;max-height:26vh;border:1px solid #ccc;border-radius:3px;margin-top:4px;" src="data:image/jpeg;base64,' + shot.sentCropBase64 + '">';
     panel.appendChild(dbg);
   }
 
@@ -6291,7 +6321,7 @@ function openHeroShotPreview(roomId, shotId) {
 
   const info = document.createElement('div');
   info.style.cssText = 'font-size:0.78rem;color:var(--muted);text-align:center;max-width:500px;';
-  info.textContent = `${shot.name} — ${(shot.camera_technique||{}).composition || ''}` + (shot.photoStyle === 'editorial_dof' ? ' — Editorial Depth of Field' : '');
+  info.textContent = `${shot.name} — ${(shot.camera_technique||{}).composition || ''}` + ((shot.draftStyle || shot.photoStyle) === 'editorial_dof' ? ' — Editorial Depth of Field' : '');
   panel.appendChild(info);
 
   if (!isFinal && shot.validation) {
@@ -6332,7 +6362,7 @@ function openHeroShotPreview(roomId, shotId) {
     if (shot.sourceClean) {
       const retryBtn = document.createElement('button');
       retryBtn.className = 'btn btn-outline btn-sm';
-      retryBtn.textContent = 'Refine Composition & retry';
+      retryBtn.textContent = 'Refine & Redraft (1 credit)';
       retryBtn.onclick = () => { document.body.removeChild(overlay); refineAndRetryHeroShot(roomId, shotId); };
       footer.appendChild(retryBtn);
     }

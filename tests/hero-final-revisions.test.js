@@ -41,7 +41,7 @@ test("finals: the browser sends only a draft id; delivery and refunds are server
 
 test("administrators keep legacy pricing and the legacy selector", () => {
   assert.match(idx, /HERO_BATCH_CREDITS = 1/); assert.match(idx, /HERO_REDRAFT_CREDITS = 1/); assert.match(idx, /HERO_FINAL_CREDITS = 1/);
-  assert.match(idx, /if \(!_heroAdminFlagValue\) return HeroSub\.openSelector/);
+  assert.match(idx, /if \(!_heroAdminFlagValue\) return heroBrandingGate/);
 });
 
 test("final corrections: selector copy, checkmarks, collapsible credit terms, two-column layout, supplied photographs", () => {

@@ -4,16 +4,19 @@
 const test = require("node:test"), assert = require("node:assert"), fs = require("fs"), path = require("path");
 const idx = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
 const body = (name) => { const a = idx.indexOf(name); assert.ok(a > -1, name); return idx.slice(a, a + 6000); };
-test("one resolver orders preset > staged clean > decluttered clean > original upload, and never returns a branded asset", () => {
-  const fn = idx.slice(idx.indexOf("function resolveHeroSource"), idx.indexOf("const HERO_SOURCE_RECOVERY"));
-  assert.ok(fn.indexOf("presetCleanBase64") < fn.indexOf("stagedCleanBase64") && fn.indexOf("stagedCleanBase64") < fn.indexOf("declutteredCleanBase64") && fn.indexOf("declutteredCleanBase64") < fn.indexOf("orig.base64"));
-  assert.ok(!/\.stagedBase64|finalBase64|heroDetailShots/.test(fn.replace(/\/\/.*$/gm, "")), "no branded field is read");
+test("the resolver follows the workflow table: preset > Camera Ready original > clean staged; an active preset with no clean draft STOPS", () => {
+  const fn = idx.slice(idx.indexOf("function resolveHeroSource"), idx.indexOf("const HERO_SOURCE_RECOVERY")).replace(/\/\/.*$/gm, "");
+  assert.ok(fn.indexOf("presetCleanBase64") < fn.indexOf("preset_missing") && fn.indexOf("preset_missing") < fn.indexOf("correctedOnly") && fn.indexOf("correctedOnly") < fn.indexOf("resolveCleanDraft"));
+  assert.match(fn, /original_upload/); assert.match(fn, /return \{ base64: null, tier: null, reason: 'preset_missing' \}/);
+  assert.ok(!/\.stagedBase64|finalBase64|heroDetailShots/.test(fn), "no branded field is read");
+  const cd = idx.slice(idx.indexOf("function resolveCleanDraft"), idx.indexOf("function resolveHeroSource")).replace(/\/\/.*$/gm, "");
+  assert.ok(!/\.stagedBase64|finalBase64|heroDetailShots/.test(cd));
 });
 test("the Hero Shots entry, preset and final paths no longer fall back to room.stagedBase64", () => {
   const hero = body("async function _openHeroShotMapModalInner").slice(0, 1200);
   assert.match(hero, /resolveHeroSource\(room\)/); assert.ok(!/room\.stagedBase64/.test(hero));
   const fin = body("async function generateFinal(roomId,enhId)");
-  assert.match(fin, /resolveHeroSource\(room\)\.base64/); assert.ok(!/room\.stagedBase64\)/.test(fin.slice(0, 2500)), "final upscale source");
+  assert.match(fin, /resolveCleanDraft\(room\)\.base64/); assert.ok(!/room\.stagedBase64\)/.test(fin.slice(0, 2500)), "final upscale source");
   assert.match(idx, /HERO_SOURCE_RECOVERY = 'The clean working photo for this room is not available/);
 });
 test("generating or downloading a final never writes the clean working source", () => {
@@ -29,8 +32,9 @@ test("detection, composition, rendering and the quality check all read the one r
   assert.match(idx, /room\.heroDetailShots\[s\.id\] = \{ \.\.\.shot, sourceClean,/);
   assert.match(idx, /batchCrops\[cropKey\] = await cropHeroCapture\(sourceClean, shot\.capture\)/);
 });
-test("an uploaded SSP final keeps its embedded disclosure; a clean copy is only offered on an exact match and only once per room", () => {
-  const f = idx.slice(idx.indexOf("async function offerVerifiedCleanForUpload"), idx.indexOf("function heroSourceInfo"));
-  assert.match(f, /cleanMatchChecked/); assert.match(f, /action: 'match'/); assert.match(f, /window\.confirm/); assert.match(f, /inheritedDisclosure/);
-  assert.ok(!/detect-hero-shots|validate-hero-shot|stage-openai|remove|inpaint/i.test(f), "no AI or watermark-removal call");
+test("historical image matching is gone: no clean-copy offer, lookup or fingerprint search", () => {
+  assert.ok(!/offerVerifiedCleanForUpload|inheritedDisclosure|clean-match|cleanMatch/.test(idx));
+  assert.ok(!fs.existsSync(path.join(__dirname, "..", "netlify", "functions", "lib", "clean-match.js")));
+  const up = fs.readFileSync(path.join(__dirname, "..", "netlify", "functions", "upload-clean-copy.js"), "utf8");
+  assert.ok(!/action === .match.|GetObjectCommand|clean-match/.test(up));
 });

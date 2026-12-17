@@ -88,6 +88,8 @@
 .hs-row .pick .ck{display:none;flex:0 0 auto;margin-left:auto;width:30px;height:30px;border-radius:50%;background:#1b6b3a;color:#fff;font-size:1.1rem;font-weight:800;align-items:center;justify-content:center}
 .hs-row .pick[aria-checked=true] .ck{display:flex}
 .hs-row .pick[aria-checked=true]{border-color:#1b6b3a;box-shadow:inset 0 0 0 1px #1b6b3a}
+.hs-brand-foot{display:flex;gap:10px;flex-wrap:wrap}.hs-brand-foot .hs-btn{flex:1 1 180px;min-height:48px}
+#hs-branding .hs-body p{margin:0 0 12px;line-height:1.5}
 .hs-how{margin:10px 0 0;font-size:.9rem}.hs-how summary{cursor:pointer;font-weight:700;color:#7a5a1c;min-height:44px;display:flex;align-items:center}.hs-how .hs-terms{margin-top:0}
 .hs-count{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0 14px;font-weight:700;margin:6px 0}
 .hs-count>span:last-child{display:flex;flex-wrap:wrap;gap:0 10px}
@@ -168,6 +170,20 @@
   // selected or not, and opening, adjusting or saving a crop never selects it and never costs a credit.
   const isRecommended = (s) => (s.framing && s.framing.composition === 'v2') ? (s.tier === 'recommended' && s.confidence !== 'low') : s.confidence === 'high';
   const whyOf = (s) => String(s.reason || s.description || '').replace(/\s+/g, ' ').trim().slice(0, 140);
+  // The embedded-branding advisory. The wording is fixed. Continue opens the existing detection results; Choose Another closes it.
+  function brandingAdvisory(onContinue, onChoose) {
+    const prior = document.activeElement;
+    const o = overlay('Photograph may contain branding', () => finish(onChoose)); o.id = 'hs-branding';
+    const panel = document.createElement('div'); panel.className = 'hs-panel'; panel.setAttribute('role', 'alertdialog'); o.appendChild(panel);
+    function finish(fn) { closeOverlay(o); if (prior && prior.focus) try { prior.focus(); } catch (e) {} fn(); }
+    panel.innerHTML = '<div class="hs-head"><h2 class="hs-title">\u26a0 This photograph may contain branding</h2></div>' +
+      '<div class="hs-body"><p>Existing watermarks, disclosure stamps or other embedded text may appear partially cropped or overlap the disclosure applied to your finished Hero Shots.</p>' +
+      '<p>For the best results, upload an unbranded photograph or select the original photograph from your SSP Gallery and reapply your preferred Interior Preset.</p>' +
+      '<p>Standard image credit charges apply if you continue. Results affected by existing branding are not eligible for a credit refund.</p></div>' +
+      '<div class="hs-foot hs-brand-foot"><button type="button" class="hs-btn" id="hs-brand-other">Choose Another Image</button><button type="button" class="hs-btn primary" id="hs-brand-go">Continue Anyway</button></div>';
+    panel.querySelector('#hs-brand-other').onclick = () => finish(onChoose); panel.querySelector('#hs-brand-go').onclick = () => finish(onContinue);
+    document.body.appendChild(o); panel.querySelector('#hs-brand-other').focus();
+  }
   function openSelector(roomId, sourceClean, detection) {
     const shots = detection.shots;
     const sel = new Set();
@@ -352,7 +368,7 @@
     const cuts = [];
     for (const s of shots) { const b64 = await root.cropHeroCapture(sourceClean, s.capture); const h = await root.heroSha256(b64); cuts.push({ shot: s, b64, version: (h.hash || rnd()).slice(0, 32) }); }
     const requestKey = o.requestKey || ('hs' + rnd());
-    const r = await post('reserve', { pricingVersion: PRICING_VERSION, requestKey, kind: o.kind === 'iteration' ? 'iteration' : 'draft', crops: cuts.map((c, i) => ({ cropKey: 'crop' + (c.shot.id) + '-' + i, cropVersion: c.version, meta: { compliance: (root.heroComplianceContext ? root.heroComplianceContext(roomId) : undefined), name: c.shot.name, roomName: rm.roomName, category: c.shot.category, reason: whyOf(c.shot), recommended: c.shot.recommended_photographic_style, capture: c.shot.capture, iteration: o.kind === 'iteration', correctedOnly: !!rm.correctedOnly } })) }).catch(() => null);
+    const r = await post('reserve', { pricingVersion: PRICING_VERSION, requestKey, kind: o.kind === 'iteration' ? 'iteration' : 'draft', crops: cuts.map((c, i) => ({ cropKey: 'crop' + (c.shot.id) + '-' + i, cropVersion: c.version, meta: { compliance: (root.heroComplianceContext ? root.heroComplianceContext(roomId) : undefined), brandingAck: (root.heroBrandingAckFor ? root.heroBrandingAckFor(roomId) || undefined : undefined), name: c.shot.name, roomName: rm.roomName, category: c.shot.category, reason: whyOf(c.shot), recommended: c.shot.recommended_photographic_style, capture: c.shot.capture, iteration: o.kind === 'iteration', correctedOnly: !!rm.correctedOnly } })) }).catch(() => null);
     if (!r) { root.showToast('Credit check failed — please try again. Nothing was charged.', 'error'); return; }
     if (!r.ok) {
       const d = r.data || {};
@@ -643,5 +659,5 @@
     document.body.appendChild(o); render(); galleryRefresh = () => { if (!document.querySelector('.hr-overlay') && !document.getElementById('hs-cmp-ov')) { const keep = panel.querySelector('.hs-body') ? panel.querySelector('.hs-body').scrollTop : 0; render(); const b = panel.querySelector('.hs-body'); if (b) b.scrollTop = keep; } };
   }
 
-  root.HeroSub = { refresh, openSelector, openPreview, generate, openGallery, resumePending, recover, roomFor: room, RECOVERED_ROOM, groupsOf, missingText, causeOf, STYLES, PRICING_VERSION, TERMS, post };
+  root.HeroSub = { refresh, brandingAdvisory, openSelector, openPreview, generate, openGallery, resumePending, recover, roomFor: room, RECOVERED_ROOM, groupsOf, missingText, causeOf, STYLES, PRICING_VERSION, TERMS, post };
 })(window);

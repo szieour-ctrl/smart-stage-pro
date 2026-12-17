@@ -43,6 +43,9 @@ function heroMeta(m) {
   if (m.capture && typeof m.capture === "object") { const c = { x: num(m.capture.x), y: num(m.capture.y), w: num(m.capture.w), h: num(m.capture.h) }; if (Object.values(c).every(v => v !== null)) o.capture = c; }
   if (m.iteration === true) o.iteration = true;
   if (m.correctedOnly === true) o.correctedOnly = true;   // decides which disclosure badge a recovered final gets
+  if (m.brandingAck && typeof m.brandingAck === "object") {   // the subscriber's acknowledgement of the embedded-branding advisory, kept with the order for customer service
+    const a = m.brandingAck; o.brandingAck = { acknowledged: true, text: str(a.text, 80), confidence: ["high", "medium", "low"].includes(a.confidence) ? a.confidence : "high", at: str(a.at, 32) };
+  }
   if (m.compliance) { const c = heroCompliance(m.compliance); if (Object.keys(c).length) o.compliance = c; }
   return o;
 }

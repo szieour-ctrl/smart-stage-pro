@@ -25,6 +25,21 @@ const https = require("https");
 const { cleanStyleAdvice } = require("./lib/hero-style");
 const { verifyJWT, isPlatformAdmin } = require("./lib/admin-check");
 
+// Embedded branding (Dec 17, 2026): reported by the SAME detection request, independently of every composition task. This text is added
+// verbatim to the existing prompt; the composition and framing instructions around it are unchanged.
+const HERO_BRANDING_INSTRUCTION =
+  "Independently inspect the entire supplied photograph for clearly visible, digitally superimposed branding, watermarks, disclosure stamps, photographer signatures, brokerage logos or promotional text.\n\n" +
+  "Examples include \u201cDigitally Enhanced\u201d and \u201cVirtually Staged.\u201d\n\n" +
+  "Exclude text physically present within the photographed environment, including artwork, decorative signs, books, appliance labels and product packaging.\n\n" +
+  "Report embedded branding independently of all composition detection tasks. Ignore embedded branding when identifying photographic subjects, architectural features, focal points and surrounding context.\n\n" +
+  "Do not widen, reposition, resize, exclude or otherwise modify recommended compositions to accommodate or avoid embedded branding. Maintain all existing photographic composition and framing instructions.";
+function normalizeEmbeddedBranding(b) {
+  const o = b && typeof b === "object" ? b : {};
+  const conf = ["high", "medium", "low"].includes(o.confidence) ? o.confidence : "low";
+  return { detected: o.detected === true, confidence: conf, text: typeof o.text === "string" ? o.text.replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 80) : "" };
+}
+
+
 // Condensed from Smart Stage PRO™ Hero Shot Photographer-Direction Rules v1.
 // Full purpose/eligibility prose trimmed to what Claude needs to SELECT a rule
 // and populate camera_technique — this is reference data for the model, not
@@ -151,6 +166,7 @@ function callClaudeVision(imageBase64, mimeType, apiKey, size, pixels, styleAdvi
           "- recommendation_reason: one short sentence.\n" +
           "Keep primary_focal_area and secondary_background short, factual and limited to objects already visible in the photograph.\n\n"
           ) : "") +
+          HERO_BRANDING_INSTRUCTION + "\n\n" +
           "SHOT QUALITY — the subscriber will usually accept your suggestions without adjusting them:\n" +
           "- Each shot must stand on its own as a professionally composed photograph with a clear subject.\n" +
           "- Each shot must be meaningfully different from the others. Do not offer the same subject twice unless one is a wide view and the other a true close-up.\n" +
@@ -184,7 +200,8 @@ function callClaudeVision(imageBase64, mimeType, apiKey, size, pixels, styleAdvi
           '      "window_visible": <true if a window is actually visible within this specific shot, false otherwise — a forced explicit judgment, do not default to true>,\n' +
           '      "reason": "<one short sentence: what specific materials/colors/objects are visible in this crop>"\n' +
           "    }\n" +
-          "  ]\n" +
+          "  ],\n" +
+          '  "embedded_branding": { "detected": <true|false>, "confidence": "high" | "medium" | "low", "text": "<the visible branding text, or an empty string>" }\n' +
           "}\n\n" +
           (pixels
             ? `All coordinates are PIXELS in the image you were sent, which is exactly ${pixels.w} wide by ${pixels.h} tall: x from 0 to ${pixels.w}, y from 0 to ${pixels.h}, origin at the top-left. A box is its top-left corner (x1,y1) and bottom-right corner (x2,y2). Before you answer, find each subject in the image and read its left, top, right and bottom edges, so the box sits on that object and not on a neighbor. `
@@ -374,6 +391,7 @@ async function detectCore({ imageBase64, mimeType, width, height, pixelBoxes, co
         : sentSize && !HeroDetectorInput.describe(sentSize.w, sentSize.h).withinLimits ? `The image sent is ${sentSize.w}×${sentSize.h} (${HeroDetectorInput.visualTokens(sentSize.w, sentSize.h)} visual tokens); it exceeds the Vision size limits, so the API downsizes it and coordinates may not be in the stated space.` : "",
     };
   }
+  parsed.embedded_branding = normalizeEmbeddedBranding(parsed.embedded_branding);   // reported alongside the shots; never read by composition
   parsed.usage = result.usage || null;
   console.log(`HERO_DETECT_USAGE ${JSON.stringify(parsed.usage)}`);
   console.log(`detect-hero-shots: ${parsed.hero_shots.length} shots suggested for ${parsed.room_type}`);
@@ -403,6 +421,7 @@ function triggerDetectBackground(payload, siteUrl) {
   });
 }
 
+exports.HERO_BRANDING_INSTRUCTION = HERO_BRANDING_INSTRUCTION; exports.normalizeEmbeddedBranding = normalizeEmbeddedBranding;
 exports.handler = async (event) => {
   const headers = {
     "Access-Control-Allow-Origin": "*",

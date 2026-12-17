@@ -159,11 +159,14 @@ test("page: the evaluation renders the same crop under each style and keeps ever
   // each treatment is cut from the confirmed crop of the source photograph, never from a generated draft
   const g = html.indexOf("async function generateDraftCollage("), h = html.indexOf("\nasync function validateHeroDraft", g);
   const gen = html.slice(g, h);
-  assert.match(gen, /const cropBase64 = await cropHeroCapture\(sourceClean, shot\.capture\);/);
+  assert.match(gen, /batchCrops\[cropKey\] = await cropHeroCapture\(sourceClean, shot\.capture\);/);
+  assert.match(gen, /const cropKey = \(shot\.treatmentOf \|\| shot\.id\) \+ ':' \+ JSON\.stringify\(shot\.capture\);/);
+  assert.match(gen, /const cropBase64 = batchCrops\[cropKey\];/);
   assert.doesNotMatch(gen, /cropHeroCapture\((?!sourceClean)/);
+  assert.match(gen, /identicalToFirstTreatment: shot\.expectedCropHash \? \(!!cropId && cropId\.hash === shot\.expectedCropHash\) : true/);
   assert.doesNotMatch(gen, /draftBase64\s*[,)]\s*shot\.capture/);
   // the preview's "render the other styles" button starts from the stored source photograph and the same capture box
-  assert.match(html, /generateDraftCollage\(roomId, shot\.sourceClean, missing\.map\(k => \(\{ \.\.\.base, framing: \{ \.\.\.shot\.framing \}, id: \+\+nextId, photoStyle: k, treatmentOf: shot\.treatmentOf \|\| shot\.id \}\)\)\);/);
+  assert.match(html, /generateDraftCollage\(roomId, shot\.sourceClean, missing\.map\(k => \(\{ \.\.\.base, framing: \{ \.\.\.shot\.framing \}, id: \+\+nextId, photoStyle: k, treatmentOf: shot\.treatmentOf \|\| shot\.id, expectedCropHash: \(rec && rec\.sourceCrop && rec\.sourceCrop\.hash\) \|\| null \}\)\)\);/);
   // administrator redrafts are kept too
   assert.match(html, /administrator drafts are kept: this one gets its own number/);
 });

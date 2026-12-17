@@ -6549,9 +6549,12 @@ async function generateDraftCollage(roomId, sourceClean, selectedShots) {
   });
   renderRoomQueue();
 
+  const batchCrops = {}; // treatments of one shot in this batch are given the very same cropped bytes
   for (const shot of selectedShots) {
     try {
-      const cropBase64 = await cropHeroCapture(sourceClean, shot.capture);
+      const cropKey = (shot.treatmentOf || shot.id) + ':' + JSON.stringify(shot.capture);
+      if (!batchCrops[cropKey]) batchCrops[cropKey] = await cropHeroCapture(sourceClean, shot.capture);
+      const cropBase64 = batchCrops[cropKey];
 
       const styleName = _heroAdminFlagValue ? heroStyleValue(shot.photoStyle) : 'standard';
       const dofOn = styleName === 'editorial_dof';
@@ -6630,7 +6633,8 @@ async function generateDraftCollage(roomId, sourceClean, selectedShots) {
           featuredSubjectTyped: String(shot.featuredSubject || '').trim() || null,
           focalDescriptionSent: heroCtx.heroFocal ? heroCtx.heroFocal.primary : null,
           outgoingPrompt: result.heroPrompt || null,
-          sourceCrop: { hash: cropId ? cropId.hash : null, algorithm: 'sha256', bytes: cropId ? cropId.bytes : null, capture: shot.capture, treatmentOf: shot.treatmentOf || shot.id },
+          sourceCrop: { hash: cropId ? cropId.hash : null, algorithm: 'sha256', bytes: cropId ? cropId.bytes : null, capture: shot.capture, treatmentOf: shot.treatmentOf || shot.id,
+            expectedHash: shot.expectedCropHash || null, identicalToFirstTreatment: shot.expectedCropHash ? (!!cropId && cropId.hash === shot.expectedCropHash) : true },
         };
       }
       room.heroDetailShots[shot.id] = {
@@ -6843,7 +6847,7 @@ function openHeroShotPreview(roomId, shotId) {
         document.body.removeChild(overlay);
         const { draftBase64, finalBase64, validation, error, status, renderRecord, sentCropBase64, sentCropNote, draftStyle, ...base } = shot;
         let nextId = Math.max(0, ...Object.keys(room.heroDetailShots).map(Number));
-        generateDraftCollage(roomId, shot.sourceClean, missing.map(k => ({ ...base, framing: { ...shot.framing }, id: ++nextId, photoStyle: k, treatmentOf: shot.treatmentOf || shot.id })));
+        generateDraftCollage(roomId, shot.sourceClean, missing.map(k => ({ ...base, framing: { ...shot.framing }, id: ++nextId, photoStyle: k, treatmentOf: shot.treatmentOf || shot.id, expectedCropHash: (rec && rec.sourceCrop && rec.sourceCrop.hash) || null })));
       };
       panel.appendChild(more);
     }

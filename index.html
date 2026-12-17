@@ -5843,7 +5843,10 @@ async function openHeroShotMapModal(roomId, reanalyze) {
         // subscriber gets today, so the comparison is existing detector vs pixel-coordinate detector on the same photograph.
         [detection, detectionV2] = await Promise.all([adminDetect({ ...detectBody, pixelBoxes: false }), adminDetect({ ...detectBody, composition: 'v2' })]);
       } else {
-        detection = await adminDetect(qs.get('heroComposition') === 'v2' ? { ...detectBody, composition: 'v2' } : detectBody);
+        // Phase 1e (administrator only): the normal Selector now uses PIXEL-coordinate detection with the Phase 1c composition engine,
+        // the pair evaluated in the Phase 1d comparisons. ?heroDetect=normalized selects the normalized fallback (same engine);
+        // ?heroComposition=v1 selects the old administrator composition. One Vision call either way.
+        detection = await adminDetect({ ...detectBody, pixelBoxes: qs.get('heroDetect') !== 'normalized', composition: qs.get('heroComposition') === 'v1' ? undefined : 'v2' });
       }
     } else {
       const res = await fetch('/.netlify/functions/detect-hero-shots', {
@@ -6215,7 +6218,9 @@ function buildHeroSelection(room, sourceClean, detection, size) {
     const vision = { subject: s.subject_bbox || s.bbox, context: s.context_bbox || null, focal: s.focal_point || null };
     const ai = v2 ? { box: s.capture, metrics: s.metrics } : HeroFraming.computeCapture(s, size.w, size.h);
     console.log('HERO_FRAMING', JSON.stringify({ id: s.id, rule: s.rule_id, composition: v2 ? 'v2' : 'v1', ...ai.metrics }));
-    return { ...s, id: s.id + offset, capture: ai.box, framing: { vision, aiCapture: ai.box, userCapture: null, imageW: size.w, imageH: size.h, metrics: ai.metrics, composition: v2 ? 'v2' : 'v1' } };
+    // Phase 1e (administrator only; the detector record exists only for them): where this shot came from, for the render record.
+    const evalInfo = detection.detector ? { source: heroSourceInfo(room), detector: { requested: detection.detector.requested, used: detection.detector.used, prompt: detection.detector.prompt, imageSent: detection.detector.imageSent }, detectorImage: _heroPrepInfo ? _heroPrepInfo.detectorImage : null } : null;
+    return { ...s, ...(evalInfo ? { evalInfo } : {}), id: s.id + offset, capture: ai.box, framing: { vision, aiCapture: ai.box, userCapture: null, imageW: size.w, imageH: size.h, metrics: ai.metrics, composition: v2 ? 'v2' : 'v1' } };
   });
   return { source: sourceClean, room_type: detection.room_type, size, shots, droppedByComposition: v2 ? plan.excluded.map(d => ({ id: d.shot.id, name: d.shot.name, reasons: d.reasons })) : [] };
 }
@@ -6236,6 +6241,20 @@ function cropHeroCapture(base64, box) {
     img.onerror = () => reject(new Error('Crop failed'));
     img.src = 'data:image/jpeg;base64,' + base64;
   });
+}
+
+// Phase 1e (administrator only): the crop in real source pixels, with a NON-BLOCKING note when it is narrow. Nothing is prevented.
+function heroNativeInfo(shot) {
+  const f = shot && shot.framing;
+  if (!f || !shot.capture) return null;
+  const p = HeroFraming.toPixels(shot.capture, f.imageW, f.imageH);
+  return { w: p.w, h: p.h, x: p.x, y: p.y, low: p.w < HeroFraming.DIAG.nativeWidthPx };
+}
+function heroNativeHtml(shot) {
+  if (!_heroAdminFlagValue) return '';
+  const n = heroNativeInfo(shot);
+  if (!n) return '';
+  return `Native crop ${n.w}×${n.h}px` + (n.low ? ` <span style="color:#a05a00;">⚠ under ${HeroFraming.DIAG.nativeWidthPx}px wide — the renderer will have to reconstruct more detail. You can still select and render it.</span>` : '');
 }
 
 function setHeroUserCapture(shot, box) {
@@ -6322,6 +6341,7 @@ function renderHeroShotMapUI(roomId, sourceClean, detection) {
   const title = document.createElement('div');
   title.innerHTML = `<div style="font-size:1rem;font-weight:600;">Hero Shot Selector</div>
     <div style="font-size:0.75rem;color:var(--muted);margin-top:2px;">${detection.room_type || ''} — recommended shots preselected.</div>
+    ${_heroAdminFlagValue && shots[0] && shots[0].evalInfo ? `<div style="font-size:0.7rem;color:#555;margin-top:2px;">Detector: ${shots[0].evalInfo.detector.used}${shots[0].evalInfo.detector.requested !== shots[0].evalInfo.detector.used ? ' (requested ' + shots[0].evalInfo.detector.requested + ')' : ''} · image ${shots[0].evalInfo.detector.imageSent ? shots[0].evalInfo.detector.imageSent.w + '×' + shots[0].evalInfo.detector.imageSent.h : '?'} · prompt ${shots[0].evalInfo.detector.prompt}</div>` : ''}
     <div style="font-size:0.7rem;color:var(--muted);margin-top:4px;">The boxes show exactly what each shot will capture. Drafts are 1 credit total for this whole batch. You only pay per-shot to unlock a full-resolution final.</div>`;
   right.appendChild(title);
 
@@ -6342,6 +6362,7 @@ function renderHeroShotMapUI(roomId, sourceClean, detection) {
         <div style="font-size:0.72rem;color:var(--muted);">${s.reason}</div>
         ${similar[s.id] ? `<div style="font-size:0.7rem;color:#7a6000;">Similar to shot ${similar[s.id]} — tick it if you want both.</div>` : ''}
         ${heroStyleChoiceHtml(s)}
+        <div class="hero-native-note" style="font-size:0.7rem;color:#555;">${heroNativeHtml(s)}</div>
         <div class="hero-framing-note" style="font-size:0.7rem;color:#7a6000;">${heroFramingNote(s)}</div>
       </span></label>
       <button type="button" class="btn btn-outline btn-sm hero-refine-btn" data-refine-id="${s.id}" style="margin-top:6px;">Preview &amp; Refine Composition</button>`;
@@ -6351,9 +6372,11 @@ function renderHeroShotMapUI(roomId, sourceClean, detection) {
       title: s.name,
       box: s.capture,
       aiBox: s.framing.aiCapture,
+      nativeWarnPx: _heroAdminFlagValue ? HeroFraming.DIAG.nativeWidthPx : 0,
       onConfirm: box => {
         setHeroUserCapture(s, box);
         row.querySelector('.hero-framing-note').textContent = heroFramingNote(s);
+        row.querySelector('.hero-native-note').innerHTML = heroNativeHtml(s);
         row.querySelector('input').checked = true;
         updateGenLabel();
         drawBoxes();
@@ -6507,7 +6530,7 @@ async function generateDraftCollage(roomId, sourceClean, selectedShots) {
 
       // ?heroInput=768 or 1024 is the controlled input-size comparison; the server honors it for platform admins only.
       const heroCtx = stageCtx('hero', roomId);
-      if (new URLSearchParams(location.search).get('heroDebug') === '1') heroCtx.heroDebug = true; // admin: server returns the image it submitted
+      if (_heroAdminFlagValue || new URLSearchParams(location.search).get('heroDebug') === '1') heroCtx.heroDebug = true; // admin only on the server: it returns the image it submitted
       const askedDim = Number(new URLSearchParams(location.search).get('heroInput'));
       if (askedDim === 768 || askedDim === 1024) heroCtx.inputDim = askedDim;
       if (dofOn) { heroCtx.heroStyle = 'editorial_dof'; const fo = heroFocalFor(shot); if (fo) heroCtx.heroFocal = fo; }
@@ -6517,9 +6540,28 @@ async function generateDraftCollage(roomId, sourceClean, selectedShots) {
       const result = await callStageAPI(cropBase64, 'image/jpeg', groundedPrompt, 'low', heroCtx);
       if (!result) throw new Error('Draft rendering failed — no image returned');
 
+      // Phase 1e (administrator only): everything needed to judge this render, in one record.
+      let renderRecord = null;
+      if (_heroAdminFlagValue) {
+        const outSize = await heroImageSize(result.clean).catch(() => null);
+        const nat = heroNativeInfo(shot), ev = shot.evalInfo || {};
+        renderRecord = {
+          generated: new Date().toISOString(),
+          shot: { id: shot.id, name: shot.name, category: (shot.framing.metrics || {}).profile || null },
+          source: { type: ev.source ? ev.source.type : null, preset: ev.source ? ev.source.preset : null, dimensions: { w: shot.framing.imageW, h: shot.framing.imageH } },
+          detector: ev.detector || null,
+          detectorImage: ev.detectorImage || null,
+          nativeCrop: nat ? { x: nat.x, y: nat.y, w: nat.w, h: nat.h, belowWidthThreshold: nat.low, thresholdPx: HeroFraming.DIAG.nativeWidthPx } : null,
+          submittedToRenderer: result.submitted ? { w: result.submitted.width, h: result.submitted.height } : null,
+          output: outSize,
+          photographicStyle: dofOn ? 'editorial_dof' : 'standard',
+          framing: { composition: shot.framing.composition || 'v1', userAdjusted },
+        };
+      }
       room.heroDetailShots[shot.id] = {
         ...room.heroDetailShots[shot.id],
         status: 'draft',
+        renderRecord,
         draftBase64: result.clean,
         draftStyle: dofOn ? 'editorial_dof' : 'standard',
         // ?heroDebug=1 (admin): the image the server actually submitted, after resizing and compression. Without the
@@ -6584,6 +6626,7 @@ function refineAndRetryHeroShot(roomId, shotId) {
     title: shot.name,
     box: shot.capture,
     aiBox: shot.framing.aiCapture,
+    nativeWarnPx: _heroAdminFlagValue ? HeroFraming.DIAG.nativeWidthPx : 0,
     confirmLabel: 'Generate new draft (1 credit)',
     styleChoice: _heroAdminFlagValue ? { value: shot.draftStyle || shot.photoStyle || 'standard', recommended: shot.recommended_photographic_style === 'editorial_dof' } : null,
     onConfirm: (box, style) => {
@@ -6642,12 +6685,36 @@ function openHeroShotPreview(roomId, shotId) {
   img.src = 'data:image/jpeg;base64,' + (isFinal ? shot.finalBase64 : shot.draftBase64);
   img.style.cssText = 'max-width:80vw;max-height:60vh;display:block;border-radius:4px;';
   imgWrap.appendChild(img);
-  // ?heroDebug=1: show the exact crop that was sent to the model, next to the draft.
-  if (shot.sentCropBase64 && new URLSearchParams(location.search).get('heroDebug') === '1') {
+  // Administrator (or ?heroDebug=1): the exact image submitted to the renderer beside the photograph it returned, with the record.
+  if (shot.sentCropBase64 && (_heroAdminFlagValue || new URLSearchParams(location.search).get('heroDebug') === '1')) {
     const dbg = document.createElement('div');
-    dbg.style.cssText = 'font-size:0.72rem;color:#555;text-align:center;';
+    dbg.style.cssText = 'font-size:0.72rem;color:#555;text-align:center;max-width:92vw;';
     const styleLabel = shot.draftStyle === 'editorial_dof' ? 'Editorial Depth of Field' : 'Standard';
-    dbg.innerHTML = '<b>Draft style: ' + styleLabel + '</b><br>' + (shot.sentCropNote || 'Crop sent to the model:') + '<br><img style="max-width:40vw;max-height:26vh;border:1px solid #ccc;border-radius:3px;margin-top:4px;" src="data:image/jpeg;base64,' + shot.sentCropBase64 + '">';
+    const rec = shot.renderRecord || null;
+    const dim = d => d ? d.w + '×' + d.h : '?';
+    const subLabel = rec && rec.submittedToRenderer ? 'Submitted to the renderer ' + dim(rec.submittedToRenderer) : (shot.sentCropNote || 'Crop sent to the model:');
+    const figStyle = 'max-width:40vw;max-height:26vh;border:1px solid #ccc;border-radius:3px;margin-top:4px;';
+    dbg.innerHTML = '<b>Draft style: ' + styleLabel + '</b>' +
+      '<div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:4px;">' +
+      '<div>' + subLabel + '<br><img style="' + figStyle + '" src="data:image/jpeg;base64,' + shot.sentCropBase64 + '"></div>' +
+      (shot.draftBase64 ? '<div>Returned photograph ' + (rec ? dim(rec.output) : '') + '<br><img style="' + figStyle + '" src="data:image/jpeg;base64,' + shot.draftBase64 + '"></div>' : '') +
+      '</div>' +
+      (rec ? '<div style="margin-top:6px;text-align:left;display:inline-block;">Source ' + dim(rec.source.dimensions) + ' · ' + (rec.source.type || '?') + (rec.source.preset && rec.source.preset.label ? ' (' + rec.source.preset.label + ')' : '') +
+        '<br>Native crop ' + dim(rec.nativeCrop) + (rec.nativeCrop && rec.nativeCrop.belowWidthThreshold ? ' ⚠ under ' + rec.nativeCrop.thresholdPx + 'px wide' : '') +
+        '<br>Detector ' + (rec.detector ? rec.detector.used + ', prompt ' + rec.detector.prompt + ', image ' + dim(rec.detector.imageSent) : '?') + ' · style ' + styleLabel + '</div>' : '');
+    if (rec) {
+      const btn = document.createElement('button');
+      btn.className = 'btn btn-outline btn-sm';
+      btn.style.cssText = 'display:block;margin:6px auto 0;';
+      btn.textContent = 'Download render record (JSON)';
+      btn.onclick = () => {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([JSON.stringify(rec, null, 2)], { type: 'application/json' }));
+        a.download = 'Hero-render-record-' + String(shot.name || 'shot').replace(/[^A-Za-z0-9]+/g, '-') + '-' + rec.generated.replace(/[:.]/g, '-') + '.json';
+        a.click();
+      };
+      dbg.appendChild(btn);
+    }
     panel.appendChild(dbg);
   }
 

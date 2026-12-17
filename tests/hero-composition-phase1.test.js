@@ -101,9 +101,9 @@ test("Vision's v2 instructions: smallest complete box, no context box, no minimu
   assert.match(det, /Suggest between 3 and 8 hero shots/);
 });
 
-test("v2 is administrator only and off unless asked for", () => {
+test("v2 is administrator only (Phase 1e: the administrator's Selector uses it unless ?heroComposition=v1)", () => {
   assert.match(det, /const v2 = !!\(admin && composition === "v2"\)/);
-  assert.match(html, /qs\.get\('heroComposition'\) === 'v2'/);
+  assert.match(html, /qs\.get\('heroComposition'\) === 'v1' \? undefined : 'v2'/);
   assert.match(html, /qs\.get\('heroCompare'\) === '1'/);
   // compare view: one row per subject with the current and proposed crop side by side, rejected ones included
   assert.match(html, /One row per subject/);

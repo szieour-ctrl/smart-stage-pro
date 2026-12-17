@@ -58,6 +58,7 @@
         <div class="hr-side">
           <div style="font-size:.75rem;font-weight:600;">Exact crop preview</div>
           <canvas></canvas>
+          <div class="hr-native" style="font-size:.72rem;"></div>
           <label class="hr-zoom">Zoom
             <button type="button" class="btn btn-outline btn-sm" data-act="out" aria-label="Zoom out">−</button>
             <input type="range" min="0" max="1000" aria-label="Zoom">
@@ -72,7 +73,7 @@
       </div>`;
 
     const q = s => overlay.querySelector(s);
-    const source = q('.hr-source'), frameEl = q('.hr-frame'), canvas = q('canvas'), range = q('input[type=range]');
+    const nativeEl = q('.hr-native'), source = q('.hr-source'), frameEl = q('.hr-frame'), canvas = q('canvas'), range = q('input[type=range]');
     q('.hr-note').textContent = (opts.title ? opts.title + ' — ' : '') +
       'drag to reposition, use a corner or zoom to resize. The viewpoint of the photo does not change. No credits are used here.';
     img.alt = 'Staged photo';
@@ -102,6 +103,11 @@
       canvas.width = p.w;
       canvas.height = p.h;
       canvas.getContext('2d').drawImage(img, p.x, p.y, p.w, p.h, 0, 0, p.w, p.h);
+      // Administrator evaluation: the crop in real source pixels, with a non-blocking note when it is narrow.
+      if (opts.nativeWarnPx) {
+        nativeEl.textContent = 'Native crop ' + p.w + '×' + p.h + 'px' + (p.w < opts.nativeWarnPx ? ' — ⚠ under ' + opts.nativeWarnPx + 'px wide; the renderer will have to reconstruct more detail. You can still use it.' : '');
+        nativeEl.style.color = p.w < opts.nativeWarnPx ? '#a05a00' : '#555';
+      }
       range.value = maxZ > 1 ? Math.round(1000 * Math.log(F.zoomOf(box, W, H)) / Math.log(maxZ)) : 0;
     }
     const zoomBy = factor => { box = F.setZoom(box, F.zoomOf(box, W, H) * factor, W, H); render(); };

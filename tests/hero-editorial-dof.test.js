@@ -51,8 +51,11 @@ test("Standard and Editorial DOF prompts are exactly the approved wording", () =
   assert.doesNotMatch(STANDARD_PROMPT, /AB 723|PRIMARY ROLE|Featured area/);
   const d = editorialDofPrompt(null);
   assert.ok(d.startsWith("Reproduce the supplied photograph exactly, changing\nonly the photographic depth of field."));
-  assert.match(d, /Keep the entire featured area in sharp focus,/);
-  assert.match(d, /Avoid pronounced blur, bokeh and isolated object focus\./);
+  // Dec 16, 2026 (Sam): Editorial Depth of Field preset replaced; the foreground instruction is gone.
+  assert.match(d, /Establish the plane of focus on the featured area,/);
+  assert.match(d, /Do not shift focus to a closer object simply because\nit occupies the foreground\./);
+  assert.match(d, /Avoid pronounced blur, exaggerated bokeh, artificial\nblur boundaries, miniature effects and isolated object focus\./);
+  assert.doesNotMatch(d, /including its foreground furnishings and accessories|Apply subtle, progressive optical softness only\nto the more distant background/);
   assert.ok(d.endsWith("Do not force a visible blur effect."));
   assert.doesNotMatch(d, /Duplicate|Featured area:|Background:/);
   assert.strictEqual(heroPromptFor("standard"), STANDARD_PROMPT);
@@ -62,8 +65,11 @@ test("Standard and Editorial DOF prompts are exactly the approved wording", () =
 test("focal lines are added only when Vision's descriptions are still reliable, and are trimmed", () => {
   assert.doesNotMatch(editorialDofPrompt(null), /Featured area/);
   const t = editorialDofPrompt({ primary: "Dining table and chairs", secondary: "Living room and yard" });
-  assert.match(t, /\nFeatured area: Dining table and chairs\nBackground: Living room and yard\n\nIf there is no meaningful background separation/);
-  assert.ok(editorialDofPrompt({ primary: "x".repeat(900) }).length < 1500);
+  assert.match(t, /\nFeatured area: Dining table and chairs\nBackground: Living room and yard\n\nEstablish the plane of focus on the featured area,/);
+  // focal ordering: the descriptions sit after the preserve-everything block and before the focus instructions
+  assert.ok(t.indexOf("Do not zoom, crop or recompose.") < t.indexOf("Featured area:") && t.indexOf("Background:") < t.indexOf("Establish the plane of focus"));
+  assert.doesNotMatch(editorialDofPrompt({ secondary: "Yard only" }), /Featured area:|Background:/); // no valid primary: neither line
+  assert.ok(editorialDofPrompt({ primary: "x".repeat(900) }).includes("Featured area: " + "x".repeat(160) + "\n") && !editorialDofPrompt({ primary: "x".repeat(900) }).includes("x".repeat(161)));
 });
 
 test("Vision advice is cleaned: unknown values fall back to standard", () => {

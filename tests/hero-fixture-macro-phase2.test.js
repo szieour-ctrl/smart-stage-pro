@@ -81,8 +81,8 @@ separation exists.`;
 
 test("Standard and Editorial DOF prompts are byte-for-byte the Phase 1e wording (pinned by hash)", () => {
   assert.strictEqual(sha(hs.STANDARD_PROMPT), "623bca5352fa5d6e4de99fb35a2cf95596c9a55beac233436622ce674549d818");
-  assert.strictEqual(sha(hs.editorialDofPrompt(null)), "f0585751817859baa4d5b8e66ee7a194bf5f376fc8ccbb65fbd873f51eb877aa");
-  assert.strictEqual(sha(hs.editorialDofPrompt({ primary: "A table", secondary: "A room" })), "c9b7e7f0a78f081f1018fe42bb17e909c1c3820be4b8acd32df18b21bf87cacd");
+  assert.strictEqual(sha(hs.editorialDofPrompt(null)), "e63a1539eb2853139d518bba69643987b895fa541e557e1aea3092cc365dccce");
+  assert.strictEqual(sha(hs.editorialDofPrompt({ primary: "A table", secondary: "A room" })), "0e4cf41d524072d5e61c7597814638bcf9b1da3f52ba7a4549ad90dd4256a39b");
 });
 
 test("Hero Fixture Macro prompt is exactly the specified text; the featured subject line is the only variable part", () => {
@@ -134,7 +134,7 @@ test("server: the administrator gets the Macro prompt and the exact outgoing tex
 
 test("page: three styles, Standard the default, administrator only, typed subject wins and a stale description is omitted", () => {
   assert.match(html, /const HERO_STYLE_KEYS = \['standard', 'editorial_dof', 'fixture_macro'\];/);
-  assert.match(html, /label: 'Hero Fixture Macro', desc: 'Isolate a distinctive fixture or architectural detail with pronounced photographic depth of field\.'/);
+  assert.match(html, /label: 'Macro Depth of Field', desc: 'Isolate a distinctive subject, fixture or architectural detail with pronounced photographic depth of field and softly rendered surroundings\.'/);
   assert.match(html, /function heroStyleValue\(v\) \{ return HERO_STYLE_INFO\[v\] \? v : 'standard'; \}/);
   assert.match(html, /if \(!_heroAdminFlagValue\) return '';/);
   assert.match(html, /const styleName = _heroAdminFlagValue \? heroStyleValue\(shot\.photoStyle\) : 'standard';/);
@@ -183,7 +183,8 @@ test("evaluation JSON keeps every earlier field and adds the Phase 2 ones", () =
 
 test("Refine offers all three styles with a featured-subject field and passes it back", () => {
   for (const v of ["standard", "editorial_dof", "fixture_macro"]) assert.ok(refine.includes('value="' + v + '"'), v);
-  assert.match(refine, /<b>Hero Fixture Macro<\/b>/);
+  assert.match(refine, /<b>Macro Depth of Field<\/b>/);
+  assert.match(refine, /Featured subject \(Macro Depth of Field\)/);
   assert.match(refine, /opts\.onConfirm\(box, style, subject\)/);
   assert.match(refine, /opts\.styleChoice\.recommended === true \? 'editorial_dof' : opts\.styleChoice\.recommended/);
 });
@@ -218,4 +219,21 @@ test("behavior: treatments keep earlier drafts and share one source; a stale or 
   assert.strictEqual(A.heroMacroFocal(moved), null, "a description that no longer fits the crop is not sent");
   assert.match(A.heroMacroNote({ ...moved, photoStyle: "fixture_macro" }), /no longer matches/);
   assert.strictEqual(A.heroMacroFocal({ ...moved, featuredSubject: "Pendant fixture" }).primary, "Pendant fixture");
+});
+
+test("Macro Depth of Field rename is display-only: stable fixture_macro id, no old label left in the UI, historical keys kept", () => {
+  assert.doesNotMatch(html, /Hero Fixture Macro['<(]|Featured subject \(Hero Fixture Macro\)|future Fixture Macro/);
+  assert.doesNotMatch(refine, /Hero Fixture Macro/);
+  assert.match(html, /Featured subject \(Macro Depth of Field\)/);
+  assert.match(refine, /value="fixture_macro"/);
+  assert.match(html, /const HERO_STYLE_KEYS = \['standard', 'editorial_dof', 'fixture_macro'\];/);
+  // stored drafts and exports keep their keys
+  for (const k of ["selectedStyle", "visionRecommendedStyle", "primaryFocalArea", "secondaryBackground", "outgoingPrompt", "sourceCrop"]) assert.ok(html.includes(k), k);
+  assert.deepStrictEqual(hs.STYLES, ["standard", "editorial_dof", "fixture_macro"]);
+});
+
+test("all three treatments of a crop are cut once, so their source crop hashes are identical", () => {
+  assert.match(html, /batchCrops/);
+  assert.match(html, /\(shot\.treatmentOf \|\| shot\.id\) \+ ':' \+ JSON\.stringify\(/);
+  assert.match(html, /identicalToFirstTreatment/);
 });

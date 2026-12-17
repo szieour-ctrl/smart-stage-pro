@@ -5933,7 +5933,7 @@ const HERO_STYLE_KEYS = ['standard', 'editorial_dof', 'fixture_macro'];
 const HERO_STYLE_INFO = {
   standard: { label: 'Standard', desc: 'Natural photographic clarity throughout the image.' },
   editorial_dof: { label: 'Editorial Depth of Field', desc: 'Keep the featured area sharp with subtle, progressive background softness.' },
-  fixture_macro: { label: 'Hero Fixture Macro', desc: 'Isolate a distinctive fixture or architectural detail with pronounced photographic depth of field.' },
+  fixture_macro: { label: 'Macro Depth of Field', desc: 'Isolate a distinctive subject, fixture or architectural detail with pronounced photographic depth of field and softly rendered surroundings.' },
 };
 function heroStyleValue(v) { return HERO_STYLE_INFO[v] ? v : 'standard'; }
 function heroStyleLabel(v) { return HERO_STYLE_INFO[heroStyleValue(v)].label; }
@@ -6071,7 +6071,7 @@ async function showHeroCompare(sourceClean, size, current, proposed) {
       ? await cell('CURRENT', r.cur.box, `<div style="font-weight:600;font-size:0.78rem;margin-top:4px;">${r.cur.shot.id}. ${r.cur.shot.name}</div><div style="font-size:0.66rem;color:#555;line-height:1.5;">${facts(r.cur.m, r.cur.category)}</div>${flagsHtml(r.cur.flags)}${r.cur.gate.pass ? '' : `<div style="font-size:0.66rem;color:#a03030;">would fail the proposed gate: ${r.cur.gate.reasons.join('; ')}</div>`}`)
       : await cell('CURRENT', null, empty('Not suggested by the current detection.'));
     const right = r.prop
-      ? await cell('PROPOSED — ' + r.prop.status, r.prop.shot.capture, `<div style="font-weight:600;font-size:0.78rem;margin-top:4px;color:${r.prop.color};">${r.prop.shot.id}. ${r.prop.shot.name}${r.prop.shot.macroCandidate ? ' <span style="font-weight:400;color:#555;">· possible future Fixture Macro</span>' : ''}</div><div style="font-size:0.66rem;color:#555;line-height:1.5;">${facts(r.prop.shot.metrics, r.prop.shot.category)}</div>${flagsHtml(r.prop.flags)}${r.prop.reasons.length ? `<div style="font-size:0.66rem;color:${r.prop.color};">${r.prop.reasons.join('; ')}</div>` : ''}`, r.prop.color)
+      ? await cell('PROPOSED — ' + r.prop.status, r.prop.shot.capture, `<div style="font-weight:600;font-size:0.78rem;margin-top:4px;color:${r.prop.color};">${r.prop.shot.id}. ${r.prop.shot.name}${r.prop.shot.macroCandidate ? ' <span style="font-weight:400;color:#555;">· possible Macro Depth of Field</span>' : ''}</div><div style="font-size:0.66rem;color:#555;line-height:1.5;">${facts(r.prop.shot.metrics, r.prop.shot.category)}</div>${flagsHtml(r.prop.flags)}${r.prop.reasons.length ? `<div style="font-size:0.66rem;color:${r.prop.color};">${r.prop.reasons.join('; ')}</div>` : ''}`, r.prop.color)
       : await cell('PROPOSED', null, empty('Not suggested by the proposed detection.'));
     return `<div style="display:flex;gap:10px;margin-bottom:10px;">${left}${right}</div>`;
   }));
@@ -6131,7 +6131,7 @@ async function showHeroCompare(sourceClean, size, current, proposed) {
           const im = await load(await crop(e.box));
           g.drawImage(im, x + 4, y0 + 22, CW - 8, CH - 26);
           let ty = y0 + CH + 12;
-          g.fillStyle = '#222'; g.font = 'bold 14px sans-serif'; g.fillText(`${e.id}. ${e.name}${e.macroCandidate ? ' · possible future Fixture Macro' : ''}`, x + 8, ty); ty += 17;
+          g.fillStyle = '#222'; g.font = 'bold 14px sans-serif'; g.fillText(`${e.id}. ${e.name}${e.macroCandidate ? ' · possible Macro Depth of Field' : ''}`, x + 8, ty); ty += 17;
           ty = wrap(factsText(e), x + 8, ty, CW - 16, 16, '#555');
           if (e.flags && e.flags.length) ty = wrap(e.flags.map(f => '⚑ ' + f.label + ' — ' + f.detail).join('  '), x + 8, ty, CW - 16, 16, '#8a4b00');
           const why = side === 'current' ? (e.wouldFail.length ? 'would fail the proposed gate: ' + e.wouldFail.join('; ') : '') : (e.reasons || []).join('; ');
@@ -6193,7 +6193,7 @@ async function showHeroDetectorCompare(sourceClean, size, left, right) {
     if (!e) return `<div style="flex:1 1 0;min-width:0;border:1px solid #ddd;border-radius:4px;padding:6px;background:#fff;"><div style="font-size:0.7rem;font-weight:700;color:#555;margin-bottom:3px;">${title}</div><div style="font-size:0.72rem;color:#999;padding:12px 4px;">${absent}</div></div>`;
     return `<div style="flex:1 1 0;min-width:0;border:1px solid ${e.color};border-radius:4px;padding:6px;background:#fff;">
       <div style="font-size:0.7rem;font-weight:700;color:#555;margin-bottom:3px;">${title} — ${e.status}</div>${await picture(e)}
-      <div style="font-weight:600;font-size:0.78rem;margin-top:4px;color:${e.color};">${e.shot.id}. ${e.shot.name}${e.shot.macroCandidate ? ' <span style="font-weight:400;color:#555;">· possible future Fixture Macro</span>' : ''}</div>
+      <div style="font-weight:600;font-size:0.78rem;margin-top:4px;color:${e.color};">${e.shot.id}. ${e.shot.name}${e.shot.macroCandidate ? ' <span style="font-weight:400;color:#555;">· possible Macro Depth of Field</span>' : ''}</div>
       <div style="font-size:0.66rem;color:#555;line-height:1.5;">${facts(e)}</div>${flagsHtml(e.flags)}${e.reasons.length ? `<div style="font-size:0.66rem;color:${e.color};">${e.reasons.join('; ')}</div>` : ''}</div>`;
   };
   const entryData = (e, rec) => e ? { id: e.shot.id, name: e.shot.name, status: e.status, category: e.shot.category, box: e.shot.capture, ...heroExportRepro(e.shot, e.shot.category, e.shot.metrics), ...heroExportGeometry(e.shot, rec, size), metrics: e.shot.metrics, reasons: e.reasons, macroCandidate: !!e.shot.macroCandidate, flags: e.flags, containment: e.shot.containment || null } : null;
@@ -6258,7 +6258,7 @@ async function showHeroDetectorCompare(sourceClean, size, left, right) {
           if (sb) { g.strokeStyle = '#d0189a'; g.lineWidth = 2; g.save(); g.beginPath(); g.rect(ix, iy, iw, ih); g.clip();
             g.strokeRect(ix + (sb.x - e.box.x) / e.box.w * iw, iy + (sb.y - e.box.y) / e.box.h * ih, sb.w / e.box.w * iw, sb.h / e.box.h * ih); g.restore(); }
           let ty = y0 + CH + 12;
-          g.fillStyle = '#222'; g.font = 'bold 14px sans-serif'; g.fillText(`${e.id}. ${e.name}${e.macroCandidate ? ' · possible future Fixture Macro' : ''}`, x + 8, ty); ty += 17;
+          g.fillStyle = '#222'; g.font = 'bold 14px sans-serif'; g.fillText(`${e.id}. ${e.name}${e.macroCandidate ? ' · possible Macro Depth of Field' : ''}`, x + 8, ty); ty += 17;
           const m = e.metrics;
           ty = wrap(`${e.category} · ${m.capturePx.w}×${m.capturePx.h}px · ${pct(m.sourceUsedPct)} of source · prominence ${pct(m.subjectAreaShare)}` + (m.visualProminence == null ? '' : ` (subject itself ${pct(m.visualProminence)}, fill ${pct(m.subjectFill)})`) + (sb ? ` · subject box x ${pct(sb.x)} y ${pct(sb.y)} w ${pct(sb.w)} h ${pct(sb.h)}` : ''), x + 8, ty, CW - 16, 16, '#555');
           if (e.flags.length) ty = wrap(flagsText(e.flags), x + 8, ty, CW - 16, 16, '#8a4b00');
@@ -6336,7 +6336,7 @@ function heroFramingNote(shot) {
   const fits = HeroFraming.contains(shot.capture, f.vision.subject, f.imageW, f.imageH);
   return [
     shot.tier === 'available' && !f.userCapture ? 'Marginal — not preselected (' + (shot.reasons || []).join('; ') + '). Tick it or refine the composition if you want it.' : '',
-    shot.macroCandidate ? 'Close detail — a possible future Fixture Macro shot.' : '',
+    shot.macroCandidate ? 'Close detail — a possible Macro Depth of Field shot.' : '',
     f.userCapture ? 'Your framing.' : '',
     fits ? '' : (f.userCapture ? 'Cuts into the detected subject.' : 'The subject does not fit a 3:2 frame — check the framing.'),
   ].filter(Boolean).join(' ');
@@ -6350,7 +6350,7 @@ function heroStyleChoiceHtml(s) {
   const n = 'hero-style-' + s.id, cur = heroStyleValue(s.photoStyle), recS = s.recommended_photographic_style ? heroStyleValue(s.recommended_photographic_style) : null;
   const opt = (v) => `<label style="display:flex;gap:6px;margin-top:2px;"><input type="radio" name="${n}" value="${v}" ${cur === v ? 'checked' : ''}><span><b>${HERO_STYLE_INFO[v].label}</b>${recS === v ? ' <span style="color:#b8860b;font-weight:600;">✦ AI Recommended</span>' : ''} — ${HERO_STYLE_INFO[v].desc}</span></label>`;
   return `<div style="margin-top:6px;font-size:0.72rem;"><div style="font-weight:600;">Photographic Style</div>${HERO_STYLE_KEYS.map(opt).join('')}
-    <div class="hero-macro-subject" style="margin-top:4px;${cur === 'fixture_macro' ? '' : 'display:none;'}"><label>Featured subject (Hero Fixture Macro)<br><input type="text" data-subject-id="${s.id}" maxlength="240" style="width:100%;font-size:0.72rem;" placeholder="${heroEsc(s.primary_focal_area || 'Describe the complete fixture')}" value="${heroEsc(s.featuredSubject || '')}"></label>
+    <div class="hero-macro-subject" style="margin-top:4px;${cur === 'fixture_macro' ? '' : 'display:none;'}"><label>Featured subject (Macro Depth of Field)<br><input type="text" data-subject-id="${s.id}" maxlength="240" style="width:100%;font-size:0.72rem;" placeholder="${heroEsc(s.primary_focal_area || 'Describe the complete fixture')}" value="${heroEsc(s.featuredSubject || '')}"></label>
     <div class="hero-macro-note" style="color:#7a6000;">${heroMacroNote(s)}</div></div></div>`;
 }
 

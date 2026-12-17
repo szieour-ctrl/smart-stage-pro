@@ -22,27 +22,42 @@ Maintain natural photographic sharpness and detail.`;
 
 const EDITORIAL_DOF_TOP = `Reproduce the supplied photograph exactly, changing
 only the photographic depth of field.
-
 Preserve the original framing, camera perspective,
-architecture, furniture, décor, materials and lighting.
-
+architecture, furniture, décor, materials, finishes,
+lighting and exterior views.
 Keep every visible object in its existing position,
 including partially visible objects at the edges.
+Do not add, remove, replace, reposition or redesign
+anything. Do not zoom, crop or recompose.`;
 
-Do not add, remove, replace or reposition anything.
-Do not zoom, crop or recompose.
-
-Keep the entire featured area in sharp focus,
-including its foreground furnishings and accessories.
-
-Apply subtle, progressive optical softness only
-to the more distant background.
-
+const EDITORIAL_DOF_BOTTOM = `Establish the plane of focus on the featured area,
+regardless of its distance from the camera or
+position within the photograph.
+Keep the entire featured area naturally sharp,
+preserving the visible detail, textures, materials
+and edges of all elements that belong to it.
+When the featured area includes a group of furnishings
+or architectural elements, maintain sufficient depth
+of field to keep the complete group in focus.
+Do not shift focus to a closer object simply because
+it occupies the foreground.
+Apply subtle, progressive optical softness to more
+distant elements where genuine spatial separation
+exists beyond the featured area.
+Determine depth from the actual spatial relationships
+visible in the photograph. A background description
+must never override the featured area's focal priority
+or the physical depth of the scene.
+When the featured area occupies the rear of the room,
+keep that area sharp and retain natural photographic
+clarity throughout the surrounding space.
+Maintain the refined, natural appearance of professional
+editorial interior photography.
 Preserve architectural clarity and spatial context.
-Avoid pronounced blur, bokeh and isolated object focus.`;
-
-const EDITORIAL_DOF_BOTTOM = `If there is no meaningful background separation, retain natural photographic clarity.
-
+Avoid pronounced blur, exaggerated bokeh, artificial
+blur boundaries, miniature effects and isolated object focus.
+If there is no meaningful depth separation, retain
+natural photographic clarity throughout the image.
 Do not force a visible blur effect.`;
 
 

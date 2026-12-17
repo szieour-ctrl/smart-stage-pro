@@ -91,8 +91,8 @@
       box.innerHTML = '<div style="font-weight:600;">Photographic Style</div>' +
         '<label style="display:flex;gap:6px;"><input type="radio" name="hr-style" value="standard"><span><b>Standard</b>' + rec('standard') + '<br>Natural photographic clarity throughout the image.</span></label>' +
         '<label style="display:flex;gap:6px;"><input type="radio" name="hr-style" value="editorial_dof"><span><b>Editorial Depth of Field</b>' + rec('editorial_dof') + '<br>Keep the featured area sharp with subtle, progressive background softness.</span></label>' +
-        '<label style="display:flex;gap:6px;"><input type="radio" name="hr-style" value="fixture_macro"><span><b>Hero Fixture Macro</b>' + rec('fixture_macro') + '<br>Isolate a distinctive fixture or architectural detail with pronounced photographic depth of field.</span></label>' +
-        '<label class="hr-subject-wrap" style="display:none;">Featured subject (Hero Fixture Macro)<br><input type="text" class="hr-subject" maxlength="240" style="width:100%;font-size:.75rem;" placeholder="Describe the complete fixture"></label>';
+        '<label style="display:flex;gap:6px;"><input type="radio" name="hr-style" value="fixture_macro"><span><b>Macro Depth of Field</b>' + rec('fixture_macro') + '<br>Isolate a distinctive subject, fixture or architectural detail with pronounced photographic depth of field and softly rendered surroundings.</span></label>' +
+        '<label class="hr-subject-wrap" style="display:none;">Featured subject (Macro Depth of Field)<br><input type="text" class="hr-subject" maxlength="240" style="width:100%;font-size:.75rem;" placeholder="Describe the complete fixture"></label>';
       const subjectWrap = box.querySelector('.hr-subject-wrap'), subjectEl = box.querySelector('.hr-subject');
       subjectEl.value = subject;
       const sync = () => { subjectWrap.style.display = style === 'fixture_macro' ? '' : 'none'; };

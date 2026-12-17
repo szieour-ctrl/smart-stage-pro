@@ -24,7 +24,7 @@
   .hr-btns{display:flex;flex-wrap:wrap;gap:8px;}
   .hr-btns button{min-height:40px;}`;
 
-  // opts: { src, title, box, aiBox, confirmLabel, styleChoice?: { value, recommended }, onConfirm(box, style), onCancel() }
+  // opts: { src, title, box, aiBox, confirmLabel, styleChoice?: { value, recommended, subject }, onConfirm(box, style, subject), onCancel() }
   async function open(opts) {
     const F = root.HeroFraming;
     const img = new Image();
@@ -81,14 +81,24 @@
     q('[data-act=ok]').textContent = opts.confirmLabel || 'Use this framing';
     // Optional photographic style (admin trial). Choosing one starts nothing; it only travels with the framing.
     let style = opts.styleChoice ? opts.styleChoice.value || 'standard' : null;
+    let subject = opts.styleChoice ? (opts.styleChoice.subject || '') : null;
     if (opts.styleChoice) {
-      const rec = opts.styleChoice.recommended ? ' <span style="color:#b8860b;font-weight:600;">✦ AI Recommended</span>' : '';
+      // `recommended` is the style Vision advised; a plain true (older callers) means Editorial Depth of Field.
+      const recStyle = opts.styleChoice.recommended === true ? 'editorial_dof' : opts.styleChoice.recommended;
+      const rec = v => recStyle === v ? ' <span style="color:#b8860b;font-weight:600;">✦ AI Recommended</span>' : '';
       const box = document.createElement('div');
       box.style.cssText = 'font-size:.75rem;display:flex;flex-direction:column;gap:4px;';
       box.innerHTML = '<div style="font-weight:600;">Photographic Style</div>' +
-        '<label style="display:flex;gap:6px;"><input type="radio" name="hr-style" value="standard"><span><b>Standard</b><br>Maintain natural photographic clarity throughout the image.</span></label>' +
-        '<label style="display:flex;gap:6px;"><input type="radio" name="hr-style" value="editorial_dof"><span><b>Editorial Depth of Field</b>' + rec + '<br>Keep the featured area sharp with subtle background softness.</span></label>';
-      box.querySelectorAll('input').forEach(i => { i.checked = i.value === style; i.onchange = () => { style = i.value; }; });
+        '<label style="display:flex;gap:6px;"><input type="radio" name="hr-style" value="standard"><span><b>Standard</b>' + rec('standard') + '<br>Natural photographic clarity throughout the image.</span></label>' +
+        '<label style="display:flex;gap:6px;"><input type="radio" name="hr-style" value="editorial_dof"><span><b>Editorial Depth of Field</b>' + rec('editorial_dof') + '<br>Keep the featured area sharp with subtle, progressive background softness.</span></label>' +
+        '<label style="display:flex;gap:6px;"><input type="radio" name="hr-style" value="fixture_macro"><span><b>Hero Fixture Macro</b>' + rec('fixture_macro') + '<br>Isolate a distinctive fixture or architectural detail with pronounced photographic depth of field.</span></label>' +
+        '<label class="hr-subject-wrap" style="display:none;">Featured subject (Hero Fixture Macro)<br><input type="text" class="hr-subject" maxlength="240" style="width:100%;font-size:.75rem;" placeholder="Describe the complete fixture"></label>';
+      const subjectWrap = box.querySelector('.hr-subject-wrap'), subjectEl = box.querySelector('.hr-subject');
+      subjectEl.value = subject;
+      const sync = () => { subjectWrap.style.display = style === 'fixture_macro' ? '' : 'none'; };
+      subjectEl.oninput = () => { subject = subjectEl.value; };
+      box.querySelectorAll('input[type=radio]').forEach(i => { i.checked = i.value === style; i.onchange = () => { style = i.value; sync(); }; });
+      sync();
       q('.hr-btns').parentNode.insertBefore(box, q('.hr-btns'));
     }
 
@@ -169,7 +179,7 @@
       document.removeEventListener('keydown', onKey, true);
       root.removeEventListener('resize', render);
       overlay.remove();
-      if (confirmed) opts.onConfirm(box, style);
+      if (confirmed) opts.onConfirm(box, style, subject);
       else if (opts.onCancel) opts.onCancel();
     }
     function onKey(e) {

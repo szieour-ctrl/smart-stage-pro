@@ -223,7 +223,8 @@ test("?heroCompare=1&heroDetect=pixels: pixel mode goes to the proposed detectio
 test("prompts, Flare, presets, credits, watermark handling and thresholds are untouched", () => {
   let diff = "";
   try { diff = execSync("git diff --name-only origin/main", { cwd: path.join(__dirname, ".."), encoding: "utf8" }); } catch (e) { return; }
-  for (const f of ["stage-openai-background.js", "check-openai.js", "hero-style.js", "image-model.js", "stage-openai.js", "hero-openai-background.js", "debit-credit.js"]) {
+  // Phase 2 (Dec 16) intentionally changes hero-style.js and stage-openai.js; the prompts are pinned by hash in hero-fixture-macro-phase2.test.js.
+  for (const f of ["stage-openai-background.js", "check-openai.js", "image-model.js", "hero-openai-background.js", "debit-credit.js"]) {
     assert.ok(!diff.split("\n").some(l => l.endsWith("/" + f)), f + " must not change");
   }
   assert.strictEqual(HF.PROFILES.environmental.maxSourceUse, 0.65);

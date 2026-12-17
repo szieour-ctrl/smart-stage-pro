@@ -119,7 +119,8 @@ test("prompts, Flare settings and credits are untouched by Phase 1", () => {
   const hs = fs.readFileSync(path.join(__dirname, "../netlify/functions/lib/hero-style.js"), "utf8");
   assert.match(hs, /Reproduce the supplied photograph exactly/);
   const diff = require("child_process").execSync("git diff --name-only main", { cwd: path.join(__dirname, "..") }).toString();
-  for (const f of ["hero-style.js", "image-model.js", "stage-openai.js", "hero-openai-background.js", "debit-credit.js", "stage-openai-background.js", "check-openai.js"]) assert.ok(!diff.includes(f), f);
+  // Phase 2 (Dec 16) intentionally changes hero-style.js and stage-openai.js; the prompts themselves are pinned by hash in hero-fixture-macro-phase2.test.js.
+  for (const f of ["image-model.js", "hero-openai-background.js", "debit-credit.js", "stage-openai-background.js", "check-openai.js"]) assert.ok(!diff.includes(f), f);
 });
 
 test("environmental shots are capped at 65% of the source, and only one overview is recommended", () => {

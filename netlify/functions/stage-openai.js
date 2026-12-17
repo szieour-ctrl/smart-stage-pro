@@ -289,10 +289,10 @@ exports.handler = async (event) => {
     // new Standard prompt, or Editorial Depth of Field, built here (lib/hero-style.js) with no AB 723 header and no
     // television line. Every other Hero Shot, and every other job, keeps the prompt the page sends, unchanged.
     const heroExperiment = kind === "hero" && isPlatformAdmin(userId);
-    const heroDof = heroExperiment && ctx && ctx.heroStyle === "editorial_dof";
-    if (heroDof) console.log("stage-openai: hero photographic style editorial_dof");
+    const heroStyleName = heroExperiment && ctx && ["editorial_dof", "fixture_macro"].includes(ctx.heroStyle) ? ctx.heroStyle : "standard";
+    if (heroStyleName !== "standard") console.log("stage-openai: hero photographic style " + heroStyleName);
     const prompt = heroExperiment
-      ? heroPromptFor(heroDof ? "editorial_dof" : "standard", ctx && ctx.heroFocal)
+      ? heroPromptFor(heroStyleName, ctx && ctx.heroFocal)
       : (staging && VACANT_KINDS.has(kind) ? `${withOptionalProps(stagingPrompt)}\n\n${WALL_CONTROLS_RULE}\n\n${TV_COVER_RULE}` : stagingPrompt);
     const payloadFor = (image) => ({
       jobId, imageBase64: image.base64, mimeType: image.mimeType, stagingPrompt: heroExperiment ? prompt : withTvRule(prompt, kind),
@@ -361,6 +361,8 @@ exports.handler = async (event) => {
     const out = heroSentDim ? { jobId, inputDim: heroSentDim } : { jobId };
     // ?heroDebug=1, admin only: return the image actually submitted, so the test view shows what the model received.
     if (heroExperiment && ctx && ctx.heroDebug && heroSubmitted) out.submitted = heroSubmitted;
+    // Administrator only: the exact text sent to the renderer (no header is added to an experiment prompt), for the evaluation record.
+    if (heroExperiment) out.heroPrompt = prompt;
     return { statusCode: 200, headers, body: JSON.stringify(out) };
 
   } catch (err) {

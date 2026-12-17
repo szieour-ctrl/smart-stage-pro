@@ -9628,7 +9628,7 @@ function showOverageModal(balance, cost, actionLabel = 'Final') {
   document.getElementById('overage-modal')?.remove();
   const m = document.createElement('div');
   m.id = 'overage-modal';
-  m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.72);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;';
+  m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.72);z-index:10100;display:flex;align-items:center;justify-content:center;padding:20px;';
   m.innerHTML = `
     <div style="background:#1a1a1a;border:1px solid #c9a84c;border-radius:6px;padding:36px 32px;max-width:440px;width:100%;text-align:center;">
       <div style="font-size:2rem;margin-bottom:12px;">⚡</div>

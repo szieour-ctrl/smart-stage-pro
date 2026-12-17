@@ -41,3 +41,8 @@ test("the acknowledgement is whitelisted onto the order and carries no billing e
   assert.deepEqual(m.brandingAck, { acknowledged: true, text: "Digitally Enhanced", confidence: "high", at: "2026-12-17T20:00:00Z" });
   assert.equal(r.heroMeta({ name: "n" }).brandingAck, undefined);
 });
+test("the out-of-credits modal sits above the Hero Shots panels", () => {
+  const f = idx.slice(idx.indexOf("function showOverageModal"), idx.indexOf("function showOverageModal") + 1500);
+  const z = +(f.match(/z-index:(\d+)/) || [])[1]; const hs = +(sub.match(/\.hs-overlay\{[^}]*z-index:(\d+)/) || [])[1];
+  assert.ok(z > hs, `overage ${z} must exceed hero overlay ${hs}`);
+});

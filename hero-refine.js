@@ -82,6 +82,7 @@
     // Optional photographic style (admin trial). Choosing one starts nothing; it only travels with the framing.
     let style = opts.styleChoice ? opts.styleChoice.value || 'standard' : null;
     let subject = opts.styleChoice ? (opts.styleChoice.subject || '') : null;
+    const hideSubject = !!(opts.styleChoice && opts.styleChoice.hideSubject); // the typed featured-subject box is administrator-only
     if (opts.styleChoice) {
       // `recommended` is the style Vision advised; a plain true (older callers) means Editorial Depth of Field.
       const recStyle = opts.styleChoice.recommended === true ? 'editorial_dof' : opts.styleChoice.recommended;
@@ -95,7 +96,7 @@
         '<label class="hr-subject-wrap" style="display:none;">Featured subject (Macro Depth of Field)<br><input type="text" class="hr-subject" maxlength="240" style="width:100%;font-size:.75rem;" placeholder="Describe the complete fixture"></label>';
       const subjectWrap = box.querySelector('.hr-subject-wrap'), subjectEl = box.querySelector('.hr-subject');
       subjectEl.value = subject;
-      const sync = () => { subjectWrap.style.display = style === 'fixture_macro' ? '' : 'none'; };
+      const sync = () => { subjectWrap.style.display = style === 'fixture_macro' && !hideSubject ? '' : 'none'; };
       subjectEl.oninput = () => { subject = subjectEl.value; };
       box.querySelectorAll('input[type=radio]').forEach(i => { i.checked = i.value === style; i.onchange = () => { style = i.value; sync(); }; });
       sync();

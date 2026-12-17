@@ -216,7 +216,7 @@ test("?heroCompare=1&heroDetect=pixels: pixel mode goes to the proposed detectio
   const bg = fs.readFileSync(path.join(__dirname, "../netlify/functions/detect-hero-shots-background.js"), "utf8");
   const fn = fs.readFileSync(path.join(__dirname, "../netlify/functions/detect-hero-shots.js"), "utf8");
   assert.ok(/pixelBoxes: !!input\.pixelBoxes/.test(fn), "the flag reaches the background job");
-  assert.ok(/_detectCore\(input, apiKey, true\)/.test(bg));
+  assert.ok(/_detectCore\(input, apiKey, !!input\.admin, \{ engine: true \}\)/.test(bg));
 });
 
 // ---------- 5. nothing else moved ----------
@@ -224,7 +224,7 @@ test("prompts, Flare, presets, credits, watermark handling and thresholds are un
   let diff = "";
   try { diff = execSync("git diff --name-only origin/main", { cwd: path.join(__dirname, ".."), encoding: "utf8" }); } catch (e) { return; }
   // Phase 2 (Dec 16) intentionally changes hero-style.js and stage-openai.js; the prompts are pinned by hash in hero-fixture-macro-phase2.test.js.
-  for (const f of ["stage-openai-background.js", "check-openai.js", "image-model.js", "hero-openai-background.js", "debit-credit.js"]) {
+  for (const f of ["stage-openai-background.js", "check-openai.js"]) {
     assert.ok(!diff.split("\n").some(l => l.endsWith("/" + f)), f + " must not change");
   }
   assert.strictEqual(HF.PROFILES.environmental.maxSourceUse, 0.65);
@@ -293,9 +293,8 @@ test("?heroCompare=1&heroCompareMode=detector runs one pipeline twice, differing
   // Phase 1d: the size now comes from the one shared preparation (detectBody carries the prepared image and its verified size).
   assert.ok(/const same = \{ \.\.\.detectBody, composition: 'v2' \}/.test(html), "same source, same size, same Phase 1c pipeline");
   assert.ok(/showHeroDetectorCompare : showHeroCompare/.test(html), "the existing comparison is still the default");
-  // inside the administrator branch only
-  const i = html.indexOf("heroCompareMode"), a = html.indexOf("if (_heroAdminFlagValue) {"), b = html.indexOf("} else {\n      const res = await fetch('/.netlify/functions/detect-hero-shots'");
-  assert.ok(a > 0 && i > a && i < b, "subscribers never reach it");
+  // the switches read the address only for an administrator, so a subscriber can never turn a comparison on
+  assert.ok(/const qs = new URLSearchParams\(_heroAdminFlagValue \? location\.search : ''\);/.test(html), "subscribers never reach it");
 });
 
 test("the detector comparison shows crops, subject boxes, capture size, visual prominence, flags and status, and exports them", () => {

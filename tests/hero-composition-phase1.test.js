@@ -102,7 +102,7 @@ test("Vision's v2 instructions: smallest complete box, no context box, no minimu
 });
 
 test("v2 is administrator only (Phase 1e: the administrator's Selector uses it unless ?heroComposition=v1)", () => {
-  assert.match(det, /const v2 = !!\(admin && composition === "v2"\)/);
+  assert.match(det, /const v2 = !!\(engine && composition === "v2"\)/);
   assert.match(html, /qs\.get\('heroComposition'\) === 'v1' \? undefined : 'v2'/);
   assert.match(html, /qs\.get\('heroCompare'\) === '1'/);
   // compare view: one row per subject with the current and proposed crop side by side, rejected ones included
@@ -120,7 +120,8 @@ test("prompts, Flare settings and credits are untouched by Phase 1", () => {
   assert.match(hs, /Reproduce the supplied photograph exactly/);
   const diff = require("child_process").execSync("git diff --name-only main", { cwd: path.join(__dirname, "..") }).toString();
   // Phase 2 (Dec 16) intentionally changes hero-style.js and stage-openai.js; the prompts themselves are pinned by hash in hero-fixture-macro-phase2.test.js.
-  for (const f of ["image-model.js", "hero-openai-background.js", "debit-credit.js", "stage-openai-background.js", "check-openai.js"]) assert.ok(!diff.includes(f), f);
+// Dec 17, 2026: the subscriber release intentionally changes the Hero renderer, the detector, the credit debit and the image model; this guard now covers the files it still protects.
+  for (const f of ["stage-openai-background.js", "check-openai.js"]) assert.ok(!diff.includes(f), f);
 });
 
 test("environmental shots are capped at 65% of the source, and only one overview is recommended", () => {

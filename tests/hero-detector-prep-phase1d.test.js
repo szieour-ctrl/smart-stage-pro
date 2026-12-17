@@ -52,10 +52,9 @@ test("fit(): both limits met for every aspect ratio, ratio kept, never upscaled"
 test("the administrator detector path uses it for every source; subscribers keep the existing upload copy", () => {
   const i = html.indexOf("async function openHeroShotMapModal");
   const m = html.slice(i, i + 9000);
-  const adminAt = m.indexOf("if (_heroAdminFlagValue) {");
   const prepAt = m.indexOf("await prepareHeroDetectorImage(sourceClean");
-  const subscriberAt = m.indexOf("} else {\n      const res = await fetch");
-  assert.ok(adminAt > 0 && prepAt > adminAt && subscriberAt > prepAt, "prepared inside the administrator branch only");
+  assert.ok(prepAt > 0, "Dec 17, 2026: every subscriber's detection prepares the same detector image");
+  assert.ok(m.indexOf("} else {\n      const res = await fetch") === -1, "no separate synchronous subscriber path remains");
   assert.ok(/const upload = await compressImageForUpload\(sourceClean, 'image\/jpeg'\);/.test(m), "subscriber upload copy unchanged");
   assert.ok(!/heroImageSize\(upload\.base64\)/.test(m), "detector mode no longer measures a different copy");
   assert.ok(/Object\.assign\(detectBody, \{ imageBase64: prep\.base64/.test(m), "both coordinate modes share the one prepared body");
@@ -183,5 +182,5 @@ test("composition thresholds, containment, prompts, credits and protected files 
   const HF = require("../hero-framing");
   assert.deepStrictEqual([HF.CONTAINMENT, HF.CAPTURE_CONTAINMENT, HF.CAPTURE_IOU], [0.8, 0.7, 0.4]);
   const diff = execSync("git diff --name-only main", { cwd: path.join(__dirname, "..") }).toString().split("\n").filter(Boolean);
-  for (const f of ["hero-framing.js", "netlify/functions/image-model.js", "netlify/functions/stage-openai-background.js", "netlify/functions/check-openai.js", "netlify/functions/hero-openai-background.js", "netlify/functions/debit-credit.js"]) assert.ok(!diff.includes(f), f + " unchanged");
+  for (const f of ["hero-framing.js", "netlify/functions/stage-openai-background.js", "netlify/functions/check-openai.js"]) assert.ok(!diff.includes(f), f + " unchanged");
 });

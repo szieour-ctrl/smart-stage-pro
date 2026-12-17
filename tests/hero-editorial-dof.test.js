@@ -28,6 +28,10 @@ async function run({ user, ctx, dryRun }) {
     req.setTimeout = () => {}; req.destroy = () => {};
     req.end = () => setImmediate(() => {
       const res = new EventEmitter();
+      res.headers = { 'content-range': '0-0/0' };
+      // Dec 17, 2026: the paid-render check reads this user's Hero Shot debits. The test user has paid for a batch of four.
+      if (/^\/rest\/v1\/credit_ledger/.test(options.path)) { res.statusCode = 200; cb(res); res.emit('data', JSON.stringify([{ reason: 'hero_shot_draft_batch', description: 'hero:k|n=4', created_at: '2026-12-17T00:00:00Z' }])); res.emit('end'); return; }
+      if (/^\/rest\/v1\//.test(options.path)) { res.statusCode = 200; cb(res); res.emit('end'); return; }
       const auth = options.path === "/auth/v1/user";
       res.statusCode = auth ? 200 : 202;
       if (!auth) sent.push(JSON.parse(body));
@@ -93,8 +97,8 @@ test("admin Hero Shot with the style gets the block and focal wording", async ()
   assert.doesNotMatch(prompt, /Render the crop|Duplicate this image/);
 });
 
-test("everyone else, and every other kind of job, is unchanged", async () => {
-  assert.doesNotMatch((await run({ user: "someone", ctx: { kind: "hero", heroStyle: "editorial_dof" } })).prompt, /changing\s+only the photographic depth of field/);
+test("every signed-in subscriber gets the calibrated style prompts (Dec 17, 2026); every other kind of job is unchanged", async () => {
+  assert.match((await run({ user: "someone", ctx: { kind: "hero", heroStyle: "editorial_dof" } })).prompt, /changing\s+only the photographic depth of field/);
   assert.doesNotMatch((await run({ user: "admin-1", ctx: { kind: "hero" } })).prompt, /changing\s+only the photographic depth of field/);
   assert.doesNotMatch((await run({ user: "admin-1", ctx: { kind: "preset", heroStyle: "editorial_dof" } })).prompt, /changing\s+only the photographic depth of field/);
   assert.doesNotMatch((await run({ user: "admin-1", ctx: { kind: "stage", heroStyle: "editorial_dof" } })).prompt, /changing\s+only the photographic depth of field/);
@@ -105,22 +109,21 @@ test("the dry run reports who is an admin and starts no job", async () => {
   assert.strictEqual((await run({ user: "someone", ctx: { kind: "hero" }, dryRun: true })).body.admin, false);
 });
 
-test("page: Standard is the default, the style is admin-only, and Generate Final is untouched", () => {
+test("page: Standard is the default for the administrator, every subscriber chooses a style, and Generate Final never sees one", () => {
   assert.match(html, /function heroStyleValue\(v\) \{ return HERO_STYLE_INFO\[v\] \? v : 'standard'; \}/); // anything unknown is Standard
   assert.match(html, /\$\{cur === v \? 'checked' : ''\}/);
-  assert.match(html, /if \(!_heroAdminFlagValue\) return '';/);
   assert.match(html, /✦ AI Recommended/);
-  assert.match(html, /styleChoice: _heroAdminFlagValue/);
+  assert.match(html, /styleChoice: \{ value: heroStyleValue/);
   assert.match(refine, /Editorial Depth of Field/);
   const a = html.indexOf("async function generateHeroShotFinal"), b = html.indexOf("\n}\n", a);
   assert.doesNotMatch(html.slice(a, b), /photoStyle|heroStyle/);
 });
 
-test("subscribers keep the prompt the page sends; the experimental prompts are the administrator's only", async () => {
+test("a subscriber gets the calibrated prompt, not the one the page sends; only the administrator is told the outgoing text", async () => {
   const sub = await run({ user: "someone", ctx: { kind: "hero", heroStyle: "editorial_dof" } });
-  assert.match(sub.prompt, /Render the crop\./);
-  assert.ok(sub.prompt.endsWith("Render the crop.") || /television/i.test(sub.prompt));
-  assert.doesNotMatch(sub.prompt, /Reproduce the supplied photograph exactly/);
+  assert.doesNotMatch(sub.prompt, /Render the crop\./);
+  assert.match(sub.prompt, /changing\s+only the photographic depth of field/);
+  assert.strictEqual(sub.body.heroPrompt, undefined);
   const adm = (await run({ user: "admin-1", ctx: { kind: "hero" } })).prompt;
   assert.strictEqual(adm, STANDARD_PROMPT);
   assert.doesNotMatch(adm, /Render the crop|television/i);

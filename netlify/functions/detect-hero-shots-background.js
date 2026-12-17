@@ -27,8 +27,8 @@ exports.handler = async (event) => {
     if (!input) throw new Error("Detection input not found");
     const apiKey = process.env.ANTHROPIC_API_KEY;
     if (!apiKey) throw new Error("ANTHROPIC_API_KEY not configured");
-    // Only the administrator can start a background detection, so the style advice is always on here.
-    const result = await _detectCore(input, apiKey, true);
+    // Every signed-in subscriber gets the calibrated engine (style advice, pixel coordinates, Composition V2); only the administrator's job carries diagnostics.
+    const result = await _detectCore(input, apiKey, !!input.admin, { engine: true });
     await store.setJSON(jobId, { status: "done", result });
   } catch (err) {
     console.error("detect-hero-shots-background error:", err.message);

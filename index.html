@@ -5841,9 +5841,9 @@ async function _openHeroShotMapModalInner(roomId, reanalyze) {
     const upload = await compressImageForUpload(sourceClean, 'image/jpeg');
     const detectBody = { imageBase64: upload.base64, mimeType: upload.mimeType, width: size.w, height: size.h,
       pixelBoxes: new URLSearchParams(location.search).get('heroDetect') === 'pixels' };
-    if (_heroAdminFlagValue) {
-      // Administrator: the detection (with the photographic-style fields) can run past Netlify's 26 s cap, so it
-      // runs in the background and this polls for it. Subscribers keep the single synchronous call below.
+    {
+      // Dec 17, 2026: every subscriber gets the calibrated detection (pixel coordinates, Composition V2, photographic-style advice).
+      // It can run past Netlify's 26 s cap, so it runs in the background and this polls for it. The comparison switches below are administrator-only.
       const adminDetect = async (body) => {
         const startRes = await fetch('/.netlify/functions/detect-hero-shots', { method: 'POST', headers: authJsonHeaders(), body: JSON.stringify({ ...body, async: true }) });
         const started = await startRes.json().catch(() => ({}));
@@ -5859,7 +5859,7 @@ async function _openHeroShotMapModalInner(roomId, reanalyze) {
       // Phase 1 composition experiment (administrator only):
       //   ?heroCompare=1       current and proposed automatic selections side by side as crop previews — nothing is generated
       //   ?heroComposition=v2  the proposed selection in the normal Selector
-      const qs = new URLSearchParams(location.search);
+      const qs = new URLSearchParams(_heroAdminFlagValue ? location.search : '');
       // Phase 1d: the administrator's detector input is prepared by ONE function whatever the source, and its size is read back
       // from the encoded bytes. Both coordinate modes get this identical image, and the prompt states its size.
       const prep = await prepareHeroDetectorImage(sourceClean, 'image/jpeg');
@@ -5882,17 +5882,6 @@ async function _openHeroShotMapModalInner(roomId, reanalyze) {
         // the pair evaluated in the Phase 1d comparisons. ?heroDetect=normalized selects the normalized fallback (same engine);
         // ?heroComposition=v1 selects the old administrator composition. One Vision call either way.
         detection = await adminDetect({ ...detectBody, pixelBoxes: qs.get('heroDetect') !== 'normalized', composition: qs.get('heroComposition') === 'v1' ? undefined : 'v2' });
-      }
-    } else {
-      const res = await fetch('/.netlify/functions/detect-hero-shots', {
-        method: 'POST',
-        headers: authJsonHeaders(),
-        // ?heroDetect=pixels is the admin comparison: boxes as pixel corners on the exact image sent. Ignored for non-admins.
-        body: JSON.stringify(detectBody),
-      });
-      detection = await res.json();
-      if (!res.ok || !Array.isArray(detection.hero_shots)) {
-        throw new Error(detection.error || 'Detection failed');
       }
     }
   } catch (err) {
@@ -5930,6 +5919,8 @@ function heroAdminFlag() {
 
 // Phase 2 (administrator only): the three photographic treatments. Standard stays the default.
 const HERO_STYLE_KEYS = ['standard', 'editorial_dof', 'fixture_macro'];
+// Subscriber Hero Shot pricing (Dec 17, 2026). The server decides the amounts and enforces the limit; these are for display and for the request.
+const HERO_MAX_SELECTION = 4, HERO_BATCH_CREDITS = 3, HERO_REDRAFT_CREDITS = 1, HERO_FINAL_CREDITS = 1;
 const HERO_STYLE_INFO = {
   standard: { label: 'Standard', desc: 'Natural photographic clarity throughout the image.' },
   editorial_dof: { label: 'Editorial Depth of Field', desc: 'Keep the featured area sharp with subtle, progressive background softness.' },
@@ -6285,7 +6276,9 @@ function buildHeroSelection(room, sourceClean, detection, size) {
     console.log('HERO_FRAMING', JSON.stringify({ id: s.id, rule: s.rule_id, composition: v2 ? 'v2' : 'v1', ...ai.metrics }));
     // Phase 1e (administrator only; the detector record exists only for them): where this shot came from, for the render record.
     const evalInfo = detection.detector ? { source: heroSourceInfo(room), detector: { requested: detection.detector.requested, used: detection.detector.used, prompt: detection.detector.prompt, imageSent: detection.detector.imageSent }, detectorImage: _heroPrepInfo ? _heroPrepInfo.detectorImage : null } : null;
-    return { ...s, ...(evalInfo ? { evalInfo } : {}), id: s.id + offset, capture: ai.box, framing: { vision, aiCapture: ai.box, userCapture: null, imageW: size.w, imageH: size.h, metrics: ai.metrics, composition: v2 ? 'v2' : 'v1' } };
+    // Dec 17, 2026: a subscriber's style starts at the AI recommendation (and can be changed per composition). The administrator's starts at Standard.
+    const startStyle = !_heroAdminFlagValue && HERO_STYLE_INFO[s.recommended_photographic_style] ? { photoStyle: s.recommended_photographic_style } : {};
+    return { ...s, ...startStyle, ...(evalInfo ? { evalInfo } : {}), id: s.id + offset, capture: ai.box, framing: { vision, aiCapture: ai.box, userCapture: null, imageW: size.w, imageH: size.h, metrics: ai.metrics, composition: v2 ? 'v2' : 'v1' } };
   });
   return { source: sourceClean, room_type: detection.room_type, size, shots, droppedByComposition: v2 ? plan.excluded.map(d => ({ id: d.shot.id, name: d.shot.name, reasons: d.reasons })) : [] };
 }
@@ -6344,14 +6337,70 @@ function heroFramingNote(shot) {
 
 const _CAG_BOX_COLORS = ['#e94f37','#2a6bab','#3aa76d','#e0a800','#8a4fd1','#d15fa8','#4fb8d1','#c97b3a','#5f7fd1','#a3a83a'];
 
-// Photographic Style choice for one Selector row. Admin trial only. Standard is always the default.
+// Photographic Style choice for one Selector row. Everyone chooses per composition; the AI recommendation is marked. The typed
+// "featured subject" box for Macro Depth of Field stays administrator-only.
 function heroStyleChoiceHtml(s) {
-  if (!_heroAdminFlagValue) return '';
   const n = 'hero-style-' + s.id, cur = heroStyleValue(s.photoStyle), recS = s.recommended_photographic_style ? heroStyleValue(s.recommended_photographic_style) : null;
-  const opt = (v) => `<label style="display:flex;gap:6px;margin-top:2px;"><input type="radio" name="${n}" value="${v}" ${cur === v ? 'checked' : ''}><span><b>${HERO_STYLE_INFO[v].label}</b>${recS === v ? ' <span style="color:#b8860b;font-weight:600;">✦ AI Recommended</span>' : ''} — ${HERO_STYLE_INFO[v].desc}</span></label>`;
-  return `<div style="margin-top:6px;font-size:0.72rem;"><div style="font-weight:600;">Photographic Style</div>${HERO_STYLE_KEYS.map(opt).join('')}
-    <div class="hero-macro-subject" style="margin-top:4px;${cur === 'fixture_macro' ? '' : 'display:none;'}"><label>Featured subject (Macro Depth of Field)<br><input type="text" data-subject-id="${s.id}" maxlength="240" style="width:100%;font-size:0.72rem;" placeholder="${heroEsc(s.primary_focal_area || 'Describe the complete fixture')}" value="${heroEsc(s.featuredSubject || '')}"></label>
-    <div class="hero-macro-note" style="color:#7a6000;">${heroMacroNote(s)}</div></div></div>`;
+  const opt = (v) => `<label style="display:flex;gap:6px;margin-top:3px;cursor:pointer;"><input type="radio" name="${n}" value="${v}" ${cur === v ? 'checked' : ''}><span><b>${HERO_STYLE_INFO[v].label}</b>${recS === v ? ' <span style="color:#b8860b;font-weight:600;">✦ AI Recommended</span>' : ''}<br><span style="color:var(--muted);">${HERO_STYLE_INFO[v].desc}</span></span></label>`;
+  const subject = _heroAdminFlagValue ? `<div class="hero-macro-subject" style="margin-top:4px;${cur === 'fixture_macro' ? '' : 'display:none;'}"><label>Featured subject (Macro Depth of Field)<br><input type="text" data-subject-id="${s.id}" maxlength="240" style="width:100%;font-size:0.72rem;" placeholder="${heroEsc(s.primary_focal_area || 'Describe the complete fixture')}" value="${heroEsc(s.featuredSubject || '')}"></label>
+    <div class="hero-macro-note" style="color:#7a6000;">${heroMacroNote(s)}</div></div>` : '';
+  return `<div style="margin-top:6px;font-size:0.72rem;"><div style="font-weight:600;">Photographic style</div>${HERO_STYLE_KEYS.map(opt).join('')}${subject}</div>`;
+}
+
+// ── Preview Styles (free) — the three photographic treatments of one example composition. Reuses the PRO Plus AI Motion preview
+// lightbox pattern (dark overlay, white box, stage, close button, title and description). It loads three static pictures and nothing else:
+// no credits, no AI generation, no Vision call. The pictures are Sam's pre-generated examples in the existing media bucket.
+const HERO_STYLE_PREVIEW_BASE = 'https://smart-stage-pro-media-938733852197-us-east-2-an.s3.us-east-2.amazonaws.com/hero-style-previews';
+const HERO_STYLE_EXAMPLES = [{ id: 'example-1', label: 'Example composition', files: { standard: 'example-1-standard.jpg', editorial_dof: 'example-1-editorial.jpg', fixture_macro: 'example-1-macro.jpg' } }];
+function openHeroStylePreview(startStyle) {
+  if (document.getElementById('hero-style-preview')) return;
+  let at = Math.max(0, HERO_STYLE_KEYS.indexOf(startStyle));
+  const ex = HERO_STYLE_EXAMPLES[0];
+  const overlay = document.createElement('div');
+  overlay.id = 'hero-style-preview';
+  overlay.setAttribute('role', 'dialog');
+  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(26,23,20,0.86);z-index:10001;display:flex;align-items:center;justify-content:center;padding:16px;';
+  overlay.innerHTML = '<div style="background:#fff;border-radius:6px;max-width:520px;width:100%;overflow:hidden;text-align:center;max-height:96vh;overflow-y:auto;">' +
+    '<div class="hsp-stage" style="background:#1a1714;position:relative;aspect-ratio:3/2;display:flex;align-items:center;justify-content:center;color:#d9c9a3;touch-action:pan-y;">' +
+    '<button type="button" class="hsp-close" aria-label="Close" style="position:absolute;top:10px;right:10px;width:32px;height:32px;border-radius:50%;background:rgba(26,23,20,0.7);color:#fff;border:none;font-size:1rem;cursor:pointer;z-index:2;">&times;</button>' +
+    '<button type="button" class="hsp-prev" aria-label="Previous style" style="position:absolute;left:8px;top:50%;transform:translateY(-50%);width:34px;height:34px;border-radius:50%;background:rgba(26,23,20,0.7);color:#fff;border:none;font-size:1.1rem;cursor:pointer;z-index:2;">&#8249;</button>' +
+    '<button type="button" class="hsp-next" aria-label="Next style" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);width:34px;height:34px;border-radius:50%;background:rgba(26,23,20,0.7);color:#fff;border:none;font-size:1.1rem;cursor:pointer;z-index:2;">&#8250;</button>' +
+    '<img class="hsp-img" alt="" style="width:100%;height:100%;object-fit:contain;display:block;">' +
+    '<div class="hsp-soon" style="display:none;position:absolute;font-size:0.75rem;text-transform:uppercase;letter-spacing:0.1em;">Example coming soon</div></div>' +
+    '<div class="hsp-tabs" style="display:flex;gap:6px;justify-content:center;padding:10px 10px 0;flex-wrap:wrap;"></div>' +
+    '<div style="padding:12px 18px 16px;text-align:left;"><div class="hsp-title" style="font-size:1.1rem;font-weight:600;"></div><div class="hsp-desc" style="font-size:0.85rem;color:#555;margin-top:4px;"></div>' +
+    '<div style="font-size:0.72rem;color:#777;margin-top:8px;">Previews are free and use no image credits. Same example composition, three photographic styles.</div></div></div>';
+  const q = (sel) => overlay.querySelector(sel);
+  const img = q('.hsp-img'), soon = q('.hsp-soon'), tabs = q('.hsp-tabs');
+  HERO_STYLE_KEYS.forEach((k, i) => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-outline btn-sm hsp-tab'; b.textContent = HERO_STYLE_INFO[k].label; b.dataset.style = k;
+    b.onclick = () => show(i); tabs.appendChild(b);
+  });
+  img.onerror = () => { img.style.visibility = 'hidden'; soon.style.display = ''; };
+  img.onload = () => { img.style.visibility = ''; soon.style.display = 'none'; };
+  function show(i) {
+    at = (i + HERO_STYLE_KEYS.length) % HERO_STYLE_KEYS.length;
+    const k = HERO_STYLE_KEYS[at];
+    img.alt = HERO_STYLE_INFO[k].label + ' — ' + ex.label;
+    img.src = HERO_STYLE_PREVIEW_BASE + '/' + ex.files[k];
+    q('.hsp-title').textContent = HERO_STYLE_INFO[k].label;
+    q('.hsp-desc').textContent = HERO_STYLE_INFO[k].desc;
+    tabs.querySelectorAll('.hsp-tab').forEach(b => b.classList.toggle('btn-primary', b.dataset.style === k));
+  }
+  const close = () => { document.removeEventListener('keydown', onKey); overlay.remove(); };
+  const onKey = (e) => { if (e.key === 'Escape') close(); else if (e.key === 'ArrowLeft') show(at - 1); else if (e.key === 'ArrowRight') show(at + 1); };
+  document.addEventListener('keydown', onKey);
+  q('.hsp-close').onclick = close;
+  q('.hsp-prev').onclick = () => show(at - 1);
+  q('.hsp-next').onclick = () => show(at + 1);
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+  // Swipe between the treatments on a phone.
+  let x0 = null;
+  const stage = q('.hsp-stage');
+  stage.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; }, { passive: true });
+  stage.addEventListener('touchend', (e) => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(dx) > 40) show(at + (dx < 0 ? 1 : -1)); }, { passive: true });
+  document.body.appendChild(overlay);
+  show(at);
 }
 
 function renderHeroShotMapUI(roomId, sourceClean, detection) {
@@ -6405,10 +6454,15 @@ function renderHeroShotMapUI(roomId, sourceClean, detection) {
 
   const title = document.createElement('div');
   title.innerHTML = `<div style="font-size:1rem;font-weight:600;">Hero Shot Selector</div>
-    <div style="font-size:0.75rem;color:var(--muted);margin-top:2px;">${detection.room_type || ''} — recommended shots preselected.</div>
+    <div style="font-size:0.75rem;color:var(--muted);margin-top:2px;">${detection.room_type || ''}</div>
     ${_heroAdminFlagValue && shots[0] && shots[0].evalInfo ? `<div style="font-size:0.7rem;color:#555;margin-top:2px;">Detector: ${shots[0].evalInfo.detector.used}${shots[0].evalInfo.detector.requested !== shots[0].evalInfo.detector.used ? ' (requested ' + shots[0].evalInfo.detector.requested + ')' : ''} · image ${shots[0].evalInfo.detector.imageSent ? shots[0].evalInfo.detector.imageSent.w + '×' + shots[0].evalInfo.detector.imageSent.h : '?'} · prompt ${shots[0].evalInfo.detector.prompt}</div>` : ''}
-    <div style="font-size:0.7rem;color:var(--muted);margin-top:4px;">The boxes show exactly what each shot will capture. Drafts are 1 credit total for this whole batch. You only pay per-shot to unlock a full-resolution final.</div>`;
+    <div style="font-size:0.78rem;margin-top:6px;">Select up to four Hero Shots from your photograph. Choose a photographic style for each composition or use the AI recommendation.</div>
+    <div style="font-size:0.72rem;color:var(--muted);margin-top:4px;">Generate your selected drafts for 3 image credits. Each finished, full-resolution photograph requires 1 additional image credit.</div>
+    <div style="font-size:0.7rem;color:var(--muted);margin-top:4px;">The boxes show exactly what each shot will capture.</div>
+    <div style="margin-top:6px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;"><span id="hero-sel-count" style="font-weight:600;font-size:0.85rem;"></span><a href="#" id="hero-preview-styles" style="font-size:0.78rem;">Preview Styles</a></div>
+    <div id="hero-sel-msg" role="status" style="font-size:0.72rem;color:#a03030;min-height:1em;"></div>`;
   right.appendChild(title);
+  title.querySelector('#hero-preview-styles').onclick = (e) => { e.preventDefault(); openHeroStylePreview(); };
   if (_heroAdminFlagValue) {
     const evalBox = document.createElement('label');
     evalBox.style.cssText = 'display:flex;gap:6px;align-items:flex-start;font-size:0.72rem;margin-top:6px;cursor:pointer;';
@@ -6419,12 +6473,15 @@ function renderHeroShotMapUI(roomId, sourceClean, detection) {
   const list = document.createElement('div');
   list.style.cssText = 'display:flex;flex-direction:column;gap:6px;max-height:50vh;overflow:auto;';
   const similar = HeroFraming.findSimilar(shots);
+  let preselCount = 0;
   shots.forEach((s, i) => {
     const color = _CAG_BOX_COLORS[i % _CAG_BOX_COLORS.length];
     const row = document.createElement('div');
     row.style.cssText = 'padding:8px;border:1px solid var(--border);border-radius:4px;';
     // v2: only the recommended tier is preselected; marginal (available) shots stay one tick away.
-    const preselect = s.framing.composition === 'v2' ? (s.tier === 'recommended' && s.confidence !== 'low') : (s.confidence === 'high' && !similar[s.id]);
+    // Dec 17, 2026: at most HERO_MAX_SELECTION are preselected; every other candidate stays one tick away.
+    const wantsPre = s.framing.composition === 'v2' ? (s.tier === 'recommended' && s.confidence !== 'low') : (s.confidence === 'high' && !similar[s.id]);
+    const preselect = wantsPre && (preselCount < HERO_MAX_SELECTION) && (preselCount++ || true);
     row.innerHTML = `<label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;">
       <input type="checkbox" data-shot-id="${s.id}" ${preselect ? 'checked' : ''} style="margin-top:2px;">
       <span style="width:10px;height:10px;border-radius:50%;background:${color};display:inline-block;margin-top:4px;flex-shrink:0;"></span>
@@ -6432,10 +6489,10 @@ function renderHeroShotMapUI(roomId, sourceClean, detection) {
         <div style="font-weight:600;font-size:0.85rem;">${s.id}. ${s.name} <span style="font-weight:400;font-size:0.7rem;color:var(--muted);">(${s.confidence})</span></div>
         <div style="font-size:0.72rem;color:var(--muted);">${s.reason}</div>
         ${similar[s.id] ? `<div style="font-size:0.7rem;color:#7a6000;">Similar to shot ${similar[s.id]} — tick it if you want both.</div>` : ''}
-        ${heroStyleChoiceHtml(s)}
         <div class="hero-native-note" style="font-size:0.7rem;color:#555;">${heroNativeHtml(s)}</div>
         <div class="hero-framing-note" style="font-size:0.7rem;color:#7a6000;">${heroFramingNote(s)}</div>
       </span></label>
+      <div style="padding-left:26px;">${heroStyleChoiceHtml(s)}</div>
       <button type="button" class="btn btn-outline btn-sm hero-refine-btn" data-refine-id="${s.id}" style="margin-top:6px;">Preview &amp; Refine Composition</button>`;
       const syncMacro = () => {
         const box = row.querySelector('.hero-macro-subject');
@@ -6456,8 +6513,7 @@ function renderHeroShotMapUI(roomId, sourceClean, detection) {
         row.querySelector('.hero-framing-note').textContent = heroFramingNote(s);
         row.querySelector('.hero-native-note').innerHTML = heroNativeHtml(s);
         syncMacro();
-        row.querySelector('input').checked = true;
-        updateGenLabel();
+        trySelect(row.querySelector('input[type=checkbox]'), true);
         drawBoxes();
       },
     });
@@ -6475,12 +6531,26 @@ function renderHeroShotMapUI(roomId, sourceClean, detection) {
   againBtn.textContent = 'Analyze again';
   const genBtn = document.createElement('button');
   genBtn.className = 'btn btn-primary btn-sm';
+  const countEl = title.querySelector('#hero-sel-count'), msgEl = title.querySelector('#hero-sel-msg');
+  const checkedBoxes = () => Array.from(list.querySelectorAll('input[type=checkbox]:checked'));
   function updateGenLabel() {
-    const n = list.querySelectorAll('input[type=checkbox]:checked').length;
-    genBtn.textContent = `Generate Draft Collage — ${n} shot${n === 1 ? '' : 's'} (1 credit)`;
+    const n = checkedBoxes().length;
+    countEl.textContent = `${n} of ${HERO_MAX_SELECTION} Hero Shots selected`;
+    genBtn.textContent = `Generate Hero Shots — ${HERO_BATCH_CREDITS} Image Credits`;
     genBtn.disabled = n === 0;
   }
-  list.addEventListener('change', updateGenLabel);
+  // The fifth selection is blocked with guidance; the server enforces the same limit.
+  function trySelect(box, on) {
+    if (on && checkedBoxes().filter(b => b !== box).length >= HERO_MAX_SELECTION) {
+      box.checked = false;
+      msgEl.textContent = `You can select up to ${HERO_MAX_SELECTION} Hero Shots per batch. Uncheck one to choose another.`;
+      updateGenLabel();
+      return false;
+    }
+    box.checked = on; msgEl.textContent = ''; updateGenLabel();
+    return true;
+  }
+  list.addEventListener('change', (e) => { if (e.target && e.target.matches('input[type=checkbox]')) trySelect(e.target, e.target.checked); });
   updateGenLabel();
   footer.appendChild(cancelBtn);
   footer.appendChild(againBtn);
@@ -6510,10 +6580,11 @@ function renderHeroShotMapUI(roomId, sourceClean, detection) {
   genBtn.onclick = async () => {
     const selectedIds = Array.from(list.querySelectorAll('input[type=checkbox]:checked')).map(el => parseInt(el.dataset.shotId));
     const selectedShots = shots.filter(s => selectedIds.includes(s.id));
+    if (selectedShots.length < 1 || selectedShots.length > HERO_MAX_SELECTION) { msgEl.textContent = `Select between 1 and ${HERO_MAX_SELECTION} Hero Shots.`; return; }
     // Read the Evaluation box BEFORE closeModal(): closing removes the modal from the page, so reading it afterwards always found nothing (unchecked).
     const evalAll = _heroAdminFlagValue && !!(document.getElementById('hero-eval-all') || {}).checked;
     closeModal();
-    await generateDraftCollage(roomId, sourceClean, _heroAdminFlagValue ? heroAdminTreatments(roomId, selectedShots, evalAll) : selectedShots);
+    await generateDraftCollage(roomId, sourceClean, _heroAdminFlagValue ? heroAdminTreatments(roomId, selectedShots, evalAll) : selectedShots, { mode: 'batch', shotCount: selectedShots.length });
   };
 }
 
@@ -6538,13 +6609,26 @@ function heroAdminTreatments(roomId, shots, evalAll) {
 // ── Stage 1: batch draft generation, 1 credit flat regardless of shot count ──
 // A draft batch debits a credit and starts renders, so it can only run once at a time: a repeated click or a second call while one is running does nothing.
 let _draftBatchBusy = false;
-async function generateDraftCollage(roomId, sourceClean, selectedShots) {
+// opts.mode 'batch' (default): 3 credits for 1–4 selected drafts. 'redraft': 1 credit for one redraft. The server sets the amount; a key made
+// for this one click lets it recognise a repeated request and not charge twice.
+async function generateDraftCollage(roomId, sourceClean, selectedShots, opts) {
   if (_draftBatchBusy) { showToast('A draft batch is already running.', ''); return; }
   _draftBatchBusy = true;
-  try { return await _generateDraftCollageInner(roomId, sourceClean, selectedShots); }
+  const o = { mode: 'batch', ...(opts || {}), requestKey: 'hs' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10) };
+  if (o.mode === 'batch' && !o.shotCount) o.shotCount = new Set(selectedShots.map(x => x.treatmentOf || x.id)).size;
+  try { return await _generateDraftCollageInner(roomId, sourceClean, selectedShots, o); }
   finally { _draftBatchBusy = false; }
 }
-async function _generateDraftCollageInner(roomId, sourceClean, selectedShots) {
+// One debit request. A network failure is retried once with the SAME key, which the server answers without charging again.
+async function heroDebitRequest(body) {
+  let res;
+  try { res = await fetch('/.netlify/functions/debit-credit', { method: 'POST', headers: authJsonHeaders(), body: JSON.stringify(body) }); }
+  catch (e) { res = await fetch('/.netlify/functions/debit-credit', { method: 'POST', headers: authJsonHeaders(), body: JSON.stringify(body) }); }
+  const data = await res.json().catch(() => ({}));
+  return { ok: res.ok, data };
+}
+async function _generateDraftCollageInner(roomId, sourceClean, selectedShots, opts) {
+  opts = opts || { mode: 'batch', requestKey: 'hs' + Date.now().toString(36) };
   const room = SESSION.rooms.find(r => r.id === roomId);
   if (!room || selectedShots.length === 0) return;
   try { await renewSessionIfDue(); } catch (e) { /* the credit step below reports a dead sign-in */ }
@@ -6568,15 +6652,17 @@ async function _generateDraftCollageInner(roomId, sourceClean, selectedShots) {
     return;
   }
   if (_sbUser) {
-    const debitRes = await fetch('/.netlify/functions/debit-credit', {
-      method: 'POST',
-      headers: authJsonHeaders(),
-      body: JSON.stringify({ userId: _sbUser.id, cost: 1, reason: 'hero_shot_draft_batch' }),
-    });
-    const debitData = await debitRes.json();
-    if (!debitRes.ok) {
-      if (debitData.code === 'NO_CREDITS') { showOverageModal(debitData.balance ?? 0, 1); return; }
+    const redraft = opts.mode === 'redraft';
+    const cost = redraft ? HERO_REDRAFT_CREDITS : HERO_BATCH_CREDITS;
+    const body = { userId: _sbUser.id, cost, reason: redraft ? 'hero_shot_redraft' : 'hero_shot_draft_batch', requestKey: opts.requestKey };
+    if (!redraft) body.shotCount = opts.shotCount;
+    let deb;
+    try { deb = await heroDebitRequest(body); } catch (e) { showToast('Credit check failed — please try again.', 'error'); return; }
+    const debitData = deb.data;
+    if (!deb.ok) {
+      if (debitData.code === 'NO_CREDITS') { showOverageModal(debitData.balance ?? 0, cost); return; }
       if (debitData.code === 'NO_SUB') { showToast('No active subscription — please subscribe to continue.', 'error'); return; }
+      if (debitData.code === 'HERO_BATCH_LIMIT') { showToast(debitData.error || `Select up to ${HERO_MAX_SELECTION} Hero Shots.`, 'error'); return; }
       showToast('Credit check failed — please try again.', 'error');
       return;
     }
@@ -6601,7 +6687,7 @@ async function _generateDraftCollageInner(roomId, sourceClean, selectedShots) {
       if (!batchCrops[cropKey]) batchCrops[cropKey] = await cropHeroCapture(sourceClean, shot.capture);
       const cropBase64 = batchCrops[cropKey];
 
-      const styleName = _heroAdminFlagValue ? heroStyleValue(shot.photoStyle) : 'standard';
+      const styleName = heroStyleValue(shot.photoStyle); // every subscriber's chosen style (Dec 17, 2026)
       const dofOn = styleName === 'editorial_dof';
       const cropId = _heroAdminFlagValue ? await heroSha256(cropBase64) : null;
       const ct = shot.camera_technique || {};
@@ -6751,8 +6837,8 @@ function refineAndRetryHeroShot(roomId, shotId) {
     box: shot.capture,
     aiBox: shot.framing.aiCapture,
     nativeWarnPx: _heroAdminFlagValue ? HeroFraming.DIAG.nativeWidthPx : 0,
-    confirmLabel: 'Generate new draft (1 credit)',
-    styleChoice: _heroAdminFlagValue ? { value: heroStyleValue(shot.draftStyle || shot.photoStyle), recommended: shot.recommended_photographic_style || null, subject: shot.featuredSubject || '' } : null,
+    confirmLabel: 'Refine & Redraft — 1 Image Credit',
+    styleChoice: { value: heroStyleValue(shot.draftStyle || shot.photoStyle), recommended: shot.recommended_photographic_style || null, subject: shot.featuredSubject || '', hideSubject: !_heroAdminFlagValue },
     onConfirm: (box, style, subject) => {
       const next = { ...shot, framing: { ...shot.framing } };
       if (style) next.photoStyle = style;
@@ -6763,7 +6849,7 @@ function refineAndRetryHeroShot(roomId, shotId) {
         next.treatmentOf = shot.treatmentOf || shot.id;
       }
       setHeroUserCapture(next, box);
-      generateDraftCollage(roomId, shot.sourceClean, [next]);
+      generateDraftCollage(roomId, shot.sourceClean, [next], { mode: 'redraft' });
     },
   });
 }
@@ -6813,7 +6899,8 @@ function openHeroShotPreview(roomId, shotId) {
   const img = document.createElement('img');
   const isFinal = shot.status === 'final';
   img.src = 'data:image/jpeg;base64,' + (isFinal ? shot.finalBase64 : shot.draftBase64);
-  img.style.cssText = 'max-width:80vw;max-height:60vh;display:block;border-radius:4px;';
+  img.style.cssText = 'max-width:80vw;max-height:52vh;display:block;border-radius:4px;'; // leaves room for the controls on a phone without scrolling
+  img.className = 'hero-gallery-photo';
   imgWrap.appendChild(img);
   // Administrator (or ?heroDebug=1): the exact image submitted to the renderer beside the photograph it returned, with the record.
   if (shot.sentCropBase64 && (_heroAdminFlagValue || new URLSearchParams(location.search).get('heroDebug') === '1')) {
@@ -6908,13 +6995,16 @@ function openHeroShotPreview(roomId, shotId) {
 
   const info = document.createElement('div');
   info.style.cssText = 'font-size:0.78rem;color:var(--muted);text-align:center;max-width:500px;';
-  info.textContent = `${shot.name} — ${(shot.camera_technique||{}).composition || ''}` + (heroStyleValue(shot.draftStyle || shot.photoStyle) !== 'standard' ? ' — ' + heroStyleLabel(shot.draftStyle || shot.photoStyle) : '');
+  // Name, chosen style and position, e.g. "Hero Shot 2 of 4".
+  const posText = navAt >= 0 ? `Hero Shot ${navAt + 1} of ${navIds.length}` : 'Hero Shot';
+  info.innerHTML = `<div class="hero-gallery-pos" style="font-weight:600;color:#222;">${heroEsc(posText)}</div>${heroEsc(shot.name)} · ${heroEsc(heroStyleLabel(shot.draftStyle || shot.photoStyle))}`;
   panel.appendChild(info);
 
   if (!isFinal && shot.validation) {
     const check = document.createElement('div');
     check.style.cssText = 'font-size:0.75rem;text-align:center;max-width:500px;';
     const v = shot.validation;
+    check.className = 'hero-qc-note';
     check.textContent = v.state === 'flagged' ? 'Check this draft before you buy the final: ' + v.issues.join(' ')
       : v.state === 'checking' ? 'Checking this draft…'
       : v.state === 'unchecked' ? 'This draft could not be checked automatically.' : '';
@@ -6932,16 +7022,11 @@ function openHeroShotPreview(roomId, shotId) {
     dlBtn.onclick = () => downloadHeroDetailShot(roomId, shotId);
     footer.appendChild(dlBtn);
   } else {
-    const qSelName = 'cag-final-qsel-' + shotId;
-    const qWrap = document.createElement('div');
-    qWrap.style.cssText = 'display:flex;gap:10px;font-size:0.75rem;';
-    qWrap.innerHTML = `<label><input type="radio" name="${qSelName}" value="mls" checked> Full size (1cr)</label>`;
-    footer.appendChild(qWrap);
     const finalBtn = document.createElement('button');
     finalBtn.className = 'btn btn-primary btn-sm';
-    finalBtn.textContent = 'Generate Final →';
+    finalBtn.textContent = 'Generate Final — 1 Image Credit';
     finalBtn.onclick = async () => {
-      const quality = document.querySelector(`input[name="${qSelName}"]:checked`)?.value || 'mls';
+      const quality = 'mls';
       document.body.removeChild(overlay);
       await generateHeroShotFinal(roomId, shotId, quality);
     };
@@ -6949,11 +7034,17 @@ function openHeroShotPreview(roomId, shotId) {
     if (shot.sourceClean) {
       const retryBtn = document.createElement('button');
       retryBtn.className = 'btn btn-outline btn-sm';
-      retryBtn.textContent = 'Refine & Redraft (1 credit)';
+      retryBtn.textContent = 'Refine & Redraft — 1 Image Credit';
       retryBtn.onclick = () => { document.body.removeChild(overlay); refineAndRetryHeroShot(roomId, shotId); };
       footer.appendChild(retryBtn);
     }
   }
+
+  const fsBtn = document.createElement('button');
+  fsBtn.className = 'btn btn-outline btn-sm hero-fullscreen-btn';
+  fsBtn.textContent = 'Full screen';
+  fsBtn.onclick = () => { const el = imgWrap; (el.requestFullscreen || el.webkitRequestFullscreen || (() => {})).call(el); };
+  footer.appendChild(fsBtn);
 
   const closeBtn = document.createElement('button');
   closeBtn.className = 'btn btn-ghost btn-sm';
@@ -6973,6 +7064,13 @@ async function generateHeroShotFinal(roomId, shotId, qualityChoice) {
   const shot = room?.heroDetailShots?.[shotId];
   if (!shot?.draftBase64) return;
 
+  if (_heroFinalBusy.has(shotId)) return; // a Generate Final for this photograph is already running: a repeated click never charges twice
+  _heroFinalBusy.add(shotId);
+  try { return await _generateHeroShotFinalInner(roomId, shotId, qualityChoice, room, shot); }
+  finally { _heroFinalBusy.delete(shotId); }
+}
+const _heroFinalBusy = new Set();
+async function _generateHeroShotFinalInner(roomId, shotId, qualityChoice, room, shot) {
   const quality = qualityChoice || 'mls';
   const scaleMap = { mls: 4, marketing: 4, print: 4 };
   const creditCost = { mls: 1, marketing: 1, print: 1 }[quality] || 1;
@@ -6989,13 +7087,11 @@ async function generateHeroShotFinal(roomId, shotId, qualityChoice) {
     return;
   }
   if (_sbUser) {
-    const debitRes = await fetch('/.netlify/functions/debit-credit', {
-      method: 'POST',
-      headers: authJsonHeaders(),
-      body: JSON.stringify({ userId: _sbUser.id, cost: creditCost, reason: 'hero_shot_final' }),
-    });
-    const debitData = await debitRes.json();
-    if (!debitRes.ok) {
+    let deb;
+    try { deb = await heroDebitRequest({ userId: _sbUser.id, cost: creditCost, reason: 'hero_shot_final', requestKey: 'hf' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10) }); }
+    catch (e) { showToast('Credit check failed — please try again.', 'error'); return; }
+    const debitData = deb.data;
+    if (!deb.ok) {
       if (debitData.code === 'NO_CREDITS') { showOverageModal(debitData.balance ?? 0, creditCost); return; }
       if (debitData.code === 'NO_SUB') { showToast('No active subscription — please subscribe to continue.', 'error'); return; }
       showToast('Credit check failed — please try again.', 'error');

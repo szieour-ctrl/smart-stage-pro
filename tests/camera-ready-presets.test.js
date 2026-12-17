@@ -63,14 +63,15 @@ test("Use this framing always means render exactly this crop", () => {
   assert.match(html, /shot\.framing\?\.userCapture \|\| shot\.framing\?\.userConfirmed/);
 });
 
-test("Administrator experiment: header-free prompt only for the platform admin; subscribers unchanged", () => {
+test("Hero experiment (Dec 17, 2026: every signed-in subscriber): header-free calibrated prompt; the subscriber header remains for unsigned callers", () => {
   const bg = fs.readFileSync(path.join(__dirname, "../netlify/functions/hero-openai-background.js"), "utf8");
   const so = fs.readFileSync(path.join(__dirname, "../netlify/functions/stage-openai.js"), "utf8");
   assert.match(bg, /IMMUTABLE LOCK/); // the subscriber header is still there
   assert.match(bg, /const wrappedPrompt = experiment \? prompt : HERO_HEADER \+ prompt;/);
-  assert.match(bg, /experimentAllowed = !!heroExperiment && meta\.kind === "hero" && internalKeyOk\(event\) && meta\.authed && !!meta\.userId && adminIds\.includes\(meta\.userId\)/);
+  assert.match(bg, /experimentAllowed = !!heroExperiment && meta\.kind === "hero" && internalKeyOk\(event\) && meta\.authed && !!meta\.userId;/);
   assert.match(bg, /HERO_RENDER_RECORD/);
-  assert.match(so, /const heroExperiment = kind === "hero" && isPlatformAdmin\(userId\);/);
+  assert.match(so, /const heroExperiment = kind === "hero" && !!userId;/);
+  assert.match(so, /const heroAdmin = kind === "hero" && isPlatformAdmin\(userId\);/);
   assert.match(so, /stagingPrompt: heroExperiment \? prompt : withTvRule\(prompt, kind\)/);
   assert.doesNotMatch(so, /heroMinimal|HERO_MINIMAL/);
   // Phase 2: the page may READ the exact outgoing prompt the server returns to the administrator, but never builds or sends one.
@@ -83,7 +84,7 @@ test("Selector button and dialog read Preview & Refine Composition", () => {
   assert.match(hr, /hr-head">Preview &amp; Refine Composition</);
 });
 
-test("detector pixel boxes: admin-only, converted to fractions, fractions left alone", () => {
+test("detector pixel boxes: engine for every signed-in subscriber, converted to fractions, fractions left alone", () => {
   const d = require("../netlify/functions/detect-hero-shots");
   const out = d._pixelsToFractions([
     { subject_bbox: { x1: 200, y1: 100, x2: 600, y2: 400 }, context_bbox: { x1: 100, y1: 50, x2: 700, y2: 500 }, focal_point: { x: 400, y: 250 } },
@@ -93,7 +94,7 @@ test("detector pixel boxes: admin-only, converted to fractions, fractions left a
   assert.deepStrictEqual(out[0].focal_point, { x: 0.5, y: 0.5 });
   assert.deepStrictEqual(out[1].subject_bbox, { x: 0.1, y: 0.2, w: 0.3, h: 0.3 });
   const src = fs.readFileSync(path.join(__dirname, "../netlify/functions/detect-hero-shots.js"), "utf8");
-  assert.match(src, /if \(pixelBoxes && admin\)/);
+  assert.match(src, /if \(pixelBoxes && engine\)/);
   assert.match(html, /get\('heroDetect'\) === 'pixels'/);
 });
 
@@ -106,7 +107,7 @@ test("Use As-Is picker: separate Interior and Exterior drop-downs, Open Plan lab
 
 test("?heroDebug=1 shows the image the server actually submitted, falling back to the page crop", () => {
   const so = fs.readFileSync(path.join(__dirname, "../netlify/functions/stage-openai.js"), "utf8");
-  assert.match(so, /if \(heroExperiment && ctx && ctx\.heroDebug && heroSubmitted\) out\.submitted = heroSubmitted;/);
+  assert.match(so, /if \(heroAdmin && ctx && ctx\.heroDebug && heroSubmitted\) out\.submitted = heroSubmitted;/);
   assert.match(so, /heroSubmitted = \{ base64: large\.base64/);
   assert.match(html, /sentCropBase64: result\.submitted \? result\.submitted\.base64 : cropBase64/);
   assert.match(html, /after server resizing and compression/);
@@ -115,7 +116,7 @@ test("?heroDebug=1 shows the image the server actually submitted, falling back t
 
 test("admin-only Hero complexity comparison (?heroComplexity=) changes complexity and nothing else", () => {
   const so = fs.readFileSync(path.join(__dirname, "../netlify/functions/stage-openai.js"), "utf8");
-  assert.match(so, /heroExperiment && ctx && \["low", "medium", "high"\]\.includes\(ctx\.heroComplexity\)/);
+  assert.match(so, /heroAdmin && ctx && \["low", "medium", "high"\]\.includes\(ctx\.heroComplexity\)/);
   assert.match(so, /quality: QUALITY,/);
   assert.doesNotMatch(so + html, /heroQuality/);
   assert.match(html, /heroCtx\.heroComplexity = askedComplexity/);
@@ -127,13 +128,14 @@ test("admin-only Hero complexity comparison (?heroComplexity=) changes complexit
   assert.strictEqual(imageSettingsFor({ ...job, complexityOverride: "bogus" }, env).complexity, "high");
 });
 
-test("administrator's detection runs in the background (26 s cap), subscribers stay synchronous", () => {
+test("detection runs in the background (26 s cap) for every signed-in subscriber; only the diagnostics are administrator-only", () => {
   const src = fs.readFileSync(path.join(__dirname, "../netlify/functions/detect-hero-shots.js"), "utf8");
-  assert.match(src, /if \(input\.async && admin\)/);
+  assert.match(src, /if \(input\.async\) \{/);
   assert.match(src, /detect-hero-shots-background/);
   const bg = fs.readFileSync(path.join(__dirname, "../netlify/functions/detect-hero-shots-background.js"), "utf8");
-  assert.match(bg, /_detectCore\(input, apiKey, true\)/);
-  assert.match(html, /if \(_heroAdminFlagValue\) \{[\s\S]*async: true[\s\S]*\} else \{[\s\S]*detect-hero-shots', \{/);
+  assert.match(bg, /_detectCore\(input, apiKey, !!input\.admin, \{ engine: true \}\)/);
+  assert.match(html, /async: true/);
+  assert.doesNotMatch(html, /detection = await res\.json\(\);/); // no synchronous subscriber call remains
 });
 
 test("Hero preview: draft style shown with the submitted image, Previous/Next, redraft offers the style choice", () => {
@@ -142,6 +144,6 @@ test("Hero preview: draft style shown with the submitted image, Previous/Next, r
   assert.match(html, /function heroPreviewIds\(roomId\)/);
   assert.match(html, /'← Previous'[\s\S]*'Next →'/);
   assert.match(html, /e\.key === 'ArrowLeft'/);
-  assert.match(html, /Refine & Redraft \(1 credit\)/);
-  assert.match(html, /styleChoice: _heroAdminFlagValue \? \{ value: heroStyleValue\(shot\.draftStyle/);
+  assert.match(html, /Refine & Redraft — 1 Image Credit/);
+  assert.match(html, /styleChoice: \{ value: heroStyleValue\(shot\.draftStyle/);
 });

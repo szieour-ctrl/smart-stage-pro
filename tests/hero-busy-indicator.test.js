@@ -11,5 +11,5 @@ test('Create Hero Shots shows a progress panel that stays until the step ends', 
 test('sign-in is renewed before the long hero steps', () => {
   assert.match(html, /async function _openHeroShotMapModalInner[\s\S]{0,200}renewSessionIfDue\(\)/);
   assert.match(html, /async function _generateDraftCollageInner[\s\S]{0,300}renewSessionIfDue\(\)/);
-  assert.match(html, /let _draftBatchBusy = false;\nasync function generateDraftCollage\([^)]*\) \{\n  if \(_draftBatchBusy\)/);
+  assert.match(html, /let _draftBatchBusy = false;\n(?:\/\/[^\n]*\n)*async function generateDraftCollage\([^)]*\) \{\n  if \(_draftBatchBusy\)/);
 });

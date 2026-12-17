@@ -28,6 +28,7 @@ const sharp = require("sharp");
 const { withTvRule } = require("./lib/tv-screen-rule");
 const { STAGING_KINDS } = require("./lib/image-model");
 const { heroPromptFor } = require("./lib/hero-style");
+const { HERO_AUTH_WINDOW_MS, heroRenderAllowed } = require("./lib/hero-credit-rules");
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SERVICE_KEY  = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -46,9 +47,10 @@ const EXEMPT_IDS = new Set((process.env.STAGE_LIMIT_EXEMPT_USER_IDS || "").split
 const DEFAULT_INPUT_DIM = 768;
 const isPlatformAdmin = (userId) => !!userId && (process.env.PLATFORM_ADMIN_USER_IDS || "").split(",").map(s => s.trim()).filter(Boolean).includes(userId);
 function inputDimFor(userId, kind, ctx) {
-  if (kind !== "hero" || !isPlatformAdmin(userId)) return DEFAULT_INPUT_DIM;
+  if (kind !== "hero") return DEFAULT_INPUT_DIM;
+  // Dec 17, 2026: every Hero Shot is sent at 1536px. Only an administrator can ask for 768 or 1024 to compare.
   const asked = ctx && ctx.inputDim;
-  return asked === DEFAULT_INPUT_DIM || asked === 1024 ? asked : LARGE_DIMS[0];
+  return isPlatformAdmin(userId) && (asked === DEFAULT_INPUT_DIM || asked === 1024) ? asked : LARGE_DIMS[0];
 }
 
 async function prepareImage(imageBase64, mimeType, targetMaxDim = DEFAULT_INPUT_DIM) {
@@ -182,6 +184,34 @@ function countUsage(query) {
   });
 }
 
+
+// Dec 17, 2026: a subscriber's Hero Shot render must be paid for. Reads this user's Hero Shot debits (3-credit batches and 1-credit
+// redrafts) from the last three hours and the Hero renders already completed since, and refuses a render nobody paid for.
+// Returns null when allowed or when the lookups fail (the same fail-open stance as the optional limits above).
+function sbGetJson(path, extraHeaders) {
+  return new Promise((resolve) => {
+    if (!SUPABASE_URL || !SERVICE_KEY) { resolve(null); return; }
+    const url = new URL(`${SUPABASE_URL}/rest/v1/${path}`);
+    const req = https.request({ hostname: url.hostname, path: url.pathname + url.search, method: "GET",
+      headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}`, ...(extraHeaders || {}) } }, (res) => {
+      let d = ""; res.on("data", c => d += c);
+      res.on("end", () => { try { resolve(res.statusCode < 300 ? JSON.parse(d) : null); } catch { resolve(null); } });
+    });
+    req.on("error", () => resolve(null));
+    req.setTimeout(5000, () => { req.destroy(); resolve(null); });
+    req.end();
+  });
+}
+async function heroPaidCheck(userId) {
+  const since = new Date(Date.now() - HERO_AUTH_WINDOW_MS).toISOString();
+  const rows = await sbGetJson(`credit_ledger?user_id=eq.${userId}&type=eq.usage&reason=in.(hero_shot_draft_batch,hero_shot_redraft)&created_at=gte.${encodeURIComponent(since)}&select=reason,description,created_at&order=created_at.asc`);
+  if (!Array.isArray(rows)) return null;
+  const used = rows.length ? await countUsage(`user_id=eq.${userId}&kind=eq.hero&created_at=gte.${encodeURIComponent(rows[0].created_at)}`) : 0;
+  if (used === null) return null;
+  const d = heroRenderAllowed(rows, used);
+  return d.ok ? null : d;
+}
+
 async function triggerBackground(payload, siteUrl) {
   // Hero Shot has its own renderer so the staging header never reaches it.
   const body = Buffer.from(JSON.stringify(payload));
@@ -277,6 +307,12 @@ exports.handler = async (event) => {
       }
     }
 
+    // Subscribers' Hero Shot renders must be paid for (3-credit batch of up to 4, or a 1-credit redraft). Administrators and exempt users are not charged.
+    if (kind === "hero" && userId && !isPlatformAdmin(userId) && !EXEMPT_IDS.has(userId)) {
+      const denied = await heroPaidCheck(userId);
+      if (denied) return { statusCode: denied.code === "HERO_NOT_PAID" ? 402 : 429, headers, body: JSON.stringify({ error: denied.error, code: denied.code }) };
+    }
+
     // Always use Netlify subdomain for function-to-function calls —
     // custom domain redirects break background function 202 handshake
     const siteUrl = selfBase(event, process.env.NETLIFY_URL || "https://smart-stage-pro.netlify.app");
@@ -288,7 +324,8 @@ exports.handler = async (event) => {
     // Administrator experiment (Dec 15, 2026, Sam's Hero Shot spec). For the platform admin only, a Hero Shot sends the
     // new Standard prompt, or Editorial Depth of Field, built here (lib/hero-style.js) with no AB 723 header and no
     // television line. Every other Hero Shot, and every other job, keeps the prompt the page sends, unchanged.
-    const heroExperiment = kind === "hero" && isPlatformAdmin(userId);
+    const heroExperiment = kind === "hero" && !!userId; // Dec 17, 2026: the calibrated Hero Shot prompt and styles are for every signed-in subscriber
+    const heroAdmin = kind === "hero" && isPlatformAdmin(userId);
     const heroStyleName = heroExperiment && ctx && ["editorial_dof", "fixture_macro"].includes(ctx.heroStyle) ? ctx.heroStyle : "standard";
     if (heroStyleName !== "standard") console.log("stage-openai: hero photographic style " + heroStyleName);
     const prompt = heroExperiment
@@ -298,7 +335,7 @@ exports.handler = async (event) => {
       jobId, imageBase64: image.base64, mimeType: image.mimeType, stagingPrompt: heroExperiment ? prompt : withTvRule(prompt, kind),
       quality: QUALITY,
       heroExperiment: heroExperiment || undefined,
-      heroComplexity: (heroExperiment && ctx && ["low", "medium", "high"].includes(ctx.heroComplexity)) ? ctx.heroComplexity : undefined,
+      heroComplexity: (heroAdmin && ctx && ["low", "medium", "high"].includes(ctx.heroComplexity)) ? ctx.heroComplexity : undefined,
       userId, authed: !!userId, kind, projectId, imageKey,
     });
 
@@ -360,9 +397,9 @@ exports.handler = async (event) => {
 
     const out = heroSentDim ? { jobId, inputDim: heroSentDim } : { jobId };
     // ?heroDebug=1, admin only: return the image actually submitted, so the test view shows what the model received.
-    if (heroExperiment && ctx && ctx.heroDebug && heroSubmitted) out.submitted = heroSubmitted;
+    if (heroAdmin && ctx && ctx.heroDebug && heroSubmitted) out.submitted = heroSubmitted;
     // Administrator only: the exact text sent to the renderer (no header is added to an experiment prompt), for the evaluation record.
-    if (heroExperiment) out.heroPrompt = prompt;
+    if (heroAdmin) out.heroPrompt = prompt;
     return { statusCode: 200, headers, body: JSON.stringify(out) };
 
   } catch (err) {

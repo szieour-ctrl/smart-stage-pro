@@ -23,9 +23,10 @@ test("both existing comparison modes are kept and keep their meaning", () => {
   assert.ok(/adminDetect\(\{ \.\.\.detectBody, pixelBoxes: false \}\), adminDetect\(\{ \.\.\.detectBody, composition: 'v2' \}\)/.test(html), "current vs proposed unchanged");
 });
 
-test("the subscriber detection path is unchanged", () => {
+test("every subscriber uses the calibrated detection (Dec 17, 2026); only the comparison switches stay administrator-only", () => {
   assert.ok(/const upload = await compressImageForUpload\(sourceClean, 'image\/jpeg'\)/.test(html));
-  assert.ok(/\} else \{\n      const res = await fetch\('\/\.netlify\/functions\/detect-hero-shots', \{\n        method: 'POST',/.test(html));
+  assert.ok(/pixelBoxes: qs\.get\('heroDetect'\) !== 'normalized', composition: qs\.get\('heroComposition'\) === 'v1' \? undefined : 'v2'/.test(html));
+  assert.ok(!/detection = await res\.json\(\)/.test(html), "no synchronous subscriber call remains");
 });
 
 test("native crop size is shown in the Selector and in Refine, warns under the existing 1,000px width, and blocks nothing", () => {
@@ -57,7 +58,7 @@ test("the administrator always gets the exact submitted image beside the returne
 
 test("composition, thresholds, prompts and protected files are untouched", () => {
   const diff = execSync("git diff --name-only main...HEAD; git diff --name-only; git ls-files --others --exclude-standard", { cwd: path.join(__dirname, ".."), encoding: "utf8" }).split("\n").filter(Boolean);
-  for (const f of ["hero-framing.js", "hero-detector-input.js", "netlify/functions/stage-openai-background.js", "netlify/functions/check-openai.js", "netlify/functions/image-model.js", "netlify/functions/hero-openai-background.js", "netlify/functions/debit-credit.js", "netlify.toml"]) assert.ok(!diff.includes(f), f + " not changed");
+  for (const f of ["hero-framing.js", "hero-detector-input.js", "netlify/functions/stage-openai-background.js", "netlify/functions/check-openai.js", "netlify.toml"]) assert.ok(!diff.includes(f), f + " not changed");
   const framing = require("../hero-framing");
   assert.deepStrictEqual(framing.VERSION.containment, { subject: 0.8, captureInside: 0.7, captureIou: 0.4 });
 });

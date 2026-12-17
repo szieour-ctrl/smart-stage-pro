@@ -23,7 +23,7 @@ const HeroFraming = require("../../hero-framing");
 const HeroDetectorInput = require("../../hero-detector-input");
 const https = require("https");
 const { cleanStyleAdvice } = require("./lib/hero-style");
-const { callerIsAdmin } = require("./lib/admin-check");
+const { verifyJWT, isPlatformAdmin } = require("./lib/admin-check");
 
 // Condensed from Smart Stage PRO™ Hero Shot Photographer-Direction Rules v1.
 // Full purpose/eligibility prose trimmed to what Claude needs to SELECT a rule
@@ -284,11 +284,14 @@ function gateWindowClaims(heroShots) {
 
 // The whole detection: one Claude Vision call, then geometry, window gate and rule data. Used by the synchronous
 // path (every subscriber) and by the administrator's background path.
-async function detectCore({ imageBase64, mimeType, width, height, pixelBoxes, composition, originalWidth, originalHeight, sourceType, preset, strictImage }, apiKey, admin) {
+async function detectCore({ imageBase64, mimeType, width, height, pixelBoxes, composition, originalWidth, originalHeight, sourceType, preset, strictImage }, apiKey, admin, opts) {
+  // Dec 17, 2026: every signed-in subscriber gets the calibrated detector (pixel coordinates, Composition V2, photographic-style advice).
+  // `admin` keeps only the diagnostics and the comparison switches. Called without `opts`, the engine follows `admin`, as before.
+  const engine = !!((opts && opts.engine !== undefined) ? opts.engine : admin);
   console.log(`detect-hero-shots: image ${Math.round(imageBase64.length/1024)}KB, calling Claude Vision`);
   // Administrator-only experiments: pixel boxes and the photographic-style advice. Subscribers get the detector as before.
   let pixels = null;
-  if (pixelBoxes && admin) {
+  if (pixelBoxes && engine) {
     try {
       const m = await require("sharp")(Buffer.from(imageBase64, "base64")).metadata();
       if (m.width > 0 && m.height > 0) pixels = { w: m.width, h: m.height };
@@ -296,17 +299,17 @@ async function detectCore({ imageBase64, mimeType, width, height, pixelBoxes, co
   }
   // The size of the image actually sent to Vision, recorded for the administrator's comparison export (normalized mode too).
   let sentSize = pixels;
-  if (!sentSize && admin) {
+  if (!sentSize && engine) {
     try {
       const m = await require("sharp")(Buffer.from(imageBase64, "base64")).metadata();
       if (m.width > 0 && m.height > 0) sentSize = { w: m.width, h: m.height };
     } catch (e) { console.warn("detect-hero-shots: could not read image size:", e.message); }
   }
   // Phase 1 composition experiment: administrator only, and only when asked for.
-  const v2 = !!(admin && composition === "v2");
+  const v2 = !!(engine && composition === "v2");
   // Administrator: the size stated in the prompt comes from the bytes actually encoded, never from what the browser reported.
-  const promptSize = admin && sentSize ? sentSize : { w: width, h: height };
-  const result = await callClaudeVision(imageBase64, mimeType || "image/jpeg", apiKey, promptSize, pixels, admin, v2, !!(admin && strictImage));
+  const promptSize = engine && sentSize ? sentSize : { w: width, h: height };
+  const result = await callClaudeVision(imageBase64, mimeType || "image/jpeg", apiKey, promptSize, pixels, engine, v2, !!(admin && strictImage));
 
   const textBlock = result?.content?.find(b => b.type === "text");
   if (!textBlock) throw new Error("No text content in Claude response");
@@ -427,19 +430,22 @@ exports.handler = async (event) => {
     const apiKey = process.env.ANTHROPIC_API_KEY;
     if (!apiKey) return { statusCode: 500, headers, body: JSON.stringify({ error: "ANTHROPIC_API_KEY not configured" }) };
 
-    const admin = await callerIsAdmin(event);
-    if (input.async && admin) {
+    // Signed-in subscribers only; the engine is the same for everyone and only an administrator gets diagnostics.
+    const caller = await verifyJWT(event.headers?.authorization || event.headers?.Authorization);
+    if (!caller) return { statusCode: 401, headers, body: JSON.stringify({ error: "Please sign in again to continue.", code: "UNAUTHORIZED" }) };
+    const admin = isPlatformAdmin(caller.id);
+    if (input.async) {
       const { selfBase } = require("./lib/self-dispatch-lib");
       const siteUrl = selfBase(event, process.env.NETLIFY_URL || "https://smart-stage-pro.netlify.app");
       const jobId = "hd-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
       const store = blobStore();
-      await store.setJSON("in-" + jobId, { imageBase64, mimeType: input.mimeType, width: input.width, height: input.height, originalWidth: input.originalWidth, originalHeight: input.originalHeight, strictImage: !!input.strictImage, sourceType: input.sourceType, preset: input.preset, pixelBoxes: !!input.pixelBoxes, composition: input.composition === "v2" ? "v2" : undefined });
+      await store.setJSON("in-" + jobId, { imageBase64, mimeType: input.mimeType, width: input.width, height: input.height, originalWidth: input.originalWidth, originalHeight: input.originalHeight, strictImage: admin && !!input.strictImage, sourceType: input.sourceType, preset: input.preset, pixelBoxes: !!input.pixelBoxes, composition: input.composition === "v2" ? "v2" : undefined, admin });
       const status = await triggerDetectBackground({ jobId }, siteUrl);
       if (status !== 202) return { statusCode: 500, headers, body: JSON.stringify({ error: `Detection could not start (${status})` }) };
       return { statusCode: 200, headers, body: JSON.stringify({ jobId }) };
     }
 
-    const parsed = await detectCore(input, apiKey, admin);
+    const parsed = await detectCore(input, apiKey, admin, { engine: true });
     return { statusCode: 200, headers, body: JSON.stringify(parsed) };
 
   } catch (err) {

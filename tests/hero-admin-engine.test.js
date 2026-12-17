@@ -24,6 +24,10 @@ async function run({ user, inputDim, width = 1100, statuses = [202] }) {
     req.destroy = () => {};
     req.end = () => setImmediate(() => {
       const res = new EventEmitter();
+      res.headers = { 'content-range': '0-0/0' };
+      // Dec 17, 2026: the paid-render check reads this user's Hero Shot debits. The test user has paid for a batch of four.
+      if (/^\/rest\/v1\/credit_ledger/.test(options.path)) { res.statusCode = 200; cb(res); res.emit('data', JSON.stringify([{ reason: 'hero_shot_draft_batch', description: 'hero:k|n=4', created_at: '2026-12-17T00:00:00Z' }])); res.emit('end'); return; }
+      if (/^\/rest\/v1\//.test(options.path)) { res.statusCode = 200; cb(res); res.emit('end'); return; }
       const auth = options.path === "/auth/v1/user";
       res.statusCode = auth ? 200 : statuses[Math.min(sent.length, statuses.length - 1)];
       if (!auth) sent.push({ path: options.path, body });
@@ -47,11 +51,13 @@ async function run({ user, inputDim, width = 1100, statuses = [202] }) {
   } finally { https.request = real; }
 }
 
-test("admin Hero Shots use Flare high; everyone else is unchanged", () => {
+test("Hero Shots use Flare high for every signed-in subscriber (Dec 17, 2026); unsigned callers are unchanged", () => {
   const env = { PLATFORM_ADMIN_USER_IDS: "admin-1", STAGE_IMAGE_COMPLEXITY: "low" };
   const job = { kind: "hero", userId: "admin-1", authed: true, internal: true };
   assert.deepStrictEqual(imageSettingsFor(job, env), { model: "gpt-image-2.6-flare", complexity: "high" });
-  for (const other of [{ ...job, userId: "someone" }, { ...job, internal: false }, { ...job, authed: false }]) {
+  assert.deepStrictEqual(imageSettingsFor({ ...job, userId: "someone" }, env), { model: "gpt-image-2.6-flare", complexity: "high" });
+  assert.strictEqual(imageSettingsFor({ ...job, userId: "someone", complexityOverride: "medium" }, env).complexity, "high"); // only an administrator can override it
+  for (const other of [{ ...job, internal: false }, { ...job, authed: false }]) {
     assert.deepStrictEqual(imageSettingsFor(other, env), { model: "gpt-image-2", complexity: null });
   }
 });
@@ -69,10 +75,10 @@ test("admin can compare at 768 or 1024", async () => {
   assert.strictEqual((await run({ user: "admin-1", inputDim: 1024 })).jobs[0].width, 1024);
 });
 
-test("subscribers keep the 768px Hero Shot input", async () => {
+test("subscribers get the 1536px Hero Shot input; only an administrator can pick another size", async () => {
   const { jobs, body } = await run({ user: "someone-else", inputDim: 1024 });
-  assert.strictEqual(jobs[0].width, 768);
-  assert.strictEqual(body.inputDim, 768);
+  assert.strictEqual(jobs[0].width, 1100); // the test crop is 1100px wide, so it goes at its own size
+  assert.strictEqual(body.inputDim, 1100);
 });
 
 test("a failed large hand-off falls back to 768px", async () => {

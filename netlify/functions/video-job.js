@@ -1165,8 +1165,11 @@ async function validateFormatChoiceForAiMotion(frames, formats) {
 //
 // Order of operations matters a lot in this function — see inline comments.
 
+const { heroKenBurnsOnly } = require("./lib/hero-kenburns");
+
 async function createVideoJob({ listingId, projectId, userId, frames, formats, musicStyle, wantsNarration, voiceKey, endCardVariant }) {
   if (!frames || frames.length === 0) throw new Error("No frames provided");
+  frames = heroKenBurnsOnly(frames); // Hero Shots are Ken Burns only
 
   // CHANGE: resolve projectId from the listing record if the caller didn't
   // supply one. video_jobs.project_id is NOT NULL, and — more importantly
@@ -1677,6 +1680,7 @@ async function createVideoJob({ listingId, projectId, userId, frames, formats, m
 async function regenerateVideoJob({ jobId, userId, frames, formats, musicStyle, wantsNarration, voiceKey, endCardVariant }) {
   if (!jobId || !userId) throw new Error("Missing jobId or userId");
   if (!frames || frames.length === 0) throw new Error("No frames provided");
+  frames = heroKenBurnsOnly(frames); // Hero Shots are Ken Burns only
 
   if (frames.length > MAX_FRAMES_PER_JOB) {
     throw new Error(
@@ -2664,7 +2668,8 @@ exports.handler = async (event) => {
 
     if (action === "quote") {
       const body = JSON.parse(event.body || "{}");
-      const { jobId, userId, frames, wantsNarration } = body;
+      const { jobId, userId, wantsNarration } = body;
+      const frames = heroKenBurnsOnly(body.frames); // the quote prices what will really run
       if (!userId || !frames) {
         return { statusCode: 400, headers, body: JSON.stringify({ error: "Missing required fields" }) };
       }

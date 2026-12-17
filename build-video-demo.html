@@ -1371,6 +1371,8 @@ function resolvePlanEntry(f, entry) {
 }
 
 function applyPlanEntryToFrame(f, entry) {
+  // Dec 17, 2026: a Hero Shot is Ken Burns only. If the AI plan chose anything else, keep the movement idea only as a Ken Burns pick.
+  if (f.isHeroShot && (entry.structure === "room_reveal" || entry.engine !== "ken_burns")) entry = { ...entry, structure: "standard", engine: "ken_burns", motionPreset: null, klingMotionPreset: null };
   f.roomGroupLabel = entry.roomGroup || null;
   f.groupOrder = entry.groupOrder ?? 0;
   f.aiReasoning = entry.reasoning || "";
@@ -2508,8 +2510,8 @@ function renderMotionFrameCard(f, i) {
         ) : ""}
         <div class="motion-toggle">
           <button class="motion-btn kenburns ${f.motion==='kenburns'?'active kenburns':''}" onclick="setMotion(${f.id}, 'kenburns')">Ken Burns</button>
-          <button class="motion-btn kling ${f.motion==='ltx'?'active kling':''}" onclick="setMotion(${f.id}, 'ltx')">AI Motion</button>
-          <button class="motion-btn kling ${f.motion==='kling'?'active kling':''}" onclick="setMotion(${f.id}, 'kling')" ${eligible.length ? "" : 'disabled title="Needs a before/after pair"'}>AI Transformations</button>
+          <button class="motion-btn kling ${f.motion==='ltx'?'active kling':''}" onclick="setMotion(${f.id}, 'ltx')" ${f.isHeroShot ? 'disabled title="Hero Shots use Ken Burns motion"' : ''}>AI Motion</button>
+          <button class="motion-btn kling ${f.motion==='kling'?'active kling':''}" onclick="setMotion(${f.id}, 'kling')" ${(eligible.length && !f.isHeroShot) ? "" : (f.isHeroShot ? 'disabled title="Hero Shots use Ken Burns motion"' : 'disabled title="Needs a before/after pair"')}>AI Transformations</button>
         </div>
 
         ${f.motion === 'kenburns' ? `
@@ -2694,6 +2696,7 @@ function toggleContinuationMotion(id, checked) {
 
 function setMotion(id, motion) {
   const f = frames.find(x => x.id === id);
+  if (f && f.isHeroShot && motion !== "kenburns") { alert("Hero Shots use Ken Burns motion."); return; } // Dec 17, 2026: Hero Shots are Ken Burns only
   if (AI_MOTION_LOCKED && motion !== "kenburns") { alert(AI_MOTION_LOCKED_MSG); return; }
   f.motion = motion;
   if (motion === "kenburns" && !f.kenBurnsPreset) f.kenBurnsPreset = "auto";
@@ -2848,8 +2851,8 @@ function renderLightboxControls(id) {
       <div class="panel-sub" style="margin-bottom:10px;">${displayRoomName(f)} — ${f.isExterior ? "Exterior" : "Interior"}</div>
       <div class="motion-toggle">
         <button class="motion-btn kenburns ${f.motion==='kenburns'?'active kenburns':''}" onclick="setMotion(${f.id}, 'kenburns'); renderLightboxControls(${f.id});">Ken Burns</button>
-        <button class="motion-btn kling ${f.motion==='ltx'?'active kling':''}" onclick="setMotion(${f.id}, 'ltx'); renderLightboxControls(${f.id});">AI Motion</button>
-        <button class="motion-btn kling ${f.motion==='kling'?'active kling':''}" onclick="setMotion(${f.id}, 'kling'); renderLightboxControls(${f.id});" ${eligible.length ? "" : 'disabled title="Needs a before/after pair"'}>AI Transformations</button>
+        <button class="motion-btn kling ${f.motion==='ltx'?'active kling':''}" onclick="setMotion(${f.id}, 'ltx'); renderLightboxControls(${f.id});" ${f.isHeroShot ? 'disabled title="Hero Shots use Ken Burns motion"' : ''}>AI Motion</button>
+        <button class="motion-btn kling ${f.motion==='kling'?'active kling':''}" onclick="setMotion(${f.id}, 'kling'); renderLightboxControls(${f.id});" ${(eligible.length && !f.isHeroShot) ? "" : (f.isHeroShot ? 'disabled title="Hero Shots use Ken Burns motion"' : 'disabled title="Needs a before/after pair"')}>AI Transformations</button>
       </div>
       ${f.motion === 'kenburns' ? `
         ${f.isBeforeAfter ? renderMotionTypeToggle(f, `renderLightboxControls(${f.id})`) : ""}

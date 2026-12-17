@@ -171,7 +171,8 @@ exports.handler = async (event) => {
     settings = imageSettingsFor({ kind: meta.kind, userId: meta.userId, authed: meta.authed, internal: internalKeyOk(event), complexityOverride: heroComplexity });
     // The experimental prompt is honored only for the platform admin, by the same rule that picks the admin model.
     const adminIds = String(process.env.PLATFORM_ADMIN_USER_IDS || "").split(",").map(x => x.trim()).filter(Boolean);
-    const experimentAllowed = !!heroExperiment && meta.kind === "hero" && internalKeyOk(event) && meta.authed && !!meta.userId && adminIds.includes(meta.userId);
+    // Dec 17, 2026: the calibrated prompt is honored for every signed-in subscriber the dispatcher vouches for.
+    const experimentAllowed = !!heroExperiment && meta.kind === "hero" && internalKeyOk(event) && meta.authed && !!meta.userId;
     console.log(`Job ${jobId}: model=${settings.model} complexity=${settings.complexity || "not sent"}`);
     console.log(`Job ${jobId} starting... siteID=${siteID ? "SET" : "MISSING"} token=${token ? "SET" : "MISSING"}`);
 

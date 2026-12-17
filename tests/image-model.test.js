@@ -11,14 +11,17 @@ const stage = { kind: 'stage', userId: 'sub', authed: true, internal: true };
 test('nothing set: staging is Flare high for everyone; every other job stays on gpt-image-2', () => {
   for (const kind of STAGING_KINDS)
     assert.deepStrictEqual(imageSettingsFor({ ...stage, kind }, {}), { model: FLARE, complexity: 'high' });
-  for (const kind of ['preset', 'declutter', 'enhance', 'hero', null])
+  for (const kind of ['preset', 'declutter', 'enhance', null])
     assert.deepStrictEqual(imageSettingsFor({ ...stage, kind }, {}), { model: 'gpt-image-2', complexity: null });
+  // Dec 17, 2026: Hero Shots are Flare at the calibrated complexity for every signed-in subscriber the dispatcher vouches for.
+  assert.deepStrictEqual(imageSettingsFor({ ...stage, kind: 'hero' }, {}), { model: FLARE, complexity: 'high' });
+  assert.deepStrictEqual(imageSettingsFor({ ...stage, kind: 'hero', authed: false }, {}), { model: 'gpt-image-2', complexity: null });
 });
 
 test('OPENAI_IMAGE_MODEL moves staging only', () => {
   const env = { OPENAI_IMAGE_MODEL: FLARE };
   for (const kind of STAGING_KINDS) assert.deepStrictEqual(imageSettingsFor({ ...stage, kind }, env), { model: FLARE, complexity: 'high' });
-  for (const kind of ['preset', 'declutter', 'iterate_declutter', 'enhance', 'hero', null])
+  for (const kind of ['preset', 'declutter', 'iterate_declutter', 'enhance', null])
     assert.strictEqual(imageSettingsFor({ ...stage, kind }, env).model, 'gpt-image-2');
 });
 

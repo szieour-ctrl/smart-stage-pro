@@ -103,10 +103,10 @@ test('Hero Shot never receives the staging header; every other job is unchanged'
   assert.match(read('stage-openai.js'), /payload\.kind === "hero"\s*\? `[^`]*hero-openai-background`\s*: `[^`]*stage-openai-background`/);
 });
 
-test('input-size dry run starts no job and gives 768 without an admin sign-in', async () => {
+test('input-size dry run starts no job and gives the 1536px Hero Shot size without an admin sign-in', async () => {
   const { handler } = require('../netlify/functions/stage-openai');
   const res = await handler({ httpMethod: 'POST', headers: {}, body: JSON.stringify({ dryRun: true, ctx: { kind: 'hero', inputDim: 1024 } }) });
-  assert.deepStrictEqual(JSON.parse(res.body), { dryRun: true, inputDim: 768, admin: false });
+  assert.deepStrictEqual(JSON.parse(res.body), { dryRun: true, inputDim: 1536, admin: false });
 });
 
 test('validation verdicts', () => {
@@ -145,10 +145,11 @@ test('refine dialog and validation cannot spend credits or generate', () => {
   assert.doesNotMatch(check, /debit-credit|callStageAPI|generateDraftCollage/);
 });
 
-test('credit accounting unchanged: one per draft batch, one per final', () => {
-  assert.strictEqual((html.match(/reason: 'hero_shot_draft_batch'/g) || []).length, 1);
+test('credit accounting (Dec 17, 2026): 3 per draft batch, 1 per redraft, 1 per final, each requested once', () => {
   assert.strictEqual((html.match(/reason: 'hero_shot_final'/g) || []).length, 1);
-  assert.match(html, /cost: 1, reason: 'hero_shot_draft_batch'/);
+  assert.match(html, /const HERO_MAX_SELECTION = 4, HERO_BATCH_CREDITS = 3, HERO_REDRAFT_CREDITS = 1, HERO_FINAL_CREDITS = 1;/);
+  assert.match(html, /reason: redraft \? 'hero_shot_redraft' : 'hero_shot_draft_batch'/);
+  assert.strictEqual((html.match(/'hero_shot_draft_batch'/g) || []).length, 1);
 });
 
 test('disclosure and compliance steps are still on the final path', () => {

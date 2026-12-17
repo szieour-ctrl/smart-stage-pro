@@ -5785,7 +5785,41 @@ async function applyPreset(roomId, presetKey, enhId) {
 //
 // REPLACES the single-step version from the previous round entirely.
 
+// Dec 16, 2026 (Sam): the only sign that Create Hero Shots had started was a toast that vanished after 4 seconds, while the photo was read and the shots chosen (up to a minute or more).
+// A progress panel with a spinner and a running timer now appears the instant the button is clicked and stays until the selector opens or the step fails.
+let _heroBusyTimer = null;
+function showHeroBusy(msg) {
+  hideHeroBusy();
+  const el = document.createElement('div');
+  el.id = 'hero-busy-overlay';
+  el.setAttribute('role', 'status');
+  el.setAttribute('aria-live', 'polite');
+  el.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(20,20,20,0.55);display:flex;align-items:center;justify-content:center;padding:16px;';
+  el.innerHTML = '<div style="background:#fff;color:#222;border-radius:12px;padding:22px 26px;max-width:340px;text-align:center;box-shadow:0 8px 30px rgba(0,0,0,0.35);">' +
+    '<div style="width:44px;height:44px;margin:0 auto 14px;border:4px solid #e3d9c2;border-top-color:#b8975a;border-radius:50%;animation:spin 0.9s linear infinite;"></div>' +
+    '<div style="font-weight:600;margin-bottom:6px;">' + heroEsc(msg) + '</div>' +
+    '<div style="font-size:0.85rem;color:#666;">This can take a minute or more. Please keep this page open.</div>' +
+    '<div id="hero-busy-time" style="font-size:0.8rem;color:#888;margin-top:8px;">0s</div></div>';
+  document.body.appendChild(el);
+  const t0 = Date.now();
+  _heroBusyTimer = setInterval(() => {
+    const n = document.getElementById('hero-busy-time');
+    if (n) n.textContent = Math.round((Date.now() - t0) / 1000) + 's';
+  }, 1000);
+}
+function hideHeroBusy() {
+  if (_heroBusyTimer) { clearInterval(_heroBusyTimer); _heroBusyTimer = null; }
+  const el = document.getElementById('hero-busy-overlay');
+  if (el) el.remove();
+}
 async function openHeroShotMapModal(roomId, reanalyze) {
+  showHeroBusy('Reading your photo and choosing hero shots…');
+  try { await _openHeroShotMapModalInner(roomId, reanalyze); }
+  finally { hideHeroBusy(); }
+}
+async function _openHeroShotMapModalInner(roomId, reanalyze) {
+  // Keep the sign-in fresh before a step that can run a minute or more.
+  try { await renewSessionIfDue(); } catch (e) { /* the steps below report their own errors */ }
   const room = SESSION.rooms.find(r => r.id === roomId);
   if (!room) return;
   const sourceClean = room.presetCleanBase64 || room.stagedCleanBase64 || room.stagedBase64;
@@ -5798,7 +5832,6 @@ async function openHeroShotMapModal(roomId, reanalyze) {
     return;
   }
 
-  showToast('Analyzing staged image for hero shot opportunities…', '');
 
   let detection, detectionV2, size, detectorCompare = false;
   try {
@@ -5866,7 +5899,7 @@ async function openHeroShotMapModal(roomId, reanalyze) {
     return;
   }
 
-  if (detectionV2) { (detectorCompare ? showHeroDetectorCompare : showHeroCompare)(sourceClean, size, detection, detectionV2); return; }
+  if (detectionV2) { await (detectorCompare ? showHeroDetectorCompare : showHeroCompare)(sourceClean, size, detection, detectionV2); return; }
 
   if (detection.hero_shots.length === 0) {
     showToast('No well-composed hero shots detected in this photo.', 'error');
@@ -6505,6 +6538,7 @@ function heroAdminTreatments(roomId, shots, evalAll) {
 async function generateDraftCollage(roomId, sourceClean, selectedShots) {
   const room = SESSION.rooms.find(r => r.id === roomId);
   if (!room || selectedShots.length === 0) return;
+  try { await renewSessionIfDue(); } catch (e) { /* the credit step below reports a dead sign-in */ }
 
   // FIX (Sep 7, 2026): getUser() now wrapped in withAuthTimeout — a stall here
   // (stuck cross-tab lock or the Supabase JWT-refresh incident) previously hung

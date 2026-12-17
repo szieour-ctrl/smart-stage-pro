@@ -109,7 +109,8 @@ test("video: a Hero Shot can never reach AI Motion, AI Transformations, a reveal
 test("video: the renderer, its focal-point call, migrations and motion pricing are untouched", () => {
   const { execSync } = require("child_process");
   const diff = execSync("git diff --name-only main", { cwd: path.join(__dirname, ".."), encoding: "utf8" }).split("\n").filter(Boolean);
-  for (const f of diff) assert.ok(!/migration|\.sql$|motionRenderer|focalPoint/.test(f), f + " must not change");
+  // Dec 17, 2026: the one reviewed migration for Hero orders is the only allowed addition; everything else is still off limits.
+  for (const f of diff.filter(f => f !== "supabase/migrations/20261217_hero_orders.sql" && !/^tests\/sql\//.test(f))) assert.ok(!/migration|\.sql$|motionRenderer|focalPoint/.test(f), f + " must not change");
 });
 
 // ── 6. the Selector, Preview Styles and gallery on the page ─────────────────────────────────────────

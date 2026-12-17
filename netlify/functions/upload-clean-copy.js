@@ -19,7 +19,8 @@
 
 const https = require("https");
 const crypto = require("crypto");
-const { S3Client, PutObjectCommand } = require("@aws-sdk/client-s3");
+const { S3Client, PutObjectCommand, GetObjectCommand } = require("@aws-sdk/client-s3");
+const { findVerifiedClean, HASH_RE } = require("./lib/clean-match");
 const { getSignedUrl } = require("@aws-sdk/s3-request-presigner");
 
 const s3 = new S3Client({
@@ -127,6 +128,27 @@ exports.handler = async (event) => {
         return { statusCode: 404, headers, body: JSON.stringify({ error: "No matching staged image row to link" }) };
       }
       return { statusCode: 200, headers, body: JSON.stringify({ ok: true, rows: r.data.length }) };
+    }
+
+    // { action: "match", projectId, sha256 } — has THIS user's project already got the clean copy behind these exact bytes?
+    // Byte-for-byte hash comparison only. Rows are limited to the signed-in user and this project; nothing is analysed or generated.
+    if (body.action === "match") {
+      const want = String(body.sha256 || "").toLowerCase();
+      if (!HASH_RE.test(want)) return { statusCode: 400, headers, body: JSON.stringify({ error: "Missing/invalid sha256" }) };
+      const L = await supabase("GET", "listings", null, `?project_id=eq.${encodeURIComponent(projectId)}&user_id=eq.${encodeURIComponent(user.id)}&select=id&limit=1`);
+      const listingId = L.status < 300 && Array.isArray(L.data) && L.data[0] ? L.data[0].id : null;   // the project must be this user's own
+      if (!listingId) return { statusCode: 200, headers, body: JSON.stringify({ matched: false }) };
+      const q = `?listing_id=eq.${encodeURIComponent(listingId)}&user_id=eq.${encodeURIComponent(user.id)}&clean_s3_key=not.is.null&select=cloudinary_staged_url,clean_s3_key,badge_type&order=created_at.desc&limit=25`;
+      const r = await supabase("GET", "staged_images", null, q);
+      const rows = (r.status < 300 && Array.isArray(r.data)) ? r.data.filter((x) => String(x.clean_s3_key || "").startsWith(`${CLEAN_PREFIX}${projectId}/`)) : [];
+      const fetchBytes = (u) => new Promise((resolve) => {
+        try { const url = new URL(u); if (url.protocol !== "https:") return resolve(null);
+          https.get(url, (res) => { if (res.statusCode !== 200) { res.resume(); return resolve(null); } const c = []; res.on("data", (d) => c.push(d)); res.on("end", () => resolve(Buffer.concat(c))); }).on("error", () => resolve(null));
+        } catch { resolve(null); } });
+      const hit = await findVerifiedClean(rows, fetchBytes, want);
+      if (!hit) return { statusCode: 200, headers, body: JSON.stringify({ matched: false }) };
+      const cleanUrl = await getSignedUrl(s3, new GetObjectCommand({ Bucket: process.env.S3_BUCKET_NAME, Key: hit.cleanKey }), { expiresIn: 600 });
+      return { statusCode: 200, headers, body: JSON.stringify({ matched: true, badgeType: hit.badgeType, cleanUrl }) };
     }
 
     return { statusCode: 400, headers, body: JSON.stringify({ error: "Unknown action" }) };

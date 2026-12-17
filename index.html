@@ -5698,8 +5698,8 @@ async function applyPreset(roomId, presetKey, enhId) {
   if (!holder) return;
   const sourceClean = enhId
     ? (holder.cleanBase64 || holder.base64)
-    : (room.stagedCleanBase64 || room.stagedBase64);
-  if (!sourceClean) { showToast('No staged draft found — stage this room first.', 'error'); return; }
+    : (resolveHeroSource({ ...room, presetCleanBase64: null }).base64);   // a preset is applied to the clean staged draft, never the branded copy
+  if (!sourceClean) { showToast('Preset: ' + HERO_SOURCE_RECOVERY, 'error'); return; }
   const preset = PHOTOGRAPHIC_PRESETS[presetKey];
   if (!preset) { showToast('Unknown preset.', 'error'); return; }
 
@@ -5824,8 +5824,10 @@ async function _openHeroShotMapModalInner(roomId, reanalyze) {
   try { await renewSessionIfDue(); } catch (e) { /* the steps below report their own errors */ }
   const room = SESSION.rooms.find(r => r.id === roomId);
   if (!room) return;
-  const sourceClean = room.presetCleanBase64 || room.stagedCleanBase64 || room.stagedBase64;
-  if (!sourceClean) { showToast('No staged draft found — stage this room first.', 'error'); return; }
+  await offerVerifiedCleanForUpload(room);
+  const resolvedSource = resolveHeroSource(room);   // the identical image is used for detection, composition, rendering and the quality check
+  const sourceClean = resolvedSource.base64;
+  if (!sourceClean) { showToast('Hero Shots: ' + HERO_SOURCE_RECOVERY, 'error'); return; }
   await heroAdminFlag();
 
   // Reuse the last analysis of this exact image, so manual framing is not lost.
@@ -5898,6 +5900,7 @@ async function _openHeroShotMapModalInner(roomId, reanalyze) {
   }
 
   room.heroSelection = buildHeroSelection(room, sourceClean, detection, size);
+  room.heroSelection.sourceTier = resolvedSource.tier;   // which working image this selection came from (reported by the regression tests)
   if (!room.heroSelection.shots.length) {
     showToast('No worthwhile, distinct compositions found in this photo.', 'error');
     return;
@@ -5990,6 +5993,54 @@ async function prepareHeroDetectorImage(base64, mimeType) {
   return { base64: out, mimeType: 'image/jpeg', w: enc.w, h: enc.h, original: { w: ow, h: oh }, scale, encodedKB: Math.round(out.length * 3 / 4 / 1024), resolution: HeroDetectorInput.describe(enc.w, enc.h), quality: HERO_DETECT_QUALITY };
 }
 // What kind of source a Hero Shot analysis starts from, for the administrator export.
+// ── Clean working source (Dec 17, 2026) ─────────────────────────────────────────────────────────────────────────────────────
+// ONE resolver for the photograph that Hero Shots (detection, composition, rendering, quality check), presets and finals work from.
+// It returns the highest applicable CLEAN image the room holds, in this order:
+//   1. the clean preset enhancement draft   (Camera Ready + Preset, or Virtual Staging + Preset)
+//   2. the clean staged draft               (Virtual Staging without a preset; for Camera Ready this is the upload itself)
+//   3. the clean decluttered draft          (Declutter-only rooms)
+//   4. Camera Ready only: the original upload, if the room's own copy was lost
+// It NEVER falls back to room.stagedBase64 / finalBase64 / any hero final: those carry the SSP badge or watermark. Generating or
+// downloading a final writes only finalBase64 / finalCleanBase64 / heroDetailShots, so it cannot replace what this returns.
+function resolveHeroSource(room) {
+  if (!room) return { base64: null, tier: null };
+  if (room.presetCleanBase64) return { base64: room.presetCleanBase64, tier: 'preset_clean' };
+  if (room.stagedCleanBase64) return { base64: room.stagedCleanBase64, tier: room.correctedOnly ? 'camera_ready_clean' : 'staged_clean' };
+  if (room.declutteredCleanBase64) return { base64: room.declutteredCleanBase64, tier: 'decluttered_clean' };
+  if (room.correctedOnly) {
+    const orig = (SESSION.originals || []).find(o => o.id === room.originalId);
+    if (orig && orig.base64) return { base64: orig.base64, tier: 'original_upload' };
+  }
+  return { base64: null, tier: null };
+}
+const HERO_SOURCE_RECOVERY = 'The clean working photo for this room is not available in this session, so Smart Stage PRO will not work from the branded copy. Open the room and regenerate its staged draft (or re-apply the preset), then try again.';
+function heroCleanSourceOrGuide(room, what) {
+  const r = resolveHeroSource(room);
+  if (!r.base64) { showToast(what + ': ' + HERO_SOURCE_RECOVERY, 'error'); return null; }
+  return r.base64;
+}
+// A subscriber may upload a final they downloaded earlier as Camera Ready. The upload stays exactly as uploaded (embedded disclosure kept).
+// If this subscriber's own project already holds the staged image with those exact bytes AND a linked clean copy, offer the clean copy.
+// Byte-for-byte hash match only: no image analysis, no AI watermark removal, no paid call. Asked once per room.
+async function offerVerifiedCleanForUpload(room) {
+  if (!room || !room.correctedOnly || room.presetCleanBase64 || room.cleanMatchChecked || !SESSION.projectId || !window.crypto || !crypto.subtle) return;
+  room.cleanMatchChecked = true;
+  const orig = (SESSION.originals || []).find(o => o.id === room.originalId);
+  if (!orig || !orig.base64 || room.stagedCleanBase64 !== orig.base64) return;   // only the untouched upload (not a Smart Corrected image)
+  try {
+    const bin = atob(orig.base64), bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const sha = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))).map(b => b.toString(16).padStart(2, '0')).join('');
+    const res = await fetch('/.netlify/functions/upload-clean-copy', { method: 'POST', headers: authJsonHeaders(), body: JSON.stringify({ action: 'match', projectId: SESSION.projectId, sha256: sha }) });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok || !d.matched || !d.cleanUrl) return;
+    if (!window.confirm('This photo is a Smart Stage PRO final that is already in this project. Use the clean version of it for Hero Shots?\n\nOK = use the clean version (its disclosure stays the same). Cancel = keep working from the file you uploaded.')) return;
+    const blob = await (await fetch(d.cleanUrl)).blob();
+    const b64 = await new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1]); fr.onerror = no; fr.readAsDataURL(blob); });
+    room.stagedCleanBase64 = b64;                       // the working source; the uploaded file itself is untouched in SESSION.originals
+    room.cleanSource = { from: 'project_clean_match', badgeType: d.badgeType || null };
+    if (d.badgeType === 'virtually_staged') room.inheritedDisclosure = 'virtually_staged';   // the disclosure of the original final is preserved
+  } catch (e) { console.warn('clean copy lookup skipped:', e.message); }
+}
 function heroSourceInfo(room) {
   const preset = room.presetCleanBase64 ? { key: room.presetKey || null, label: (PHOTOGRAPHIC_PRESETS[room.presetKey] || {}).label || null } : null;
   const type = room.correctedOnly ? (preset ? 'camera_ready_preset' : 'camera_ready') : (preset ? 'staged_preset' : 'staged_draft');
@@ -7137,7 +7188,7 @@ async function _generateHeroShotFinalInner(roomId, shotId, qualityChoice, room, 
     // Digitally Enhanced when built from a corrected-only room's draft
     // (never staged), Virtually Staged otherwise — see Aug 25, 2026 fix
     // in generateFinal() for the full reasoning.
-    const corrOnly = shot.complianceCtx ? !!shot.complianceCtx.correctedOnly : !!room.correctedOnly;   // a recovered final uses what was recorded with its composition
+    const corrOnly = shot.complianceCtx ? !!shot.complianceCtx.correctedOnly : (!!room.correctedOnly && room.inheritedDisclosure !== 'virtually_staged');   // a recovered final uses what was recorded with its composition
     const badgedHeroBase64 = corrOnly
       ? await applyDigitallyEnhancedBadge(upData.upscaledBase64)
       : await applyVirtuallyStagedBadge(upData.upscaledBase64);
@@ -7203,7 +7254,7 @@ async function _generateHeroShotFinalInner(roomId, shotId, qualityChoice, room, 
 function heroComplianceContext(roomId) {
   const room = SESSION.rooms.find(r => r.id === roomId); const orig = SESSION.originals.find(o => o.id === room?.originalId);
   return { projectId: SESSION.projectId || null, projectAddress: SESSION.projectAddress || null, originalId: orig?.id || null, originalName: orig?.name || null, originalUrl: orig?.originalUrl || null,
-    roomName: room?.roomName || null, roomMode: room?.roomMode || 'stage', correctedOnly: !!room?.correctedOnly, prospecting: !!SESSION.isProspecting };
+    roomName: room?.roomName || null, roomMode: room?.roomMode || 'stage', correctedOnly: !!room?.correctedOnly && room?.inheritedDisclosure !== 'virtually_staged', prospecting: !!SESSION.isProspecting };
 }
 // A purchased final found after a refresh or a later sign-in. Finishes anything the closed browser left undone, with no new charge:
 //   • saved clean photograph but no badged copy -> apply the disclosure badge here and store it;
@@ -7267,7 +7318,7 @@ async function attachHeroShotToProject(finalBase64, room, shot, shotId) {
   const pid = C ? C.projectId : SESSION.projectId;
   const paddr = C ? C.projectAddress : SESSION.projectAddress;
   const prospecting = C ? !!C.prospecting : SESSION.isProspecting;
-  const R = C ? { roomName: C.roomName, roomMode: C.roomMode, correctedOnly: !!C.correctedOnly } : room;
+  const R = C ? { roomName: C.roomName, roomMode: C.roomMode, correctedOnly: !!C.correctedOnly } : { roomName: room.roomName, roomMode: room.roomMode, correctedOnly: !!room.correctedOnly && room.inheritedDisclosure !== 'virtually_staged', originalId: room.originalId };
   const heroSubDraft = (!_heroAdminFlagValue && /^[^:]+:[a-z_]+$/.test(String(shot.draftUid || ''))) ? shot.draftUid : null;
   const report = (state, error) => { if (heroSubDraft) HeroSub.post('compliance', { draftId: heroSubDraft, state, error: error || null }).catch(() => {}); };
   if (!pid) {
@@ -7913,10 +7964,10 @@ async function generateFinal(roomId,enhId){
   // Oct 13, 2026: Exterior mode now also prefers a per-enhancement Sky Preset result.
   const draftBase64 = enhId
     ? (room.extSelections?.[enhId]?.presetCleanBase64 || room.extSelections?.[enhId]?.cleanBase64 || room.extSelections?.[enhId]?.base64)
-    : (room.presetCleanBase64 || room.stagedCleanBase64 || room.stagedBase64);
+    : resolveHeroSource(room).base64;   // clean preset > clean staged; never the watermarked draft
 
   if(!draftBase64){
-    showToast('No staged draft found — stage the room first.','error');
+    showToast('Final: '+HERO_SOURCE_RECOVERY,'error');
     return;
   }
 

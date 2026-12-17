@@ -3,13 +3,19 @@
     {
       "ID": "ssp-hero-browser-access",
       "AllowedOrigins": [
-        "https://smartstagepro.com",
-        "https://www.smartstagepro.com",
-        "https://smart-stage-pro.netlify.app"
+        "https://smartstagepro.com"
       ],
-      "AllowedMethods": ["PUT", "GET", "HEAD"],
-      "AllowedHeaders": ["Content-Type"],
-      "ExposeHeaders": ["ETag"],
+      "AllowedMethods": [
+        "PUT",
+        "GET",
+        "HEAD"
+      ],
+      "AllowedHeaders": [
+        "Content-Type"
+      ],
+      "ExposeHeaders": [
+        "ETag"
+      ],
       "MaxAgeSeconds": 3000
     }
   ]

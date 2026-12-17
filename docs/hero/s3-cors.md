@@ -3,7 +3,7 @@
 Why it is needed: the browser uploads the badged final straight to the private bucket with a server-signed PUT link, and reads saved drafts and finals back with signed GET links when a purchase is recovered. Those calls come from the SSP page, so the bucket must answer the browser's CORS preflight.
 
 `s3-cors.json` allows only:
-- Origins: `https://smartstagepro.com`, `https://www.smartstagepro.com`, `https://smart-stage-pro.netlify.app` (deploy-preview and other hosts are deliberately excluded).
+- Origin: `https://smartstagepro.com` only. Checked against the live deployment: Netlify's primary site URL is `https://smartstagepro.com`, and `netlify.toml` force-redirects (301) both `www.smartstagepro.com` and `smart-stage-pro.netlify.app` to it, so the app never runs from those hosts and they need no CORS access. Deploy previews and branch URLs are excluded on purpose.
 - Methods: `PUT` (signed upload), `GET` and `HEAD` (signed read).
 - Request header: `Content-Type` only. Exposed header: `ETag`.
 

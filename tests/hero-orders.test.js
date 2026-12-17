@@ -152,6 +152,23 @@ test("upscale-image: a Hero final needs sign-in and payment, reports the real re
   assert.ok(bal() === b3 - 1 || bal() === b3);
 });
 
+test("upscale-image (real handler, real sharp): the saved final keeps the approved draft's exact framing and aspect", { skip: !ON }, async () => {
+  const sharp = require("sharp");
+  // a 3:2 draft with structure (left/right halves, a bright box, a diagonal) so a different crop or a wider frame would show
+  const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="672" height="448"><rect width="336" height="448" fill="#3a5a8a"/><rect x="336" width="336" height="448" fill="#8a5a3a"/><rect x="120" y="90" width="200" height="140" fill="#f0f0a0"/><line x1="0" y1="448" x2="672" y2="0" stroke="#fff" stroke-width="9"/></svg>');
+  const draft = await sharp(svg).jpeg({ quality: 92 }).toBuffer();
+  delete require.cache[require.resolve("../netlify/functions/upscale-image")]; const up = require("../netlify/functions/upscale-image");
+  const c = await newCrop("req-comp1-abcdefgh"); deliver(c, "standard"); deliver(c, "editorial_dof"); await call(order.handler, { action: "settle", cropId: c }); const d = c + ":standard";
+  mem.set(`hero-drafts/${U}/${c}/standard.jpg`, draft);
+  await call(order.handler, { action: "final", draftId: d });
+  const r = await up.handler({ httpMethod: "POST", headers: { authorization: "Bearer tok" }, body: JSON.stringify({ heroFinal: { draftId: d }, scaleFactor: 2 }) }); assert.equal(r.statusCode, 200);
+  const out = Buffer.from(JSON.parse(r.body).upscaledBase64, "base64"), saved = mem.get(`hero-finals/${U}/${c}-standard-clean.jpg`);
+  assert.ok(saved && saved.equals(out), "what is saved is exactly what was delivered");
+  const m = await sharp(out).metadata(); assert.equal(m.width, 1344); assert.equal(m.height, 896, "aspect and framing unchanged: a pure 2x resize");
+  const a = await sharp(draft).resize(96, 64).raw().toBuffer(), b = await sharp(out).resize(96, 64).raw().toBuffer();
+  let diff = 0; for (let i = 0; i < a.length; i++) diff += Math.abs(a[i] - b[i]); assert.ok(diff / a.length < 4, "content identical to the draft within JPEG tolerance: " + (diff / a.length).toFixed(2));
+});
+
 test("background render: a draft that cannot be saved is a failure, never a delivery", { skip: !ON }, async () => {
   const bg = require("../netlify/functions/hero-openai-background");
   const c = await newCrop("req-bg1-abcdefgh"); sh(`select hero_authorize_job('${U}','${c}','standard',1)`); sh(`update hero_order_jobs set job_id='j-bg1' where crop_id='${c}' and style='standard'`);

@@ -72,6 +72,6 @@ test("delivery is saved before it is reported, and a charged final cannot stay i
 test("S3 CORS is limited to approved origins and the needed operations", () => {
   const c = JSON.parse(read("docs/hero/s3-cors.json")).CORSRules[0];
   assert.deepEqual(c.AllowedMethods.sort(), ["GET", "HEAD", "PUT"]); assert.deepEqual(c.AllowedHeaders, ["Content-Type"]);
-  assert.ok(c.AllowedOrigins.every(o => /^https:\/\/(www\.)?smartstagepro\.com$|^https:\/\/smart-stage-pro\.netlify\.app$/.test(o)));
+  assert.deepEqual(c.AllowedOrigins, ["https://smartstagepro.com"], "the only host the app runs on; www and netlify.app redirect to it");
   assert.ok(!c.AllowedOrigins.includes("*"));
 });

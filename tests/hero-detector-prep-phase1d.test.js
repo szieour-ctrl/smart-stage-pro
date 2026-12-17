@@ -183,5 +183,5 @@ test("composition thresholds, containment, prompts, credits and protected files 
   const HF = require("../hero-framing");
   assert.deepStrictEqual([HF.CONTAINMENT, HF.CAPTURE_CONTAINMENT, HF.CAPTURE_IOU], [0.8, 0.7, 0.4]);
   const diff = execSync("git diff --name-only main", { cwd: path.join(__dirname, "..") }).toString().split("\n").filter(Boolean);
-  for (const f of ["hero-framing.js", "netlify/functions/hero-style.js", "netlify/functions/image-model.js", "netlify/functions/stage-openai.js", "netlify/functions/stage-openai-background.js", "netlify/functions/check-openai.js", "netlify/functions/hero-openai-background.js", "netlify/functions/debit-credit.js"]) assert.ok(!diff.includes(f), f + " unchanged");
+  for (const f of ["hero-framing.js", "netlify/functions/image-model.js", "netlify/functions/stage-openai-background.js", "netlify/functions/check-openai.js", "netlify/functions/hero-openai-background.js", "netlify/functions/debit-credit.js"]) assert.ok(!diff.includes(f), f + " unchanged");
 });

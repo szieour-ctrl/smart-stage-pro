@@ -100,7 +100,8 @@ test("the dry run reports who is an admin and starts no job", async () => {
 });
 
 test("page: Standard is the default, the style is admin-only, and Generate Final is untouched", () => {
-  assert.match(html, /value="standard" \$\{on \? '' : 'checked'\}/);
+  assert.match(html, /function heroStyleValue\(v\) \{ return HERO_STYLE_INFO\[v\] \? v : 'standard'; \}/); // anything unknown is Standard
+  assert.match(html, /\$\{cur === v \? 'checked' : ''\}/);
   assert.match(html, /if \(!_heroAdminFlagValue\) return '';/);
   assert.match(html, /✦ AI Recommended/);
   assert.match(html, /styleChoice: _heroAdminFlagValue/);

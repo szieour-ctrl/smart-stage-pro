@@ -4979,7 +4979,7 @@ async function callStageAPI(imageBase64, mimeType, prompt, quality, ctx) {
     if (d.code === 'UNAUTHORIZED' || d.code === 'DRAFT_LIMIT') { const e = new Error(d.error); e.code = d.code; throw e; }
     throw new Error('Staging failed to start: ' + (d.error || startRes.status));
   }
-  const { jobId, inputDim, submitted } = await startRes.json();
+  const { jobId, inputDim, submitted, heroPrompt } = await startRes.json();
   if (!jobId) throw new Error('No jobId returned from staging dispatcher');
   console.log('Staging job fired:', jobId, `(${Math.round((readyBase64.length * 3) / 4 / 1024)}KB)`);
 
@@ -4996,7 +4996,7 @@ async function callStageAPI(imageBase64, mimeType, prompt, quality, ctx) {
         if (!result.stagedBase64) throw new Error('No image in completed job');
         const watermarked = await applyDraftWatermark(result.stagedBase64);
         // Return object with both — clean for Generate Final, watermarked for display
-        return { watermarked, clean: result.stagedBase64, inputDim, submitted };
+        return { watermarked, clean: result.stagedBase64, inputDim, submitted, heroPrompt };
       }
       if (result.status === 'error') throw new Error('Staging error: ' + (result.error || 'unknown'));
       // status === 'pending' — keep polling
@@ -5893,11 +5893,41 @@ function heroAdminFlag() {
   return _heroAdminPromise;
 }
 
+// Phase 2 (administrator only): the three photographic treatments. Standard stays the default.
+const HERO_STYLE_KEYS = ['standard', 'editorial_dof', 'fixture_macro'];
+const HERO_STYLE_INFO = {
+  standard: { label: 'Standard', desc: 'Natural photographic clarity throughout the image.' },
+  editorial_dof: { label: 'Editorial Depth of Field', desc: 'Keep the featured area sharp with subtle, progressive background softness.' },
+  fixture_macro: { label: 'Hero Fixture Macro', desc: 'Isolate a distinctive fixture or architectural detail with pronounced photographic depth of field.' },
+};
+function heroStyleValue(v) { return HERO_STYLE_INFO[v] ? v : 'standard'; }
+function heroStyleLabel(v) { return HERO_STYLE_INFO[heroStyleValue(v)].label; }
+function heroEsc(v) { return String(v == null ? '' : v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+async function heroSha256(base64) {
+  try {
+    const bin = atob(base64), bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const d = await crypto.subtle.digest('SHA-256', bytes);
+    return { hash: Array.from(new Uint8Array(d)).map(b => b.toString(16).padStart(2, '0')).join(''), bytes: bytes.length };
+  } catch (e) { return { hash: null, bytes: null }; }
+}
+
 // Vision's focal wording is only used while the crop still holds Vision's subject box.
 function heroFocalFor(shot) {
   const f = shot.framing;
   if (!shot.primary_focal_area || !f || !HeroFraming.contains(shot.capture, f.vision.subject, f.imageW, f.imageH)) return null;
   return { primary: shot.primary_focal_area, secondary: shot.secondary_background || '' };
+}
+// Hero Fixture Macro: the subject the administrator typed wins; otherwise Vision's description while it still applies.
+function heroMacroFocal(shot) {
+  const typed = String(shot.featuredSubject || '').trim();
+  return typed ? { primary: typed, secondary: '' } : heroFocalFor(shot);
+}
+function heroMacroNote(shot) {
+  if (heroStyleValue(shot.photoStyle) !== 'fixture_macro') return '';
+  if (String(shot.featuredSubject || '').trim()) return '';
+  if (shot.primary_focal_area && !heroFocalFor(shot)) return 'The crop no longer matches the detected subject, so Vision\'s description is left out. Describe the featured subject above, or leave it blank.';
+  return '';
 }
 
 function heroImageSize(base64) {
@@ -6282,11 +6312,11 @@ const _CAG_BOX_COLORS = ['#e94f37','#2a6bab','#3aa76d','#e0a800','#8a4fd1','#d15
 // Photographic Style choice for one Selector row. Admin trial only. Standard is always the default.
 function heroStyleChoiceHtml(s) {
   if (!_heroAdminFlagValue) return '';
-  const n = 'hero-style-' + s.id, on = s.photoStyle === 'editorial_dof';
-  const rec = s.recommended_photographic_style === 'editorial_dof' ? ' <span style="color:#b8860b;font-weight:600;">✦ AI Recommended</span>' : '';
-  return `<div style="margin-top:6px;font-size:0.72rem;"><div style="font-weight:600;">Photographic Style</div>
-    <label style="display:flex;gap:6px;margin-top:2px;"><input type="radio" name="${n}" value="standard" ${on ? '' : 'checked'}><span><b>Standard</b> — maintain natural photographic clarity throughout the image.</span></label>
-    <label style="display:flex;gap:6px;margin-top:2px;"><input type="radio" name="${n}" value="editorial_dof" ${on ? 'checked' : ''}><span><b>Editorial Depth of Field</b>${rec} — keep the featured area sharp with subtle background softness.</span></label></div>`;
+  const n = 'hero-style-' + s.id, cur = heroStyleValue(s.photoStyle), recS = s.recommended_photographic_style ? heroStyleValue(s.recommended_photographic_style) : null;
+  const opt = (v) => `<label style="display:flex;gap:6px;margin-top:2px;"><input type="radio" name="${n}" value="${v}" ${cur === v ? 'checked' : ''}><span><b>${HERO_STYLE_INFO[v].label}</b>${recS === v ? ' <span style="color:#b8860b;font-weight:600;">✦ AI Recommended</span>' : ''} — ${HERO_STYLE_INFO[v].desc}</span></label>`;
+  return `<div style="margin-top:6px;font-size:0.72rem;"><div style="font-weight:600;">Photographic Style</div>${HERO_STYLE_KEYS.map(opt).join('')}
+    <div class="hero-macro-subject" style="margin-top:4px;${cur === 'fixture_macro' ? '' : 'display:none;'}"><label>Featured subject (Hero Fixture Macro)<br><input type="text" data-subject-id="${s.id}" maxlength="240" style="width:100%;font-size:0.72rem;" placeholder="${heroEsc(s.primary_focal_area || 'Describe the complete fixture')}" value="${heroEsc(s.featuredSubject || '')}"></label>
+    <div class="hero-macro-note" style="color:#7a6000;">${heroMacroNote(s)}</div></div></div>`;
 }
 
 function renderHeroShotMapUI(roomId, sourceClean, detection) {
@@ -6344,6 +6374,12 @@ function renderHeroShotMapUI(roomId, sourceClean, detection) {
     ${_heroAdminFlagValue && shots[0] && shots[0].evalInfo ? `<div style="font-size:0.7rem;color:#555;margin-top:2px;">Detector: ${shots[0].evalInfo.detector.used}${shots[0].evalInfo.detector.requested !== shots[0].evalInfo.detector.used ? ' (requested ' + shots[0].evalInfo.detector.requested + ')' : ''} · image ${shots[0].evalInfo.detector.imageSent ? shots[0].evalInfo.detector.imageSent.w + '×' + shots[0].evalInfo.detector.imageSent.h : '?'} · prompt ${shots[0].evalInfo.detector.prompt}</div>` : ''}
     <div style="font-size:0.7rem;color:var(--muted);margin-top:4px;">The boxes show exactly what each shot will capture. Drafts are 1 credit total for this whole batch. You only pay per-shot to unlock a full-resolution final.</div>`;
   right.appendChild(title);
+  if (_heroAdminFlagValue) {
+    const evalBox = document.createElement('label');
+    evalBox.style.cssText = 'display:flex;gap:6px;align-items:flex-start;font-size:0.72rem;margin-top:6px;cursor:pointer;';
+    evalBox.innerHTML = '<input type="checkbox" id="hero-eval-all" style="margin-top:2px;"><span><b>Evaluation:</b> render each selected shot in all three photographic styles, each from the same source crop. Earlier drafts are kept.</span>';
+    right.appendChild(evalBox);
+  }
 
   const list = document.createElement('div');
   list.style.cssText = 'display:flex;flex-direction:column;gap:6px;max-height:50vh;overflow:auto;';
@@ -6366,7 +6402,14 @@ function renderHeroShotMapUI(roomId, sourceClean, detection) {
         <div class="hero-framing-note" style="font-size:0.7rem;color:#7a6000;">${heroFramingNote(s)}</div>
       </span></label>
       <button type="button" class="btn btn-outline btn-sm hero-refine-btn" data-refine-id="${s.id}" style="margin-top:6px;">Preview &amp; Refine Composition</button>`;
-      row.querySelectorAll('input[name="hero-style-' + s.id + '"]').forEach(r => { r.onchange = () => { s.photoStyle = r.value; }; });
+      const syncMacro = () => {
+        const box = row.querySelector('.hero-macro-subject');
+        if (!box) return;
+        box.style.display = heroStyleValue(s.photoStyle) === 'fixture_macro' ? '' : 'none';
+        box.querySelector('.hero-macro-note').textContent = heroMacroNote(s);
+      };
+      row.querySelectorAll('input[name="hero-style-' + s.id + '"]').forEach(r => { r.onchange = () => { s.photoStyle = r.value; syncMacro(); }; });
+      row.querySelectorAll('input[data-subject-id]').forEach(t => { t.oninput = () => { s.featuredSubject = t.value.trim(); syncMacro(); }; });
     row.querySelector('.hero-refine-btn').onclick = () => HeroRefine.open({
       src: 'data:image/jpeg;base64,' + sourceClean,
       title: s.name,
@@ -6377,6 +6420,7 @@ function renderHeroShotMapUI(roomId, sourceClean, detection) {
         setHeroUserCapture(s, box);
         row.querySelector('.hero-framing-note').textContent = heroFramingNote(s);
         row.querySelector('.hero-native-note').innerHTML = heroNativeHtml(s);
+        syncMacro();
         row.querySelector('input').checked = true;
         updateGenLabel();
         drawBoxes();
@@ -6432,8 +6476,27 @@ function renderHeroShotMapUI(roomId, sourceClean, detection) {
     const selectedIds = Array.from(list.querySelectorAll('input[type=checkbox]:checked')).map(el => parseInt(el.dataset.shotId));
     const selectedShots = shots.filter(s => selectedIds.includes(s.id));
     closeModal();
-    await generateDraftCollage(roomId, sourceClean, selectedShots);
+    const evalAll = _heroAdminFlagValue && !!(document.getElementById('hero-eval-all') || {}).checked;
+    await generateDraftCollage(roomId, sourceClean, _heroAdminFlagValue ? heroAdminTreatments(roomId, selectedShots, evalAll) : selectedShots);
   };
+}
+
+// Administrator only. Every draft the administrator asks for is kept: a shot that already has a draft is rendered under a new
+// number, never over it. With evalAll each shot is rendered in all three styles (the chosen one first) from the same crop.
+function heroAdminTreatments(roomId, shots, evalAll) {
+  const room = SESSION.rooms.find(r => r.id === roomId);
+  const existing = (room && room.heroDetailShots) || {};
+  let nextId = Math.max(0, ...Object.keys(existing).map(Number), ...shots.map(s => s.id));
+  const out = [];
+  shots.forEach(s => {
+    const chosen = heroStyleValue(s.photoStyle);
+    const styles = evalAll ? [chosen, ...HERO_STYLE_KEYS.filter(k => k !== chosen)] : [chosen];
+    styles.forEach((st, i) => {
+      const held = !!(existing[s.id] && (existing[s.id].draftBase64 || existing[s.id].finalBase64));
+      out.push({ ...s, framing: { ...s.framing }, id: (i === 0 && !held) ? s.id : ++nextId, photoStyle: st, treatmentOf: s.treatmentOf || s.id });
+    });
+  });
+  return out;
 }
 
 // ── Stage 1: batch draft generation, 1 credit flat regardless of shot count ──
@@ -6490,7 +6553,9 @@ async function generateDraftCollage(roomId, sourceClean, selectedShots) {
     try {
       const cropBase64 = await cropHeroCapture(sourceClean, shot.capture);
 
-      const dofOn = _heroAdminFlagValue && shot.photoStyle === 'editorial_dof';
+      const styleName = _heroAdminFlagValue ? heroStyleValue(shot.photoStyle) : 'standard';
+      const dofOn = styleName === 'editorial_dof';
+      const cropId = _heroAdminFlagValue ? await heroSha256(cropBase64) : null;
       const ct = shot.camera_technique || {};
       // PRECEDENCE FIX (July 2026 — rule-mismatch investigation): the rule catalog's
       // composition/camera_technique text is a FIXED, generic description tied to the
@@ -6534,6 +6599,7 @@ async function generateDraftCollage(roomId, sourceClean, selectedShots) {
       const askedDim = Number(new URLSearchParams(location.search).get('heroInput'));
       if (askedDim === 768 || askedDim === 1024) heroCtx.inputDim = askedDim;
       if (dofOn) { heroCtx.heroStyle = 'editorial_dof'; const fo = heroFocalFor(shot); if (fo) heroCtx.heroFocal = fo; }
+      else if (styleName === 'fixture_macro') { heroCtx.heroStyle = 'fixture_macro'; const fo = heroMacroFocal(shot); if (fo) heroCtx.heroFocal = fo; }
       // ?heroComplexity=low|medium|high is the admin complexity comparison. The server honors it for platform admins only.
       const askedComplexity = new URLSearchParams(location.search).get('heroComplexity');
       if (['low', 'medium', 'high'].includes(askedComplexity)) heroCtx.heroComplexity = askedComplexity;
@@ -6554,8 +6620,17 @@ async function generateDraftCollage(roomId, sourceClean, selectedShots) {
           nativeCrop: nat ? { x: nat.x, y: nat.y, w: nat.w, h: nat.h, belowWidthThreshold: nat.low, thresholdPx: HeroFraming.DIAG.nativeWidthPx } : null,
           submittedToRenderer: result.submitted ? { w: result.submitted.width, h: result.submitted.height } : null,
           output: outSize,
-          photographicStyle: dofOn ? 'editorial_dof' : 'standard',
+          photographicStyle: styleName,
           framing: { composition: shot.framing.composition || 'v1', userAdjusted },
+          // Phase 2: what was chosen, what Vision advised, and exactly what was sent.
+          selectedStyle: styleName,
+          visionRecommendedStyle: shot.recommended_photographic_style || null,
+          primaryFocalArea: shot.primary_focal_area || null,
+          secondaryBackground: shot.secondary_background || null,
+          featuredSubjectTyped: String(shot.featuredSubject || '').trim() || null,
+          focalDescriptionSent: heroCtx.heroFocal ? heroCtx.heroFocal.primary : null,
+          outgoingPrompt: result.heroPrompt || null,
+          sourceCrop: { hash: cropId ? cropId.hash : null, algorithm: 'sha256', bytes: cropId ? cropId.bytes : null, capture: shot.capture, treatmentOf: shot.treatmentOf || shot.id },
         };
       }
       room.heroDetailShots[shot.id] = {
@@ -6563,7 +6638,7 @@ async function generateDraftCollage(roomId, sourceClean, selectedShots) {
         status: 'draft',
         renderRecord,
         draftBase64: result.clean,
-        draftStyle: dofOn ? 'editorial_dof' : 'standard',
+        draftStyle: styleName,
         // ?heroDebug=1 (admin): the image the server actually submitted, after resizing and compression. Without the
         // server copy it falls back to the crop as the page cut it, before any server processing.
         sentCropBase64: result.submitted ? result.submitted.base64 : cropBase64,
@@ -6628,10 +6703,16 @@ function refineAndRetryHeroShot(roomId, shotId) {
     aiBox: shot.framing.aiCapture,
     nativeWarnPx: _heroAdminFlagValue ? HeroFraming.DIAG.nativeWidthPx : 0,
     confirmLabel: 'Generate new draft (1 credit)',
-    styleChoice: _heroAdminFlagValue ? { value: shot.draftStyle || shot.photoStyle || 'standard', recommended: shot.recommended_photographic_style === 'editorial_dof' } : null,
-    onConfirm: (box, style) => {
+    styleChoice: _heroAdminFlagValue ? { value: heroStyleValue(shot.draftStyle || shot.photoStyle), recommended: shot.recommended_photographic_style || null, subject: shot.featuredSubject || '' } : null,
+    onConfirm: (box, style, subject) => {
       const next = { ...shot, framing: { ...shot.framing } };
       if (style) next.photoStyle = style;
+      if (_heroAdminFlagValue && typeof subject === 'string') next.featuredSubject = subject.trim();
+      if (_heroAdminFlagValue) { // administrator drafts are kept: this one gets its own number
+        const held = SESSION.rooms.find(r => r.id === roomId)?.heroDetailShots || {};
+        next.id = Math.max(0, ...Object.keys(held).map(Number)) + 1;
+        next.treatmentOf = shot.treatmentOf || shot.id;
+      }
       setHeroUserCapture(next, box);
       generateDraftCollage(roomId, shot.sourceClean, [next]);
     },
@@ -6689,7 +6770,7 @@ function openHeroShotPreview(roomId, shotId) {
   if (shot.sentCropBase64 && (_heroAdminFlagValue || new URLSearchParams(location.search).get('heroDebug') === '1')) {
     const dbg = document.createElement('div');
     dbg.style.cssText = 'font-size:0.72rem;color:#555;text-align:center;max-width:92vw;';
-    const styleLabel = shot.draftStyle === 'editorial_dof' ? 'Editorial Depth of Field' : 'Standard';
+    const styleLabel = heroStyleLabel(shot.draftStyle);
     const rec = shot.renderRecord || null;
     const dim = d => d ? d.w + '×' + d.h : '?';
     const subLabel = rec && rec.submittedToRenderer ? 'Submitted to the renderer ' + dim(rec.submittedToRenderer) : (shot.sentCropNote || 'Crop sent to the model:');
@@ -6716,6 +6797,56 @@ function openHeroShotPreview(roomId, shotId) {
       dbg.appendChild(btn);
     }
     panel.appendChild(dbg);
+
+    // Phase 2 (administrator): every treatment rendered from this same source crop, kept side by side.
+    const myHash = rec && rec.sourceCrop ? rec.sourceCrop.hash : null;
+    const group = myHash ? Object.keys(room.heroDetailShots).filter(id => {
+      const g = room.heroDetailShots[id];
+      return g && g.draftBase64 && g.renderRecord && g.renderRecord.sourceCrop && g.renderRecord.sourceCrop.hash === myHash;
+    }) : [];
+    if (group.length > 1) {
+      const strip = document.createElement('div');
+      strip.style.cssText = 'font-size:0.72rem;color:#555;text-align:center;max-width:92vw;';
+      strip.innerHTML = '<b>Same source crop, ' + group.length + ' drafts</b> (' + heroEsc(myHash.slice(0, 12)) + ')<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:4px;"></div>';
+      const row = strip.lastChild;
+      group.forEach(id => {
+        const g = room.heroDetailShots[id];
+        const cell = document.createElement('div');
+        cell.style.cssText = 'cursor:pointer;' + (String(id) === String(shotId) ? 'outline:2px solid #2a6bab;' : '');
+        cell.innerHTML = heroStyleLabel(g.draftStyle) + '<br><img style="max-width:26vw;max-height:16vh;border:1px solid #ccc;border-radius:3px;" src="data:image/jpeg;base64,' + g.draftBase64 + '">';
+        cell.onclick = () => { if (String(id) !== String(shotId)) goTo(id); };
+        row.appendChild(cell);
+      });
+      const all = document.createElement('button');
+      all.className = 'btn btn-outline btn-sm';
+      all.style.cssText = 'display:block;margin:6px auto 0;';
+      all.textContent = 'Download all treatment records (JSON)';
+      all.onclick = () => {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([JSON.stringify(group.map(id => room.heroDetailShots[id].renderRecord), null, 2)], { type: 'application/json' }));
+        a.download = 'Hero-treatments-' + String(shot.name || 'shot').replace(/[^A-Za-z0-9]+/g, '-') + '-' + myHash.slice(0, 8) + '.json';
+        a.click();
+      };
+      strip.appendChild(all);
+      panel.appendChild(strip);
+    }
+    // Render the styles this crop has not been rendered in yet, from the same source crop (never from a generated Hero Shot).
+    const have = new Set((group.length ? group : [String(shotId)]).map(id => heroStyleValue((room.heroDetailShots[id] || {}).draftStyle)));
+    const missing = HERO_STYLE_KEYS.filter(k => !have.has(k));
+    if (_heroAdminFlagValue && !isFinal && shot.sourceClean && shot.framing && missing.length) {
+      const more = document.createElement('button');
+      more.className = 'btn btn-outline btn-sm';
+      more.style.cssText = 'display:block;margin:6px auto 0;';
+      more.textContent = 'Render the other styles from this crop (' + missing.map(heroStyleLabel).join(', ') + ')';
+      more.onclick = () => {
+        if (!overlay.isConnected) return;
+        document.body.removeChild(overlay);
+        const { draftBase64, finalBase64, validation, error, status, renderRecord, sentCropBase64, sentCropNote, draftStyle, ...base } = shot;
+        let nextId = Math.max(0, ...Object.keys(room.heroDetailShots).map(Number));
+        generateDraftCollage(roomId, shot.sourceClean, missing.map(k => ({ ...base, framing: { ...shot.framing }, id: ++nextId, photoStyle: k, treatmentOf: shot.treatmentOf || shot.id })));
+      };
+      panel.appendChild(more);
+    }
   }
 
   if (!isFinal) {
@@ -6728,7 +6859,7 @@ function openHeroShotPreview(roomId, shotId) {
 
   const info = document.createElement('div');
   info.style.cssText = 'font-size:0.78rem;color:var(--muted);text-align:center;max-width:500px;';
-  info.textContent = `${shot.name} — ${(shot.camera_technique||{}).composition || ''}` + ((shot.draftStyle || shot.photoStyle) === 'editorial_dof' ? ' — Editorial Depth of Field' : '');
+  info.textContent = `${shot.name} — ${(shot.camera_technique||{}).composition || ''}` + (heroStyleValue(shot.draftStyle || shot.photoStyle) !== 'standard' ? ' — ' + heroStyleLabel(shot.draftStyle || shot.photoStyle) : '');
   panel.appendChild(info);
 
   if (!isFinal && shot.validation) {

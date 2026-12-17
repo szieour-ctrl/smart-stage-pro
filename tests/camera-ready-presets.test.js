@@ -73,7 +73,8 @@ test("Administrator experiment: header-free prompt only for the platform admin; 
   assert.match(so, /const heroExperiment = kind === "hero" && isPlatformAdmin\(userId\);/);
   assert.match(so, /stagingPrompt: heroExperiment \? prompt : withTvRule\(prompt, kind\)/);
   assert.doesNotMatch(so, /heroMinimal|HERO_MINIMAL/);
-  assert.doesNotMatch(html, /heroPrompt\b/);
+  // Phase 2: the page may READ the exact outgoing prompt the server returns to the administrator, but never builds or sends one.
+  assert.doesNotMatch(html, /heroPrompt\s*:/);
 });
 
 test("Selector button and dialog read Preview & Refine Composition", () => {
@@ -136,11 +137,11 @@ test("administrator's detection runs in the background (26 s cap), subscribers s
 });
 
 test("Hero preview: draft style shown with the submitted image, Previous/Next, redraft offers the style choice", () => {
-  assert.match(html, /draftStyle: dofOn \? 'editorial_dof' : 'standard'/);
+  assert.match(html, /draftStyle: styleName,/);
   assert.match(html, /Draft style: ' \+ styleLabel/);
   assert.match(html, /function heroPreviewIds\(roomId\)/);
   assert.match(html, /'← Previous'[\s\S]*'Next →'/);
   assert.match(html, /e\.key === 'ArrowLeft'/);
   assert.match(html, /Refine & Redraft \(1 credit\)/);
-  assert.match(html, /styleChoice: _heroAdminFlagValue \? \{ value: shot\.draftStyle/);
+  assert.match(html, /styleChoice: _heroAdminFlagValue \? \{ value: heroStyleValue\(shot\.draftStyle/);
 });

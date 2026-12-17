@@ -142,8 +142,11 @@ function callClaudeVision(imageBase64, mimeType, apiKey, size, pixels, styleAdvi
           shape + "The application frames each shot as a 3:2 LANDSCAPE photograph around subject_bbox, from the same viewpoint. A tall or very wide subject_bbox forces a wide frame in which the subject looks small, so box the part that identifies the subject (for a sliding door to a yard, the glass and the view through it, not floor-to-ceiling wall around it).\n\n") +
           (styleAdvice ? (
           "PHOTOGRAPHIC STYLE ADVICE — judge from the actual photo and how its areas relate in depth, not from the room type:\n" +
-          '- recommended_style: "editorial_dof" only when the featured area is a clear furniture grouping or zone that separates naturally from what lies beyond it (for example a dining set with a living area and a view behind it). Otherwise "standard". Wide whole-room shots, and close-ups of a single fixture or object, are "standard".\n' +
-          "- primary_focal_area: the complete featured area to keep sharp, in a few words.\n" +
+          '- recommended_style: one of "standard", "editorial_dof" or "fixture_macro". These are guidelines; the actual subject, its visibility, the composition and the spatial separation in the photo decide.\n' +
+          "  Open-plan overview, window wall, built-in cabinetry: standard.\n" +
+          "  Living room seating arrangement, dining table and chairs, kitchen island: editorial_dof (only when the featured area separates naturally from what lies beyond it).\n" +
+          "  Individual pendant light, faucet and hardware, ceiling fan, chandelier, fireplace surround detail, appliance detail, decorative centerpiece: fixture_macro.\n" +
+          "- primary_focal_area: the complete featured area to keep sharp, in a few words. For fixture_macro it must name the complete fixture including its visible components (for a ceiling fan: the fan, its blades, light bowl and pull chain; for a fireplace surround: the surround, firebox and mantel).\n" +
           "- secondary_background: what lies beyond it that could be gently soft, in a few words.\n" +
           "- recommendation_reason: one short sentence.\n" +
           "Keep primary_focal_area and secondary_background short, factual and limited to objects already visible in the photograph.\n\n"
@@ -173,7 +176,7 @@ function callClaudeVision(imageBase64, mimeType, apiKey, size, pixels, styleAdvi
               '      "focal_point": { "x": <0-1>, "y": <0-1> },\n') +
           (v2 ? '      "subject_fill": <0-1>,\n' : "") +
           (styleAdvice ? (
-          '      "recommended_style": "editorial_dof" | "standard",\n' +
+          '      "recommended_style": "standard" | "editorial_dof" | "fixture_macro",\n' +
           '      "primary_focal_area": "<few words>",\n' +
           '      "secondary_background": "<few words>",\n' +
           '      "recommendation_reason": "<one short sentence>",\n'

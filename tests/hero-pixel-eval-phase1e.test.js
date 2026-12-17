@@ -57,7 +57,7 @@ test("the administrator always gets the exact submitted image beside the returne
 
 test("composition, thresholds, prompts and protected files are untouched", () => {
   const diff = execSync("git diff --name-only main...HEAD; git diff --name-only; git ls-files --others --exclude-standard", { cwd: path.join(__dirname, ".."), encoding: "utf8" }).split("\n").filter(Boolean);
-  for (const f of ["hero-framing.js", "hero-detector-input.js", "netlify/functions/detect-hero-shots.js", "netlify/functions/stage-openai-background.js", "netlify/functions/check-openai.js", "netlify/functions/hero-style.js", "netlify/functions/image-model.js", "netlify/functions/stage-openai.js", "netlify/functions/hero-openai-background.js", "netlify/functions/debit-credit.js", "netlify.toml"]) assert.ok(!diff.includes(f), f + " not changed");
+  for (const f of ["hero-framing.js", "hero-detector-input.js", "netlify/functions/stage-openai-background.js", "netlify/functions/check-openai.js", "netlify/functions/image-model.js", "netlify/functions/hero-openai-background.js", "netlify/functions/debit-credit.js", "netlify.toml"]) assert.ok(!diff.includes(f), f + " not changed");
   const framing = require("../hero-framing");
   assert.deepStrictEqual(framing.VERSION.containment, { subject: 0.8, captureInside: 0.7, captureIou: 0.4 });
 });

@@ -84,7 +84,8 @@
 .hs-box.dim{opacity:.3}
 .hs-badge{position:absolute;top:-14px;left:-14px;min-width:28px;height:28px;border-radius:50%;background:#fff;color:#1f2420;font-weight:700;font-size:.85rem;display:flex;align-items:center;justify-content:center;border:2px solid #1f2420;line-height:1}
 .hs-box.sel .hs-badge{background:#f0b429}
-.hs-count{display:flex;justify-content:space-between;align-items:center;font-weight:700;margin:6px 0}
+.hs-count{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0 14px;font-weight:700;margin:6px 0}
+.hs-count>span:last-child{display:flex;flex-wrap:wrap;gap:0 10px}
 .hs-row{margin-bottom:10px}
 .hs-row .top{display:flex;gap:8px;align-items:stretch}
 .hs-row .pick{flex:1;min-width:0;display:flex;align-items:center;gap:10px;min-height:56px;border:2px solid #d9d2c4;border-radius:12px;background:#fff;padding:6px 12px;cursor:pointer;text-align:left;font-size:1rem;font-weight:600;color:#1f2420;font-family:inherit;line-height:1.25}
@@ -92,7 +93,7 @@
 .hs-row .pick[aria-checked=true]{background:#faf4e8;border-color:#7a5a1c}
 .hs-row .pick .n{min-width:30px;height:30px;border-radius:8px;border:2px solid #d9d2c4;display:flex;align-items:center;justify-content:center;font-weight:700;flex-shrink:0}
 .hs-row .pick[aria-checked=true] .n{background:#e3c27d;border-color:#e3c27d}
-.hs-row .adj{flex:0 0 auto;margin-left:auto;min-width:44px;min-height:56px;border:2px solid #cfc7b6;border-radius:12px;background:#fff;color:#5c4210;font-weight:700;font-size:.9rem;line-height:1.15;cursor:pointer;font-family:inherit;padding:0 14px;text-align:center}
+.hs-row .adj{flex:0 0 auto;align-self:center;margin-left:auto;min-width:44px;min-height:56px;border:2px solid #cfc7b6;border-radius:12px;background:#fff;color:#5c4210;font-weight:700;font-size:.9rem;line-height:1.15;cursor:pointer;font-family:inherit;padding:0 14px;text-align:center}
 @media(max-width:480px){.hs-row .adj{font-size:.8rem;padding:0 10px;max-width:96px}}
 .hs-row .meta{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;margin:4px 4px 0 14px;font-size:.85rem;color:#555;line-height:1.35}
 .hs-rec{display:inline-block;background:#1f2420;color:#fff;font-weight:700;font-size:.74rem;letter-spacing:.02em;border-radius:999px;padding:3px 10px}
@@ -472,7 +473,7 @@
     const soonest = gs.map(g => Date.parse(g.expiresAt)).filter(Boolean).sort((a, b) => a - b)[0];
     const finals = gs.filter(g => Object.values(g.entryIds).some(id => recoveredRoom.heroDetailShots[id].finalPurchased)).length;
     const el = document.createElement('div'); el.id = 'hs-recovered'; el.className = 'hs-bar'; el.setAttribute('role', 'region'); el.setAttribute('aria-label', 'Hero Shots from your earlier session');
-    el.style.cssText += ';position:fixed;left:12px;right:12px;bottom:12px;max-width:560px;margin:0 auto;z-index:9000;box-shadow:0 6px 24px rgba(0,0,0,.18)';
+    el.style.cssText += ';position:fixed;left:12px;right:12px;bottom:84px;max-width:560px;margin:0 auto;z-index:9000;box-shadow:0 6px 24px rgba(0,0,0,.18)';
     el.innerHTML = '<span style="flex:1;min-width:180px"><b>Hero Shots from your earlier session</b><br>' + gs.length + (gs.length === 1 ? ' composition' : ' compositions') + (finals ? ' \u00b7 ' + finals + ' with a purchased final' : '') + (soonest ? ' \u00b7 available until ' + esc(fmtDate(soonest)) : '') + '</span>' +
       '<button type="button" class="hs-btn primary" id="hs-rec-open" style="min-height:44px">View</button><button type="button" class="hs-btn" id="hs-rec-x" aria-label="Hide this notice" style="min-height:44px;min-width:44px">\u00d7</button>';
     el.querySelector('#hs-rec-open').onclick = () => { el.remove(); openGallery(RECOVERED_ROOM, gs[0].id); };
@@ -483,7 +484,7 @@
   // ═══ 4. Your drafts: navigate by composition, choose a style, buy a finished photograph per draft ═══
   function groupsOf(roomId) { return Object.values((room(roomId) || {}).heroGroups || {}).filter(g => !g.hidden); }
   function entry(roomId, id) { return (room(roomId).heroDetailShots || {})[id]; }
-  function delivered(roomId, g) { return STYLES.filter(st => { const e = entry(roomId, g.entryIds[st]); return e && (e.draftBase64 || e.finalBase64); }); }
+  function delivered(roomId, g) { return STYLES.filter(st => { const e = entry(roomId, g.entryIds[st]); return e && (e.draftBase64 || e.finalBase64 || e.recoveredFinal); }); }
 
   let galleryRefresh = null;
   function refresh() { if (galleryRefresh && document.getElementById('hs-gallery')) galleryRefresh(); }
@@ -512,18 +513,19 @@
       const e = style ? entry(roomId, g.entryIds[style]) : null;
       const isFinal = !!(e && e.status === 'final' && e.finalBase64);
       const recFinal = !!(e && e.recoveredFinal && !isFinal);
-      const img = e ? (isFinal ? e.finalBase64 : e.draftBase64) : null;
+      const img = e ? (isFinal ? e.finalBase64 : (e.draftBase64 || (e.recoveredFinal && e.recoveredFinal.viewUrl) || null)) : null;
+      const imgSrc = (v) => /^https:/.test(v || '') ? v : 'data:image/jpeg;base64,' + v;
       const missing = STYLES.filter(st => !have.includes(st));
       let html = '';
       html += '<div class="hs-nav"><button type="button" class="hs-btn" id="hs-prev"' + (gi === 0 ? ' disabled' : '') + '>\u2039 Previous</button><div class="mid">Shot ' + (gi + 1) + ' of ' + list.length + '</div><button type="button" class="hs-btn" id="hs-next"' + (gi === list.length - 1 ? ' disabled' : '') + '>Next \u203a</button></div>';
       if (img) {
-        html += '<div class="hs-stage" id="hs-stage"><div class="hs-tag">' + ((isFinal || recFinal) ? (isFinal ? 'FINAL' : 'DRAFT \u00b7 FINAL PURCHASED') : 'DRAFT') + '</div><button type="button" class="hs-fs" id="hs-fs">Full screen</button><img alt="' + esc(g.name) + ', ' + esc(LABEL[style]) + (isFinal ? ' final' : ' draft') + '" src="data:image/jpeg;base64,' + img + '"></div>';
+        html += '<div class="hs-stage" id="hs-stage"><div class="hs-tag">' + ((isFinal || recFinal) ? (isFinal ? 'FINAL' : 'DRAFT \u00b7 FINAL PURCHASED') : 'DRAFT') + '</div><button type="button" class="hs-fs" id="hs-fs">Full screen</button><img alt="' + esc(g.name) + ', ' + esc(LABEL[style]) + (isFinal ? ' final' : ' draft') + '" src="' + esc(imgSrc(img)) + '"></div>';
         if (g.expiresAt) html += '<div class="hs-exp">Saved until ' + esc(fmtDate(g.expiresAt)) + (e && e.finalPurchased ? ' \u00b7 your purchased final stays available' : '') + '</div>';
         html += '<h3 class="hs-h3">Choose a draft</h3><div role="radiogroup" aria-label="Draft styles">';
         STYLES.forEach(st => {
           const ok = have.includes(st), en = ok ? entry(roomId, g.entryIds[st]) : null, sel = st === style;
           const sub = !ok ? 'Unavailable' : (sel ? 'Selected' + (st === g.recommended ? ' \u00b7 AI recommended' : '') : (st === g.recommended ? 'View draft \u00b7 AI recommended' : 'View draft')) + (en && en.status === 'final' ? ' \u00b7 Final purchased' : '');
-          html += '<button type="button" class="hs-opt" role="radio" data-style="' + st + '" aria-checked="' + sel + '"' + (ok ? '' : ' aria-disabled="true"') + '><span class="th">' + (ok ? '<img alt="" src="data:image/jpeg;base64,' + (en.finalBase64 || en.draftBase64) + '">' : '\u2013') + '</span><span><b>' + LABEL[st] + '</b><span class="s">' + sub + '</span></span></button>';
+          html += '<button type="button" class="hs-opt" role="radio" data-style="' + st + '" aria-checked="' + sel + '"' + (ok ? '' : ' aria-disabled="true"') + '><span class="th">' + (ok ? '<img alt="" src="' + esc(imgSrc(en.finalBase64 || en.draftBase64 || (en.recoveredFinal && en.recoveredFinal.viewUrl))) + '">' : '\u2013') + '</span><span><b>' + LABEL[st] + '</b><span class="s">' + sub + '</span></span></button>';
         });
         html += '</div>';
       } else {

@@ -1,35 +1,39 @@
-// hero-order.js — Hero Shot orders, owned by the server (Dec 17, 2026 UX release).
-//   POST { action: "reserve",    pricingVersion, requestKey, kind, crops:[{cropKey,cropVersion}] }  reserves 1 credit per crop
-//   POST { action: "settle",     cropId }                                                          charges or releases that crop, once
-//   POST { action: "final",      draftId }                                                         1 credit per finished photograph (free if already paid)
-//   POST { action: "final_fail", draftId }  /  { action: "final_done", draftId }                   a failed upscale restores its credit
-// The user comes from the signed-in token, never from the body. Administrators keep their own pricing and do not use this path.
+// hero-order.js — Hero Shot orders, owned by the server (Dec 17, 2026 UX release, revision 2).
+//   POST { action: "reserve", pricingVersion, requestKey, kind, crops:[{cropKey,cropVersion,meta}] }  reserves 1 credit per crop
+//   POST { action: "settle",  cropId }         charges (at least 2 distinct styles delivered) or restores that crop's credit, once
+//   POST { action: "recover" }                 everything the signed-in user can reopen: drafts kept 7 days, purchased finals, signed links
+//   POST { action: "image",   cropId, style }  one saved draft (or "source") as base64, only for its owner
+//   POST { action: "final",   draftId }        1 credit per finished photograph; free if that draft's final was already bought
+//   POST { action: "final_upload", draftId }   signed upload links for a delivered final;  { action: "final_stored", draftId } records it
+// Delivery of a draft is recorded by the render function and delivery of a final by the upscale function; the browser can report neither
+// and cannot ask for a refund. The user comes from the signed-in token, never from the body. Administrators keep their own pricing.
 "use strict";
-const https = require("https");
 const { rpc } = require("./lib/hero-orders-db");
+const { authUser, getJson } = require("./lib/hero-auth");
+const store = require("./lib/hero-store");
 const { heroOrderRequest, HERO_MIN_DRAFTS_TO_CHARGE, HERO_JOB_DEADLINE_SECONDS } = require("./lib/hero-credit-rules");
 const { spendAccess } = require("./debit-credit");
 
-const SUPABASE_URL = process.env.SUPABASE_URL, SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const reply = (statusCode, obj) => ({ statusCode, headers: { "Content-Type": "application/json" }, body: JSON.stringify(obj) });
+const DRAFT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:(standard|editorial_dof|fixture_macro)$/;
+const unavailable = () => reply(503, { error: "Credits are temporarily unavailable. Nothing was charged.", code: "HERO_AUTH_UNAVAILABLE" });
 
-function getJson(pathAndQuery, bearer) {
-  return new Promise((resolve) => {
-    const url = new URL(SUPABASE_URL + pathAndQuery);
-    const lib = url.protocol === "http:" ? require("http") : https;
-    const req = lib.request({ hostname: url.hostname, port: url.port || undefined, path: url.pathname + url.search, method: "GET",
-      headers: { apikey: SERVICE_KEY, Authorization: "Bearer " + (bearer || SERVICE_KEY) } }, (res) => {
-      let d = ""; res.on("data", c => d += c);
-      res.on("end", () => { try { resolve({ status: res.statusCode, body: JSON.parse(d) }); } catch { resolve({ status: res.statusCode, body: null }); } });
-    });
-    req.on("error", () => resolve({ status: 0, body: null })); req.end();
-  });
-}
-async function authUser(event) {
-  const h = event.headers && (event.headers.authorization || event.headers.Authorization);
-  if (!h || !h.startsWith("Bearer ")) return null;
-  const r = await getJson("/auth/v1/user", h.split(" ")[1]);
-  return r.status === 200 && r.body && r.body.id ? r.body : null;
+async function signAll(userId, crops) {
+  for (const c of crops) {
+    try {
+      c.sourceUrl = c.sourceKey && store.ownedBy(userId, c.sourceKey) ? await store.signedGet(c.sourceKey, 3600) : null;
+      for (const j of c.jobs) { j.hasDraft = !!(j.draftKey && store.ownedBy(userId, j.draftKey)); delete j.draftKey; }
+      for (const f of c.finals) {
+        f.hasFinal = !!(f.finalKey && store.ownedBy(userId, f.finalKey));
+        f.finalUrl = f.hasFinal ? await store.signedGet(f.finalKey, 3600) : null;
+        f.downloadUrl = f.hasFinal ? await store.signedGet(f.finalKey, 3600, "hero-shot-final.jpg") : null;
+        f.cleanUrl = f.finalCleanKey && store.ownedBy(userId, f.finalCleanKey) ? await store.signedGet(f.finalCleanKey, 3600) : null;
+        delete f.finalKey; delete f.finalCleanKey;
+      }
+      delete c.sourceKey;
+    } catch (e) { c.signError = true; }
+  }
+  return crops;
 }
 
 exports.handler = async (event) => {
@@ -57,18 +61,53 @@ exports.handler = async (event) => {
     return reply(200, { ...d, charged: !d.duplicate, cost: req.crops.length, minDrafts: HERO_MIN_DRAFTS_TO_CHARGE });
   }
   if (action === "settle") {
-    if (!body.cropId) return reply(400, { error: "Missing cropId" });
+    if (!/^[0-9a-f-]{36}$/.test(String(body.cropId || ""))) return reply(400, { error: "Missing cropId" });
     const r = await rpc("hero_settle_crop", { p_user: user.id, p_crop: body.cropId, p_min_drafts: HERO_MIN_DRAFTS_TO_CHARGE, p_deadline_seconds: HERO_JOB_DEADLINE_SECONDS });
     if (!r.ok) return reply(503, { error: "Settlement is pending; your credit is safe.", code: "HERO_SETTLE_PENDING" });
     return reply(r.data.ok ? 200 : 404, r.data);
   }
-  if (action === "final" || action === "final_fail" || action === "final_done") {
-    const draftId = String(body.draftId || "").replace(/[^A-Za-z0-9_:.-]/g, "").slice(0, 80);
-    if (!draftId) return reply(400, { error: "Missing draftId" });
-    const fn = action === "final" ? "hero_final_begin" : action === "final_fail" ? "hero_final_fail" : "hero_final_done";
-    const r = await rpc(fn, { p_user: user.id, p_draft: draftId });
-    if (!r.ok) return reply(503, { error: "Credits are temporarily unavailable. Nothing was charged.", code: "HERO_AUTH_UNAVAILABLE" });
-    return reply(r.data.ok ? 200 : (r.data.code === "NO_CREDITS" ? 402 : 400), r.data);
+  if (action === "recover") {
+    // Anything left open and past its deadline is settled now, so what the subscriber sees matches the ledger.
+    const first = await rpc("hero_recover", { p_user: user.id });
+    if (!first.ok) return reply(503, { error: "Your Hero Shots are temporarily unavailable. Nothing is lost.", code: "HERO_AUTH_UNAVAILABLE" });
+    let crops = first.data || [];
+    const open = crops.filter(c => c.state === "reserved");
+    for (const c of open) await rpc("hero_settle_crop", { p_user: user.id, p_crop: c.cropId, p_min_drafts: HERO_MIN_DRAFTS_TO_CHARGE, p_deadline_seconds: HERO_JOB_DEADLINE_SECONDS });
+    if (open.length) { const again = await rpc("hero_recover", { p_user: user.id }); if (again.ok) crops = again.data || []; }
+    return reply(200, { crops: await signAll(user.id, crops), minDrafts: HERO_MIN_DRAFTS_TO_CHARGE, balance: (await rpc("hero_balance", { p_user: user.id })).data });
   }
+  if (action === "image") {
+    if (!/^[0-9a-f-]{36}$/.test(String(body.cropId || ""))) return reply(400, { error: "Missing cropId" });
+    const r = await rpc("hero_recover", { p_user: user.id });
+    if (!r.ok) return unavailable();
+    const c = (r.data || []).find(x => x.cropId === body.cropId);
+    if (!c) return reply(404, { error: "This draft is no longer available.", code: "HERO_DRAFT_UNAVAILABLE" });
+    const key = body.style === "source" ? c.sourceKey : (c.jobs.find(j => j.style === body.style && j.status === "done") || {}).draftKey;
+    if (!key || !store.ownedBy(user.id, key)) return reply(404, { error: "This draft is no longer available.", code: "HERO_DRAFT_UNAVAILABLE" });
+    try { return reply(200, { base64: (await store.get(key)).toString("base64") }); } catch { return reply(503, { error: "Could not load this draft. Please try again.", code: "HERO_AUTH_UNAVAILABLE" }); }
+  }
+  if (action === "final") {
+    const draftId = String(body.draftId || "");
+    if (!DRAFT_ID.test(draftId)) return reply(400, { error: "This draft is not available.", code: "HERO_DRAFT_UNAVAILABLE" });
+    const r = await rpc("hero_final_begin", { p_user: user.id, p_draft: draftId });
+    if (!r.ok) return unavailable();
+    return reply(r.data.ok ? 200 : (r.data.code === "NO_CREDITS" ? 402 : r.data.code === "HERO_DRAFT_UNAVAILABLE" ? 410 : 400), r.data);
+  }
+  if (action === "final_upload" || action === "final_stored") {
+    const draftId = String(body.draftId || "");
+    if (!DRAFT_ID.test(draftId)) return reply(400, { error: "This draft is not available.", code: "HERO_DRAFT_UNAVAILABLE" });
+    const a = await rpc("hero_final_authorize", { p_user: user.id, p_draft: draftId });
+    if (!a.ok) return unavailable();
+    if (!a.data || a.data.state !== "delivered") return reply(409, { error: "This final has not been delivered yet.", code: "HERO_FINAL_NOT_DELIVERED" });
+    const fk = store.finalKey(user.id, draftId, false), ck = store.finalKey(user.id, draftId, true);
+    if (action === "final_stored") {
+      if (!(await store.exists(fk))) return reply(409, { error: "The photograph was not uploaded.", code: "HERO_FINAL_NOT_UPLOADED" });
+      const r = await rpc("hero_final_store", { p_user: user.id, p_draft: draftId, p_final: fk, p_clean: ck });
+      return r.ok ? reply(200, r.data) : unavailable();
+    }
+    try { return reply(200, { finalUrl: await store.signedPut(fk, 900), cleanUrl: await store.signedPut(ck, 900) }); } catch { return reply(503, { error: "Storage is temporarily unavailable.", code: "HERO_AUTH_UNAVAILABLE" }); }
+  }
+  // The browser cannot mark a final delivered or ask for a refund: the upscale function reports the real result from the server.
+  if (action === "final_done" || action === "final_fail") return reply(400, { error: "Delivery is recorded by the server.", code: "HERO_SERVER_RECORDED" });
   return reply(400, { error: "Unknown action" });
 };

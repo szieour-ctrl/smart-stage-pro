@@ -14,10 +14,25 @@ const { imageSettingsFor } = require("./lib/image-model");
 const { rpc: heroRpc } = require("./lib/hero-orders-db");
 const { heroFailureCause } = require("./lib/hero-credit-rules");
 
+// Delivery means SAVED (Dec 17, 2026): a subscriber's draft is written to private storage before the job is reported as done, so the
+// credit decision rests on a stored draft and the draft can be reopened after a refresh, a closed browser or a new sign-in.
+async function saveHeroDraft(jobId, stagedBase64, sourceBase64) {
+  const info = await heroRpc("hero_job_info", { p_job: jobId });
+  if (!info.ok || !info.data) return null; // not an order job (administrator tools): nothing to save
+  const { userId, cropId, style } = info.data;
+  const heroStore = require("./lib/hero-store");
+  const key = heroStore.draftKey(userId, cropId, style);
+  try {
+    await heroStore.put(key, Buffer.from(stagedBase64, "base64"));
+    if (sourceBase64) { const sk = heroStore.sourceKey(userId, cropId); await heroStore.put(sk, Buffer.from(sourceBase64, "base64")); await heroRpc("hero_crop_source", { p_crop: cropId, p_key: sk }); }
+  } catch (e) { throw new Error("Draft save failed: " + String(e.message || e).slice(0, 120)); }
+  return key;
+}
+
 // Tells the order whether this render ended in a saved draft. Retried, because delivery decides the credit. Never throws.
-async function reportHeroJob(jobId, status, cause) {
+async function reportHeroJob(jobId, status, cause, key) {
   for (let i = 0; i < 3; i++) {
-    const r = await heroRpc("hero_job_mark", { p_job: jobId, p_status: status, p_cause: cause || null });
+    const r = await heroRpc("hero_job_mark", { p_job: jobId, p_status: status, p_cause: cause || null, p_key: key || null });
     if (r.ok) return;
     await new Promise(res => setTimeout(res, 400 * (i + 1)));
   }
@@ -170,7 +185,7 @@ exports.handler = async (event) => {
   const openAIKey = process.env.OPENAI_API_KEY;
   const siteID    = process.env.SZREG_SITE_ID || process.env.NETLIFY_SITE_ID;
   const token     = process.env.NETLIFY_ACCESS_TOKEN;
-  let jobId;
+  let jobId, heroSource = null;
   const startedAtMs = Date.now();
   let meta = { userId: null, authed: false, kind: null, projectId: null, imageKey: null, quality: null };
   let usage = null;
@@ -178,6 +193,7 @@ exports.handler = async (event) => {
   try {
     const { jobId: jId, imageBase64, mimeType, stagingPrompt, quality, userId, authed, kind, projectId, imageKey, heroComplexity, heroExperiment } = JSON.parse(event.body);
     jobId = jId;
+    heroSource = imageBase64;
     meta = { userId: userId || null, authed: !!authed, kind: kind || null, projectId: projectId || null, imageKey: imageKey || null, quality: quality || "low" };
     settings = imageSettingsFor({ kind: meta.kind, userId: meta.userId, authed: meta.authed, internal: internalKeyOk(event), complexityOverride: heroComplexity });
     // The experimental prompt is honored only for the platform admin, by the same rule that picks the admin model.
@@ -224,10 +240,12 @@ exports.handler = async (event) => {
       console.warn(`Job ${jobId}: could not read returned image dimensions —`, metaErr.message);
     }
 
+    // A subscriber's draft is saved privately first: it is delivered only once it is stored (see saveHeroDraft).
+    const savedKey = meta.kind === "hero" && meta.userId ? await saveHeroDraft(jobId, stagedBase64, heroSource) : null;
     // Store result via SDK — no presigned URL expiry issues
     await store.setJSON(jobId, { status: "done", stagedBase64 });
     console.log(`Job ${jobId}: stored in Blobs`);
-    await reportHeroJob(jobId, "done", null); // the draft is saved: this is delivery
+    await reportHeroJob(jobId, "done", null, savedKey); // the draft is saved: this is delivery
 
     // Record the call (best effort — never affects the job).
     const d = (usage && usage.input_tokens_details) || {};
@@ -257,3 +275,5 @@ exports.handler = async (event) => {
     }
   }
 };
+
+exports.saveHeroDraft = saveHeroDraft; // exported for tests

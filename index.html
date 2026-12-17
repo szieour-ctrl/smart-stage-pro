@@ -7069,7 +7069,7 @@ function openHeroShotPreview(roomId, shotId) {
 // ── Stage 2: per-shot Generate Final — pure Sharp upscale of the existing draft, ──
 // no second GPT Image 2 call, exactly mirroring generateFinal()'s pattern.
 async function generateHeroShotFinal(roomId, shotId, qualityChoice) {
-  const room = SESSION.rooms.find(r => r.id === roomId);
+  const room = SESSION.rooms.find(r => r.id === roomId) || (typeof HeroSub !== 'undefined' ? HeroSub.roomFor(roomId) : null); // roomFor also resolves drafts recovered from an earlier session
   const shot = room?.heroDetailShots?.[shotId];
   if (!shot?.draftBase64) return;
 
@@ -7105,6 +7105,7 @@ async function _generateHeroShotFinalInner(roomId, shotId, qualityChoice, room, 
     if (!deb.ok) {
       if (debitData.code === 'NO_CREDITS') { showOverageModal(debitData.balance ?? 0, creditCost); return; }
       if (debitData.code === 'NO_SUB') { showToast('No active subscription — please subscribe to continue.', 'error'); return; }
+      if (debitData.code === 'HERO_DRAFT_UNAVAILABLE') { showToast('This draft has expired and is no longer stored. Nothing was charged.', 'error'); return; }
       showToast('Credit check failed — please try again.', 'error');
       return;
     }
@@ -7115,13 +7116,17 @@ async function _generateHeroShotFinalInner(roomId, shotId, qualityChoice, room, 
 
   try {
     const scaleFactor = scaleMap[quality] || 4;
+    // Subscribers: the server reads the stored draft itself, reports delivery or failure itself, and restores the credit itself.
+    // The browser sends only the draft id; it cannot mark a final delivered or ask for a refund.
     const upRes = await fetch('/.netlify/functions/upscale-image', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ imageBase64: shot.draftBase64, mimeType: 'image/jpeg', scaleFactor }),
+      headers: heroSubFinal ? authJsonHeaders() : { 'Content-Type': 'application/json' },
+      body: JSON.stringify(heroSubFinal ? { heroFinal: { draftId: draftUid }, mimeType: 'image/jpeg', scaleFactor } : { imageBase64: shot.draftBase64, mimeType: 'image/jpeg', scaleFactor }),
     });
-    const upData = await upRes.json();
-    if (!upRes.ok || !upData.upscaledBase64) throw new Error(upData.error || 'Upscale failed');
+    const upData = await upRes.json().catch(() => ({}));
+    if (!upRes.ok || !upData.upscaledBase64) {
+      const e = new Error(upData.error || 'Upscale failed'); e.refunded = !!upData.refunded || upData.code === 'HERO_FINAL_REFUNDED'; e.code = upData.code; throw e;
+    }
 
     // Same badge logic as the main Generate Final flow — hero shots are
     // their own AI-generated final deliverable (see compliance fix note
@@ -7164,7 +7169,7 @@ async function _generateHeroShotFinalInner(roomId, shotId, qualityChoice, room, 
       showToast('⚠ No property project active — this hero shot will not attach to a compliance page. Search for a property first.', 'error');
     }
 
-    if (heroSubFinal) HeroSub.post('final_done', { draftId: draftUid }).catch(() => {});
+    if (heroSubFinal) heroStoreFinal(draftUid, badgedHeroBase64, upData.upscaledBase64); // private copy so the purchased final survives a refresh; never blocks delivery
     room.heroDetailShots[shotId] = {
       ...shot,
       status: 'final',
@@ -7189,10 +7194,21 @@ async function _generateHeroShotFinalInner(roomId, shotId, qualityChoice, room, 
   } catch (err) {
     room.heroDetailShots[shotId] = { ...shot, status: 'error', error: err.message };
     renderRoomQueue();
-    let restored = false;
-    if (heroSubFinal) { const f = await HeroSub.post('final_fail', { draftId: draftUid }).catch(() => null); restored = !!(f && f.ok && f.data.refunded); }
-    showToast(`${shot.name} error: ` + err.message + (heroSubFinal ? (restored ? ' Your credit was restored. Your draft is safe; you can try again.' : ' Your draft is safe.') : ''), 'error');
+    const restored = !!err.refunded;
+    const msg = err.code === 'HERO_DRAFT_UNAVAILABLE' ? 'This draft is no longer stored.' : err.message;
+    showToast(`${shot.name} error: ` + msg + (heroSubFinal ? (restored ? ' Your credit was restored. Your draft is safe; you can try again.' : ' If you were charged, the credit is restored automatically. Your draft is safe.') : ''), 'error');
   }
+}
+// Uploads the badged final and its clean twin to private storage through server-signed links, then asks the server to record them.
+// A failure here changes nothing the subscriber paid for: the final is already on screen and billed once.
+async function heroStoreFinal(draftId, badgedBase64, cleanBase64) {
+  try {
+    const up = await HeroSub.post('final_upload', { draftId });
+    if (!up.ok || !up.data.finalUrl) return;
+    const put = (url, b64) => fetch(url, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: Uint8Array.from(atob(b64), c => c.charCodeAt(0)) });
+    const [a, b] = await Promise.all([put(up.data.finalUrl, badgedBase64), put(up.data.cleanUrl, cleanBase64)]);
+    if (a.ok && b.ok) await HeroSub.post('final_stored', { draftId });
+  } catch (e) { console.warn('hero final store skipped:', e.message); }
 }
 async function heroSubBuyFinal(roomId, entryId) { return generateHeroShotFinal(roomId, entryId, 'mls'); }
 
@@ -7475,7 +7491,7 @@ function renderCinematicAssetPanel(roomId) {
 }
 
 function downloadHeroDetailShot(roomId, shotId) {
-  const room = SESSION.rooms.find(r => r.id === roomId);
+  const room = SESSION.rooms.find(r => r.id === roomId) || (typeof HeroSub !== 'undefined' ? HeroSub.roomFor(roomId) : null);
   const shot = room?.heroDetailShots?.[shotId];
   if (!shot?.finalBase64) { showToast('Generate a Final first — drafts cannot be downloaded.', 'error'); return; }
   const a = document.createElement('a');
@@ -10420,6 +10436,7 @@ async function showMainApp(user, userRec) {
   await updateHeaderForUser(user, userRec);
   showStep('step-property');
   scrubAutofilledAddress();
+  if (typeof HeroSub !== 'undefined') HeroSub.recover({ quiet: true }).catch(() => {}); // Hero Shot drafts from an earlier visit
 }
 
 function hideAppUI() {

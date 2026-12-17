@@ -3,7 +3,7 @@
 const http = require("http"), { execFileSync } = require("child_process");
 function startShim({ db, users }) {
   const q = (sql) => execFileSync("psql", ["-q", "-t", "-A", "-d", db, "-v", "ON_ERROR_STOP=1", "-c", sql], { encoding: "utf8" }).trim();
-  const lit = (v) => "'" + String(typeof v === "object" ? JSON.stringify(v) : v).replace(/'/g, "''") + "'";
+  const lit = (v) => "'" + String(Array.isArray(v) && v.every(x => typeof x === "string") ? "{" + v.join(",") + "}" : typeof v === "object" ? JSON.stringify(v) : v).replace(/'/g, "''") + "'";
   const server = http.createServer((req, res) => {
     let body = ""; req.on("data", c => body += c); req.on("end", () => {
       const send = (code, obj) => { res.writeHead(code, { "Content-Type": "application/json" }); res.end(JSON.stringify(obj)); };

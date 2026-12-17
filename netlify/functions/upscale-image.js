@@ -4,6 +4,22 @@
 // Output: upscaledBase64
 
 const sharp = require("sharp");
+const { authUser } = require("./lib/hero-auth");
+const { rpc } = require("./lib/hero-orders-db");
+const heroStore = require("./lib/hero-store");
+
+// Dec 17, 2026 — Hero Shot finals. When the request names a purchased final ({ heroFinal: { draftId } }) the SERVER decides everything:
+// the signed-in user must own a purchase that stands, the source bytes are the draft the server saved (never what the page sends), and the
+// result (success or failure) is recorded in the order before the browser is answered. A success that arrives after the purchase was
+// already refunded is not accepted and the image is withheld, so a restored credit and a completed final never coexist.
+async function reportFinal(userId, draftId, ok) {
+  for (let i = 0; i < 3; i++) {
+    const r = await rpc("hero_final_report", { p_user: userId, p_draft: draftId, p_ok: ok });
+    if (r.ok) return r.data;
+    await new Promise(res => setTimeout(res, 300 * (i + 1)));
+  }
+  return null;
+}
 
 // SECONDARY MITIGATION (Sam's 502/OOM report — see the memory=3008
 // override in netlify.toml for the primary fix): Sharp/libvips keeps an
@@ -21,12 +37,26 @@ exports.handler = async (event) => {
   if (event.httpMethod !== "POST") return { statusCode: 405, body: "Method Not Allowed" };
   const headers = {
     "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
     "Content-Type": "application/json",
   };
 
+  let hero = null; // { userId, draftId } for a Hero Shot final
   try {
-    const { imageBase64, mimeType, scaleFactor } = JSON.parse(event.body);
+    const parsed = JSON.parse(event.body);
+    const { scaleFactor } = parsed;
+    let imageBase64 = parsed.imageBase64;
+    if (parsed.heroFinal && parsed.heroFinal.draftId) {
+      const user = await authUser(event);
+      if (!user) return { statusCode: 401, headers, body: JSON.stringify({ error: "Unauthorized", code: "UNAUTHORIZED" }) };
+      const draftId = String(parsed.heroFinal.draftId);
+      const a = await rpc("hero_final_authorize", { p_user: user.id, p_draft: draftId });
+      if (!a.ok) return { statusCode: 503, headers, body: JSON.stringify({ error: "Finals are paused for a moment. Please try again.", code: "HERO_AUTH_UNAVAILABLE" }) };
+      if (!a.data || !a.data.ok) return { statusCode: 402, headers, body: JSON.stringify({ error: "Buy this final first.", code: "HERO_NOT_PAID" }) };
+      if (!a.data.draftKey || !heroStore.ownedBy(user.id, a.data.draftKey)) return { statusCode: 410, headers, body: JSON.stringify({ error: "This draft is no longer stored. Your purchased final stays available.", code: "HERO_DRAFT_UNAVAILABLE" }) };
+      hero = { userId: user.id, draftId, repeat: a.data.state === "delivered" };
+      imageBase64 = (await heroStore.get(a.data.draftKey)).toString("base64");
+    }
     if (!imageBase64) return { statusCode: 400, headers, body: JSON.stringify({ error: "Missing imageBase64" }) };
 
     // FIX (this session — real render evidence: an ultra-wide-lens interior
@@ -123,6 +153,11 @@ exports.handler = async (event) => {
     const upscaledBase64 = upscaledBuffer.toString("base64");
     console.log(`Upscale complete: ${newWidth}x${newHeight} quality=${quality} ${Math.round(upscaledBase64.length/1024)}KB`);
 
+    if (hero) {
+      const rep = await reportFinal(hero.userId, hero.draftId, true);
+      if (!rep) { await new Promise(r => setTimeout(r, 0)); return { statusCode: 503, headers, body: JSON.stringify({ error: "We couldn't confirm your final. If you were charged, the credit is restored automatically.", code: "HERO_AUTH_UNAVAILABLE" }) }; }
+      if (!rep.accepted) return { statusCode: 409, headers, body: JSON.stringify({ error: "This final was already restored to your credits. Buy it again to continue.", code: "HERO_FINAL_REFUNDED" }) };
+    }
     return {
       statusCode: 200,
       headers,
@@ -131,6 +166,10 @@ exports.handler = async (event) => {
 
   } catch (err) {
     console.error("upscale-image error:", err.message);
+    if (hero) {
+      const rep = await reportFinal(hero.userId, hero.draftId, false);
+      return { statusCode: 500, headers, body: JSON.stringify({ error: err.message, refunded: !!(rep && rep.refunded) }) };
+    }
     return { statusCode: 500, headers, body: JSON.stringify({ error: err.message }) };
   }
 };

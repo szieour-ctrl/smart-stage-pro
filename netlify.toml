@@ -8,6 +8,12 @@
 [functions]
   node_bundler = "esbuild"
 
+# Dec 17, 2026: Hero Shot reconciliation. Restores or charges reservations nobody settled, refunds finals that were never delivered, and
+# deletes drafts past their 7-day retention. Runs without any subscriber action.
+[functions."hero-reconcile"]
+  schedule = "*/5 * * * *"
+  timeout = 26
+
 # Oct 16, 2026: Marketing Profile save hit the default 10s limit once on first use
 # (HTTP 504, row still written). Headroom plus the per-step timing logs in the
 # function will show which step is slow.

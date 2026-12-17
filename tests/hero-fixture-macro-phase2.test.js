@@ -193,8 +193,8 @@ test("Refine offers all three styles with a featured-subject field and passes it
 
 test("nothing outside the Phase 2 scope changed", () => {
   const diff = execSync("git diff --name-only main...HEAD; git diff --name-only; git ls-files --others --exclude-standard", { cwd: path.join(__dirname, ".."), encoding: "utf8" }).split("\n").filter(Boolean);
-  for (const f of ["hero-framing.js", "hero-detector-input.js", "netlify/functions/stage-openai-background.js", "netlify/functions/check-openai.js", "netlify.toml"]) assert.ok(!diff.includes(f), f + " not changed");
-  // Dec 17, 2026: the subscriber release adds files on purpose; the scope guard keeps only the protected files above.
+  for (const f of ["hero-framing.js", "hero-detector-input.js", "netlify/functions/stage-openai-background.js", "netlify/functions/check-openai.js"]) assert.ok(!diff.includes(f), f + " not changed");
+  // Dec 17, 2026: netlify.toml now carries the reviewed hero-reconcile schedule (checked in hero-reconcile.test.js); the subscriber release adds files on purpose; the scope guard keeps only the protected files above.
   const framing = require("../hero-framing");
   assert.deepStrictEqual(framing.VERSION.containment, { subject: 0.8, captureInside: 0.7, captureIou: 0.4 });
 });

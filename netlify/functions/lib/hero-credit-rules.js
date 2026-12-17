@@ -1,20 +1,38 @@
 // lib/hero-credit-rules.js — Hero Shot pricing and order rules (Dec 17, 2026 UX release; supersedes the flat 3-credit batch).
 //   One credit per selected composition ("crop"), reserved up front. Each crop is authorised for the three styles plus one bounded recovery.
-//   A crop is charged when at least HERO_MIN_DRAFTS_TO_CHARGE drafts were delivered; otherwise its credit is released automatically.
+//   A crop is charged when at least HERO_MIN_DRAFTS_TO_CHARGE distinct styles were delivered; otherwise its credit is released automatically.
 //   A new paid iteration of a crop is a new order of one crop (1 credit, three styles again).  A finished photograph is 1 credit per draft.
 // The accounting itself lives in Postgres (supabase/migrations/20261217_hero_orders.sql). Nothing here trusts a price from the page.
 "use strict";
 
-const HERO_PRICING_VERSION = "2026-12-17b";   // a page that sends another version is told to refresh before anything is charged
+const HERO_PRICING_VERSION = "2026-12-17c";   // a page that sends another version is told to refresh before anything is charged
 const HERO_MAX_SELECTION = 4;
 const HERO_CROP_COST = 1;
 const HERO_FINAL_COST = 1;
-// SIGN-OFF ITEM (credit policy is Sam's): how many delivered drafts earn a crop's one-credit charge. The mockups say 1 ("if any draft is
-// delivered"); Sam confirmed 2 of 3. Change this one number and the checkout wording follows (heroTerms below and the page constant).
-const HERO_MIN_DRAFTS_TO_CHARGE = 1;
+// Credit policy (Sam, Dec 17, 2026): a composition is charged only when at least TWO DISTINCT photographic styles were delivered
+// (saved, server-confirmed). Fewer than two after the permitted recovery attempts and the credit is restored automatically. Any draft
+// that did deliver stays available to buy. The page mirrors this number (hero-sub.js MIN_DRAFTS) only to word the checkout terms.
+const HERO_MIN_DRAFTS_TO_CHARGE = 2;
+const HERO_RETENTION_DAYS = 7;                  // drafts are kept at least this long (the migration sets expires_at the same way)
+const HERO_ABANDON_SECONDS = 20 * 60;           // a reservation nobody settled by then is settled by the scheduled reconciler
+const HERO_FINAL_DEADLINE_SECONDS = 10 * 60;    // a final that the upscale function never reported as delivered is refunded after this
 const HERO_JOB_DEADLINE_SECONDS = 6 * 60;      // the render function's real limit plus margin; later results are marked late and never billed
 const HERO_STYLES = ["standard", "editorial_dof", "fixture_macro"];
 const HERO_REASONS = new Set(["hero_shot_draft_batch", "hero_shot_redraft", "hero_shot_final"]); // the pre-order reasons a cached page may still send
+
+// What is remembered about a composition so it can be shown again after a refresh: a name, where it sits in the photo, which style
+// the AI recommended. Whitelisted and bounded; nothing here affects what is charged.
+function heroMeta(m) {
+  const o = {}; if (!m || typeof m !== "object") return o;
+  const str = (v, n) => String(v == null ? "" : v).replace(/[\u0000-\u001f<>]/g, " ").slice(0, n);
+  const num = (v) => { v = Number(v); return Number.isFinite(v) ? Math.max(0, Math.min(1, Math.round(v * 10000) / 10000)) : null; };
+  if (m.name) o.name = str(m.name, 80); if (m.roomName) o.roomName = str(m.roomName, 80); if (m.category) o.category = str(m.category, 60); if (m.reason) o.reason = str(m.reason, 240);
+  if (HERO_STYLES.includes(m.recommended)) o.recommended = m.recommended;
+  if (m.capture && typeof m.capture === "object") { const c = { x: num(m.capture.x), y: num(m.capture.y), w: num(m.capture.w), h: num(m.capture.h) }; if (Object.values(c).every(v => v !== null)) o.capture = c; }
+  if (m.iteration === true) o.iteration = true;
+  if (m.correctedOnly === true) o.correctedOnly = true;   // decides which disclosure badge a recovered final gets
+  return o;
+}
 
 // Validates what the page asked to buy. Returns { crops } or { error, code }.
 function heroOrderRequest(body) {
@@ -23,7 +41,7 @@ function heroOrderRequest(body) {
   const crops = Array.isArray(body.crops) ? body.crops : [];
   if (crops.length < 1 || crops.length > HERO_MAX_SELECTION)
     return { code: "HERO_BATCH_LIMIT", error: `Select between 1 and ${HERO_MAX_SELECTION} Hero Shots.` };
-  const clean = crops.map(c => ({ cropKey: String((c && c.cropKey) || "").slice(0, 80), cropVersion: String((c && c.cropVersion) || "").slice(0, 80) }));
+  const clean = crops.map(c => ({ cropKey: String((c && c.cropKey) || "").slice(0, 80), cropVersion: String((c && c.cropVersion) || "").slice(0, 80), meta: heroMeta(c && c.meta) }));
   if (clean.some(c => !c.cropKey || !c.cropVersion)) return { code: "HERO_STALE", error: "Refresh the page and select your Hero Shots again." };
   if (new Set(clean.map(c => c.cropKey)).size !== clean.length) return { code: "HERO_BATCH_LIMIT", error: "Each Hero Shot can be selected only once." };
   const kind = body.kind === "iteration" ? "iteration" : "draft";
@@ -48,9 +66,8 @@ function heroFailureCause(message, status) {
 function heroRetrySafe(cause) { return cause === "service_unavailable" || cause === "timeout" || cause === "save_failed"; }
 
 function heroTerms() {
-  return HERO_MIN_DRAFTS_TO_CHARGE <= 1
-    ? ["1 credit per crop if any draft is delivered.", "A missing style gets one retry when possible.", "No drafts delivered? We restore the credit."]
-    : [`1 credit per crop if at least ${HERO_MIN_DRAFTS_TO_CHARGE} drafts are delivered.`, "A missing style gets one retry when possible.", `Fewer than ${HERO_MIN_DRAFTS_TO_CHARGE} delivered? We restore the credit.`];
+  return [`1 credit per crop when at least ${HERO_MIN_DRAFTS_TO_CHARGE} different styles are delivered.`, "A missing style gets one retry when possible.",
+    `Fewer than ${HERO_MIN_DRAFTS_TO_CHARGE} delivered? We restore the credit automatically. Any draft that did arrive stays available to buy.`];
 }
 
-module.exports = { HERO_PRICING_VERSION, HERO_MAX_SELECTION, HERO_CROP_COST, HERO_FINAL_COST, HERO_MIN_DRAFTS_TO_CHARGE, HERO_JOB_DEADLINE_SECONDS, HERO_STYLES, HERO_REASONS, heroOrderRequest, heroFailureCause, heroRetrySafe, heroTerms };
+module.exports = { heroMeta, HERO_PRICING_VERSION, HERO_MAX_SELECTION, HERO_CROP_COST, HERO_FINAL_COST, HERO_MIN_DRAFTS_TO_CHARGE, HERO_RETENTION_DAYS, HERO_ABANDON_SECONDS, HERO_FINAL_DEADLINE_SECONDS, HERO_JOB_DEADLINE_SECONDS, HERO_STYLES, HERO_REASONS, heroOrderRequest, heroFailureCause, heroRetrySafe, heroTerms };

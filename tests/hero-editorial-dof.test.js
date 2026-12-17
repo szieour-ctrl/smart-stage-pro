@@ -30,7 +30,7 @@ async function run({ user, ctx, dryRun }) {
       const res = new EventEmitter();
       res.headers = { 'content-range': '0-0/0' };
       // Dec 17, 2026: the paid-render check reads this user's Hero Shot debits. The test user has paid for a batch of four.
-      if (/^\/rest\/v1\/credit_ledger/.test(options.path)) { res.statusCode = 200; cb(res); res.emit('data', JSON.stringify([{ reason: 'hero_shot_draft_batch', description: 'hero:k|n=4', created_at: '2026-12-17T00:00:00Z' }])); res.emit('end'); return; }
+      if (/^\/rest\/v1\/rpc\//.test(options.path)) { res.statusCode = 200; cb(res); res.emit('data', JSON.stringify({ ok: true })); res.emit('end'); return; } // Dec 17, 2026: the order server authorises this render
       if (/^\/rest\/v1\//.test(options.path)) { res.statusCode = 200; cb(res); res.emit('end'); return; }
       const auth = options.path === "/auth/v1/user";
       res.statusCode = auth ? 200 : 202;
@@ -44,7 +44,7 @@ async function run({ user, ctx, dryRun }) {
   try {
     const image = await sharp({ create: { width: 900, height: 600, channels: 3, background: "#678" } }).jpeg().toBuffer();
     const out = await handler({ httpMethod: "POST", headers: { authorization: "Bearer t" }, body: JSON.stringify(
-      dryRun ? { dryRun: true, ctx } : { imageBase64: image.toString("base64"), mimeType: "image/jpeg", stagingPrompt: "Render the crop.", ctx }) });
+      dryRun ? { dryRun: true, ctx } : { imageBase64: image.toString("base64"), mimeType: "image/jpeg", stagingPrompt: "Render the crop.", ctx: Object.assign({ heroOrder: { cropId: "c1", attempt: 1 } }, ctx) }) });
     return { prompt: sent[0] && sent[0].stagingPrompt, body: JSON.parse(out.body) };
   } finally { https.request = real; }
 }

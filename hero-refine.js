@@ -75,10 +75,11 @@
     const q = s => overlay.querySelector(s);
     const nativeEl = q('.hr-native'), source = q('.hr-source'), frameEl = q('.hr-frame'), canvas = q('canvas'), range = q('input[type=range]');
     q('.hr-note').textContent = (opts.title ? opts.title + ' — ' : '') +
-      'drag to reposition, use a corner or zoom to resize. The viewpoint of the photo does not change. No credits are used here.';
+      'drag to reposition, use a corner or zoom to resize. The viewpoint of the photo does not change. ' + (opts.hintNote || 'No credits are used here.');
     img.alt = 'Staged photo';
     source.insertBefore(img, frameEl);
     q('[data-act=ok]').textContent = opts.confirmLabel || 'Use this framing';
+    if (opts.note) { const n = document.createElement('div'); n.className = 'hr-purchase-note'; n.style.cssText = 'font-size:.8rem;margin:6px 0;'; n.textContent = opts.note; q('.hr-btns').parentNode.insertBefore(n, q('.hr-btns')); }
     // Optional photographic style (admin trial). Choosing one starts nothing; it only travels with the framing.
     let style = opts.styleChoice ? opts.styleChoice.value || 'standard' : null;
     let subject = opts.styleChoice ? (opts.styleChoice.subject || '') : null;

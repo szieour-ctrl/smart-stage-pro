@@ -1,50 +1,56 @@
-// lib/hero-credit-rules.js — the subscriber Hero Shot pricing, enforced on the server (Dec 17, 2026, Sam's final release brief).
-//   Generate 1–4 selected drafts   3 credits per batch, flat
-//   Refine & Redraft               1 credit per redraft
-//   Generate Final                 1 credit per photograph
-// The page asks for these reasons, but the amount, the selection limit and duplicate protection are decided here, not by the page.
+// lib/hero-credit-rules.js — Hero Shot pricing and order rules (Dec 17, 2026 UX release; supersedes the flat 3-credit batch).
+//   One credit per selected composition ("crop"), reserved up front. Each crop is authorised for the three styles plus one bounded recovery.
+//   A crop is charged when at least HERO_MIN_DRAFTS_TO_CHARGE drafts were delivered; otherwise its credit is released automatically.
+//   A new paid iteration of a crop is a new order of one crop (1 credit, three styles again).  A finished photograph is 1 credit per draft.
+// The accounting itself lives in Postgres (supabase/migrations/20261217_hero_orders.sql). Nothing here trusts a price from the page.
 "use strict";
 
-const HERO_BATCH_COST = 3;
+const HERO_PRICING_VERSION = "2026-12-17b";   // a page that sends another version is told to refresh before anything is charged
 const HERO_MAX_SELECTION = 4;
-const HERO_REDRAFT_COST = 1;
+const HERO_CROP_COST = 1;
 const HERO_FINAL_COST = 1;
-const HERO_AUTH_WINDOW_MS = 3 * 60 * 60 * 1000; // a paid batch or redraft authorises renders for three hours
+// SIGN-OFF ITEM (credit policy is Sam's): how many delivered drafts earn a crop's one-credit charge. The mockups say 1 ("if any draft is
+// delivered"); Sam confirmed 2 of 3. Change this one number and the checkout wording follows (heroTerms below and the page constant).
+const HERO_MIN_DRAFTS_TO_CHARGE = 1;
+const HERO_JOB_DEADLINE_SECONDS = 6 * 60;      // the render function's real limit plus margin; later results are marked late and never billed
+const HERO_STYLES = ["standard", "editorial_dof", "fixture_macro"];
+const HERO_REASONS = new Set(["hero_shot_draft_batch", "hero_shot_redraft", "hero_shot_final"]); // the pre-order reasons a cached page may still send
 
-const HERO_REASONS = new Set(["hero_shot_draft_batch", "hero_shot_redraft", "hero_shot_final"]);
-
-// Returns { cost, renders } for a hero reason, or { error, code } when the request breaks a rule. Anything the page sent as `cost` is ignored.
-function heroChargeFor(reason, shotCount) {
-  if (reason === "hero_shot_draft_batch") {
-    if (shotCount === undefined || shotCount === null) return { cost: HERO_BATCH_COST, renders: HERO_MAX_SELECTION }; // an older page that did not say how many
-    const n = Number(shotCount);
-    if (!Number.isInteger(n) || n < 1 || n > HERO_MAX_SELECTION)
-      return { error: `Select between 1 and ${HERO_MAX_SELECTION} Hero Shots per batch.`, code: "HERO_BATCH_LIMIT" };
-    return { cost: HERO_BATCH_COST, renders: n };
-  }
-  if (reason === "hero_shot_redraft") return { cost: HERO_REDRAFT_COST, renders: 1 };
-  if (reason === "hero_shot_final") return { cost: HERO_FINAL_COST, renders: 0 };
-  return null;
+// Validates what the page asked to buy. Returns { crops } or { error, code }.
+function heroOrderRequest(body) {
+  if (!body || body.pricingVersion !== HERO_PRICING_VERSION)
+    return { code: "HERO_STALE", error: "Hero Shots pricing was updated. Refresh the page to continue." };
+  const crops = Array.isArray(body.crops) ? body.crops : [];
+  if (crops.length < 1 || crops.length > HERO_MAX_SELECTION)
+    return { code: "HERO_BATCH_LIMIT", error: `Select between 1 and ${HERO_MAX_SELECTION} Hero Shots.` };
+  const clean = crops.map(c => ({ cropKey: String((c && c.cropKey) || "").slice(0, 80), cropVersion: String((c && c.cropVersion) || "").slice(0, 80) }));
+  if (clean.some(c => !c.cropKey || !c.cropVersion)) return { code: "HERO_STALE", error: "Refresh the page and select your Hero Shots again." };
+  if (new Set(clean.map(c => c.cropKey)).size !== clean.length) return { code: "HERO_BATCH_LIMIT", error: "Each Hero Shot can be selected only once." };
+  const kind = body.kind === "iteration" ? "iteration" : "draft";
+  if (kind === "iteration" && clean.length !== 1) return { code: "HERO_BATCH_LIMIT", error: "A new iteration is one composition at a time." };
+  const key = String(body.requestKey || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
+  if (key.length < 8) return { code: "HERO_STALE", error: "Refresh the page to continue." };
+  return { crops: clean, kind, requestKey: key };
 }
 
-// The ledger `description` of a hero debit: a key the page made up for this one click (so a repeat of the same request is not charged
-// again) and the number of renders it paid for.
-function heroDescription(key, renders) {
-  return `hero:${String(key).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64)}|n=${renders}`;
+// Classifies why a render ended, from what the image service actually said. Unknown stays unknown: nothing is invented.
+function heroFailureCause(message, status) {
+  const m = String(message || "").toLowerCase();
+  const s = Number(status) || Number((/\berror (\d{3})\b/.exec(m) || [])[1]) || 0;
+  if (/oversized|too large|image_too_large|exceeds.*(size|dimension)|invalid.*image|unsupported image/.test(m) || s === 413) return "invalid_input";
+  if (/safety|policy|moderation|blocked|content_policy|violat/.test(m)) return "blocked";
+  if (s === 429 || /rate.?limit|too many requests/.test(m)) return "service_unavailable";
+  if (s >= 500 || /overloaded|temporar|unavailable|server_error|bad gateway|timed? ?out|econnreset|socket hang up/.test(m)) return /timed? ?out|timeout/.test(m) ? "timeout" : "service_unavailable";
+  if (/no image data|storage|blob|save/.test(m)) return "save_failed";
+  return "unknown";
 }
-function rendersPaidBy(row) {
-  if (row && row.reason === "hero_shot_redraft") return 1;
-  const m = /\|n=(\d+)/.exec((row && row.description) || "");
-  return m ? Math.min(HERO_MAX_SELECTION, parseInt(m[1], 10)) : HERO_MAX_SELECTION;
+// Only a confirmed temporary cause earns the one automatic recovery.
+function heroRetrySafe(cause) { return cause === "service_unavailable" || cause === "timeout" || cause === "save_failed"; }
+
+function heroTerms() {
+  return HERO_MIN_DRAFTS_TO_CHARGE <= 1
+    ? ["1 credit per crop if any draft is delivered.", "A missing style gets one retry when possible.", "No drafts delivered? We restore the credit."]
+    : [`1 credit per crop if at least ${HERO_MIN_DRAFTS_TO_CHARGE} drafts are delivered.`, "A missing style gets one retry when possible.", `Fewer than ${HERO_MIN_DRAFTS_TO_CHARGE} delivered? We restore the credit.`];
 }
 
-// Decide whether another Hero Shot render is paid for. rows: this user's hero draft debits in the authorisation window
-// (reason, description, created_at); used: Hero renders completed since the earliest of them.
-function heroRenderAllowed(rows, used) {
-  const paid = (rows || []).reduce((s, r) => s + rendersPaidBy(r), 0);
-  if (paid === 0) return { ok: false, code: "HERO_NOT_PAID", error: "Generate Hero Shots from the Hero Shot Selector to pay for drafts first." };
-  if (used >= paid) return { ok: false, code: "HERO_BATCH_LIMIT", error: `This batch is already complete (${paid} draft${paid === 1 ? "" : "s"} paid for).` };
-  return { ok: true, paid, used };
-}
-
-module.exports = { HERO_BATCH_COST, HERO_MAX_SELECTION, HERO_REDRAFT_COST, HERO_FINAL_COST, HERO_AUTH_WINDOW_MS, HERO_REASONS, heroChargeFor, heroDescription, rendersPaidBy, heroRenderAllowed };
+module.exports = { HERO_PRICING_VERSION, HERO_MAX_SELECTION, HERO_CROP_COST, HERO_FINAL_COST, HERO_MIN_DRAFTS_TO_CHARGE, HERO_JOB_DEADLINE_SECONDS, HERO_STYLES, HERO_REASONS, heroOrderRequest, heroFailureCause, heroRetrySafe, heroTerms };

@@ -32,7 +32,8 @@
 
 const https  = require('https');
 const crypto = require('crypto');
-const { HERO_REASONS, heroChargeFor, heroDescription } = require('./lib/hero-credit-rules');
+const { HERO_REASONS } = require('./lib/hero-credit-rules');
+const { isPlatformAdmin } = require('./lib/admin-check');
 
 const SUPABASE_URL    = process.env.SUPABASE_URL;
 const SERVICE_KEY     = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -158,15 +159,10 @@ exports.handler = async (event) => {
   // on the narrow refund path, isRefund: true with a reason ending in
   // '_refund_dispatch_failed'.
   let { userId, cost, reason, isRefund } = body;
-  // Hero Shot pricing is decided here: the page's `cost` is ignored for these reasons, the selection limit is enforced,
-  // and a repeat of the same request (double click, retry) is recognised by its key and never charged twice.
-  let heroDesc = null, heroKey = null;
-  if (!isRefund && HERO_REASONS.has(reason)) {
-    const charge = heroChargeFor(reason, body.shotCount);
-    if (charge.error) return { statusCode: 400, body: JSON.stringify({ error: charge.error, code: charge.code }) };
-    cost = charge.cost;
-    heroKey = body.requestKey ? String(body.requestKey) : null;
-    if (heroKey) heroDesc = heroDescription(heroKey, charge.renders);
+  // Hero Shots are bought through hero-order.js (one credit per composition, server-owned). A cached page that still sends the
+  // old reasons is told to refresh before anything is charged. Administrators keep their own pricing on this path.
+  if (!isRefund && HERO_REASONS.has(reason) && !isInternalCaller(event) && !isPlatformAdmin(userId)) {
+    return { statusCode: 409, body: JSON.stringify({ error: 'Hero Shots pricing was updated. Refresh the page to continue.', code: 'HERO_STALE' }) };
   }
   // cost is always given as a positive magnitude regardless of direction —
   // isRefund determines whether it's added or subtracted below. This keeps
@@ -221,18 +217,6 @@ exports.handler = async (event) => {
       if (!access.ok) return { statusCode: 402, body: JSON.stringify(access.body) };
     }
 
-    // A request this user already made (same key) is answered, not charged again.
-    if (heroDesc && !isRefund) {
-      const prefix = heroDesc.split('|')[0];
-      const dup = await sbRequest('GET',
-        `/rest/v1/credit_ledger?user_id=eq.${userId}&reason=eq.${reason}&description=like.${encodeURIComponent(prefix + '|*')}&limit=1&select=balance_after`
-      );
-      if (Array.isArray(dup.body) && dup.body.length) {
-        const bal = Array.isArray(ledgerRes.body) && ledgerRes.body.length ? ledgerRes.body[0].balance_after : dup.body[0].balance_after;
-        return { statusCode: 200, body: JSON.stringify({ balance: bal, cost, charged: false, duplicate: true, reason }) };
-      }
-    }
-
     // No ledger rows at all: only a legacy active subscriber could be in
     // that state (trial/package/subscription grants always write a row).
     const currentBalance = Array.isArray(ledgerRes.body) && ledgerRes.body.length > 0
@@ -283,7 +267,6 @@ exports.handler = async (event) => {
       type:          isRefund ? 'refund' : 'usage',
       reason:        reason || 'generate_final',
       team_id:       attributedTeamId,
-      ...(heroDesc ? { description: heroDesc } : {}),
     });
 
     if (insertRes.status !== 201) {
@@ -301,3 +284,4 @@ exports.handler = async (event) => {
     return { statusCode: 500, body: JSON.stringify({ error: err.message }) };
   }
 };
+exports.spendAccess = spendAccess;

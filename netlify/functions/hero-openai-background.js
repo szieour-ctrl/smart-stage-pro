@@ -11,6 +11,17 @@ const { getStore } = require("@netlify/blobs");
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SERVICE_KEY  = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const { imageSettingsFor } = require("./lib/image-model");
+const { rpc: heroRpc } = require("./lib/hero-orders-db");
+const { heroFailureCause } = require("./lib/hero-credit-rules");
+
+// Tells the order whether this render ended in a saved draft. Retried, because delivery decides the credit. Never throws.
+async function reportHeroJob(jobId, status, cause) {
+  for (let i = 0; i < 3; i++) {
+    const r = await heroRpc("hero_job_mark", { p_job: jobId, p_status: status, p_cause: cause || null });
+    if (r.ok) return;
+    await new Promise(res => setTimeout(res, 400 * (i + 1)));
+  }
+}
 
 // USD per 1M tokens — gpt-image-2 list prices (text in $5, image in $8, image out $30).
 // If prices or the model change, the token columns in staging_usage stay correct and
@@ -216,6 +227,7 @@ exports.handler = async (event) => {
     // Store result via SDK — no presigned URL expiry issues
     await store.setJSON(jobId, { status: "done", stagedBase64 });
     console.log(`Job ${jobId}: stored in Blobs`);
+    await reportHeroJob(jobId, "done", null); // the draft is saved: this is delivery
 
     // Record the call (best effort — never affects the job).
     const d = (usage && usage.input_tokens_details) || {};
@@ -232,8 +244,9 @@ exports.handler = async (event) => {
     console.error(`Job ${jobId} error:`, err.message);
     try {
       const store = getStore({ name: "staging-jobs", siteID, token });
-      await store.setJSON(jobId, { status: "error", error: err.message });
+      await store.setJSON(jobId, { status: "error", error: err.message, cause: heroFailureCause(err.message, err.status) });
     } catch(e) {}
+    if (jobId) await reportHeroJob(jobId, "failed", heroFailureCause(err.message, err.status));
     if (jobId) {
       await logUsage({
         job_id: jobId, user_id: meta.userId, authed: meta.authed, kind: meta.kind,

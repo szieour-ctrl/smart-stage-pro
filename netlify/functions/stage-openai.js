@@ -28,7 +28,8 @@ const sharp = require("sharp");
 const { withTvRule } = require("./lib/tv-screen-rule");
 const { STAGING_KINDS } = require("./lib/image-model");
 const { heroPromptFor } = require("./lib/hero-style");
-const { HERO_AUTH_WINDOW_MS, heroRenderAllowed } = require("./lib/hero-credit-rules");
+const { HERO_STYLES } = require("./lib/hero-credit-rules");
+const { rpc: heroRpc } = require("./lib/hero-orders-db");
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SERVICE_KEY  = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -202,14 +203,16 @@ function sbGetJson(path, extraHeaders) {
     req.end();
   });
 }
-async function heroPaidCheck(userId) {
-  const since = new Date(Date.now() - HERO_AUTH_WINDOW_MS).toISOString();
-  const rows = await sbGetJson(`credit_ledger?user_id=eq.${userId}&type=eq.usage&reason=in.(hero_shot_draft_batch,hero_shot_redraft)&created_at=gte.${encodeURIComponent(since)}&select=reason,description,created_at&order=created_at.asc`);
-  if (!Array.isArray(rows)) return null;
-  const used = rows.length ? await countUsage(`user_id=eq.${userId}&kind=eq.hero&created_at=gte.${encodeURIComponent(rows[0].created_at)}`) : 0;
-  if (used === null) return null;
-  const d = heroRenderAllowed(rows, used);
-  return d.ok ? null : d;
+// A subscriber's Hero render is authorised by the order the server holds for its composition: one job per style, one bounded recovery.
+// Nothing is inferred from other activity. If authorisation cannot be read, the render pauses and nothing is charged.
+async function heroAuthorize(userId, ho, style) {
+  if (!ho || !ho.cropId || ![1, 2].includes(Number(ho.attempt)))
+    return { statusCode: 402, code: "HERO_NOT_PAID", error: "Generate Hero Shots from the selector to pay for this composition first." };
+  const r = await heroRpc("hero_authorize_job", { p_user: userId, p_crop: ho.cropId, p_style: style, p_attempt: Number(ho.attempt) });
+  if (!r.ok) return { statusCode: 503, code: "HERO_AUTH_UNAVAILABLE", error: "Rendering is paused for a moment. Nothing was charged. Please try again." };
+  if (r.data && r.data.ok) return null;
+  const code = (r.data && r.data.code) || "HERO_NOT_PAID";
+  return { statusCode: code === "HERO_NOT_PAID" ? 402 : 429, code, error: (r.data && r.data.error) || "This render is not authorised." };
 }
 
 async function triggerBackground(payload, siteUrl) {
@@ -307,10 +310,12 @@ exports.handler = async (event) => {
       }
     }
 
-    // Subscribers' Hero Shot renders must be paid for (3-credit batch of up to 4, or a 1-credit redraft). Administrators and exempt users are not charged.
-    if (kind === "hero" && userId && !isPlatformAdmin(userId) && !EXEMPT_IDS.has(userId)) {
-      const denied = await heroPaidCheck(userId);
-      if (denied) return { statusCode: denied.code === "HERO_NOT_PAID" ? 402 : 429, headers, body: JSON.stringify({ error: denied.error, code: denied.code }) };
+    // Subscribers' Hero Shot renders must belong to a paid order. Administrators and exempt users are not charged.
+    const heroPaid = kind === "hero" && userId && !isPlatformAdmin(userId) && !EXEMPT_IDS.has(userId);
+    if (heroPaid) {
+      const askedStyle = ctx && HERO_STYLES.includes(ctx.heroStyle) ? ctx.heroStyle : "standard"; // the style actually rendered is the style authorised
+      const denied = await heroAuthorize(userId, ctx && ctx.heroOrder, askedStyle);
+      if (denied) return { statusCode: denied.statusCode, headers, body: JSON.stringify({ error: denied.error, code: denied.code }) };
     }
 
     // Always use Netlify subdomain for function-to-function calls —
@@ -319,6 +324,11 @@ exports.handler = async (event) => {
     console.log(`Using trigger URL base: ${siteUrl}`);
 
     const jobId = "oai-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
+
+    if (heroPaid) { // tie this render to its authorised job so the render function can report delivery to the order
+      const ho = ctx.heroOrder, st = ctx && HERO_STYLES.includes(ctx.heroStyle) ? ctx.heroStyle : "standard";
+      await heroRpc("hero_job_attach", { p_user: userId, p_crop: ho.cropId, p_style: st, p_attempt: Number(ho.attempt), p_job: jobId });
+    }
 
     const staging = STAGING_KINDS.has(kind);
     // Administrator experiment (Dec 15, 2026, Sam's Hero Shot spec). For the platform admin only, a Hero Shot sends the

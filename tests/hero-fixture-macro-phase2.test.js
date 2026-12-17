@@ -34,7 +34,7 @@ async function run({ user, ctx }) {
       const res = new EventEmitter();
       res.headers = { 'content-range': '0-0/0' };
       // Dec 17, 2026: the paid-render check reads this user's Hero Shot debits. The test user has paid for a batch of four.
-      if (/^\/rest\/v1\/credit_ledger/.test(options.path)) { res.statusCode = 200; cb(res); res.emit('data', JSON.stringify([{ reason: 'hero_shot_draft_batch', description: 'hero:k|n=4', created_at: '2026-12-17T00:00:00Z' }])); res.emit('end'); return; }
+      if (/^\/rest\/v1\/rpc\//.test(options.path)) { res.statusCode = 200; cb(res); res.emit('data', JSON.stringify({ ok: true })); res.emit('end'); return; } // Dec 17, 2026: the order server authorises this render
       if (/^\/rest\/v1\//.test(options.path)) { res.statusCode = 200; cb(res); res.emit('end'); return; }
       const auth = options.path === "/auth/v1/user";
       res.statusCode = auth ? 200 : 202;
@@ -48,7 +48,7 @@ async function run({ user, ctx }) {
   try {
     const image = await sharp({ create: { width: 900, height: 600, channels: 3, background: "#678" } }).jpeg().toBuffer();
     const out = await handler({ httpMethod: "POST", headers: { authorization: "Bearer t" }, body: JSON.stringify(
-      { imageBase64: image.toString("base64"), mimeType: "image/jpeg", stagingPrompt: "Render the crop.", ctx }) });
+      { imageBase64: image.toString("base64"), mimeType: "image/jpeg", stagingPrompt: "Render the crop.", ctx: Object.assign({ heroOrder: { cropId: "c1", attempt: 1 } }, ctx) }) });
     return { prompt: sent[0] && sent[0].stagingPrompt, body: JSON.parse(out.body) };
   } finally { https.request = real; }
 }
@@ -178,7 +178,7 @@ test("evaluation JSON keeps every earlier field and adds the Phase 2 ones", () =
   for (const k of ["selectedStyle: styleName", "visionRecommendedStyle:", "primaryFocalArea: shot.primary_focal_area", "secondaryBackground: shot.secondary_background",
     "featuredSubjectTyped:", "focalDescriptionSent:", "outgoingPrompt: result.heroPrompt", "sourceCrop: { hash: cropId ? cropId.hash : null, algorithm: 'sha256'"]) assert.ok(html.includes(k), k);
   assert.match(html, /const \{ jobId, inputDim, submitted, heroPrompt \} = await startRes\.json\(\);/);
-  assert.match(html, /return \{ watermarked, clean: result\.stagedBase64, inputDim, submitted, heroPrompt \};/);
+  assert.match(html, /return \{ watermarked, clean: result\.stagedBase64, inputDim, submitted, heroPrompt, jobId \};/);
   assert.match(html, /crypto\.subtle\.digest\('SHA-256', bytes\)/);
   assert.match(html, /Download all treatment records \(JSON\)/);
 });

@@ -145,9 +145,9 @@ test('refine dialog and validation cannot spend credits or generate', () => {
   assert.doesNotMatch(check, /debit-credit|callStageAPI|generateDraftCollage/);
 });
 
-test('credit accounting (Dec 17, 2026): 3 per draft batch, 1 per redraft, 1 per final, each requested once', () => {
+test('credit accounting: administrator legacy pricing is 1 per batch, 1 per redraft, 1 per final, each requested once; subscribers use server-held orders (Dec 17, 2026)', () => {
   assert.strictEqual((html.match(/reason: 'hero_shot_final'/g) || []).length, 1);
-  assert.match(html, /const HERO_MAX_SELECTION = 4, HERO_BATCH_CREDITS = 3, HERO_REDRAFT_CREDITS = 1, HERO_FINAL_CREDITS = 1;/);
+  assert.match(html, /const HERO_MAX_SELECTION = 4, HERO_BATCH_CREDITS = 1, HERO_REDRAFT_CREDITS = 1, HERO_FINAL_CREDITS = 1;/);
   assert.match(html, /reason: redraft \? 'hero_shot_redraft' : 'hero_shot_draft_batch'/);
   assert.strictEqual((html.match(/'hero_shot_draft_batch'/g) || []).length, 1);
 });

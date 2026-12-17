@@ -409,7 +409,8 @@ body{font-family:'DM Sans',sans-serif;background:var(--cream);color:var(--ink);m
 <script src="/ssp-public-config.js"></script>  <!-- Supabase config per deployment (Nov 5, 2026) -->
 <script src="/hero-detector-input.js"></script>  <!-- Hero Shot detector image sizing (Vision limits) -->
 <script src="/hero-framing.js"></script>  <!-- Hero Shot composition geometry -->
-<script src="/hero-refine.js"></script>   <!-- Hero Shot "Refine Composition" dialog -->
+<script src="/hero-refine.js"></script>
+<script src="/hero-sub.js"></script>   <!-- Hero Shots: subscriber selector, free style examples, order flow, drafts view (Dec 17, 2026) -->   <!-- Hero Shot "Refine Composition" dialog -->
 <script src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js"></script>
 <script>
 // MOBILE DEBUG CONSOLE (added this session) — lets Sam see real console.log/
@@ -4977,7 +4978,7 @@ async function callStageAPI(imageBase64, mimeType, prompt, quality, ctx) {
     const d = await startRes.json().catch(() => ({}));
     // Plain-language messages for the two expected rejections (login expired / draft limit).
     if (d.code === 'UNAUTHORIZED' || d.code === 'DRAFT_LIMIT') { const e = new Error(d.error); e.code = d.code; throw e; }
-    throw new Error('Staging failed to start: ' + (d.error || startRes.status));
+    const startErr = new Error('Staging failed to start: ' + (d.error || startRes.status)); startErr.code = d.code; startErr.httpStatus = startRes.status; throw startErr;
   }
   const { jobId, inputDim, submitted, heroPrompt } = await startRes.json();
   if (!jobId) throw new Error('No jobId returned from staging dispatcher');
@@ -4997,16 +4998,16 @@ async function callStageAPI(imageBase64, mimeType, prompt, quality, ctx) {
         if (!result.stagedBase64) throw new Error('No image in completed job');
         const watermarked = await applyDraftWatermark(result.stagedBase64);
         // Return object with both — clean for Generate Final, watermarked for display
-        return { watermarked, clean: result.stagedBase64, inputDim, submitted, heroPrompt };
+        return { watermarked, clean: result.stagedBase64, inputDim, submitted, heroPrompt, jobId };
       }
-      if (result.status === 'error') throw new Error('Staging error: ' + (result.error || 'unknown'));
+      if (result.status === 'error') { const je = new Error('Staging error: ' + (result.error || 'unknown')); je.heroCause = result.cause || null; je.jobId = jobId; throw je; }
       // status === 'pending' — keep polling
     } catch(err) {
       if (err.message.startsWith('Staging error:')) throw err;
       // network blip — keep polling
     }
   }
-  throw new Error('Staging timed out after 4 minutes — please try again.');
+  const te = new Error('Staging timed out after 4 minutes — please try again.'); te.heroCause = 'timeout'; te.jobId = jobId; throw te;
 }
 
 // ── Declutter room analysis (Sonnet vision) — background + poll pattern ────────
@@ -5920,7 +5921,9 @@ function heroAdminFlag() {
 // Phase 2 (administrator only): the three photographic treatments. Standard stays the default.
 const HERO_STYLE_KEYS = ['standard', 'editorial_dof', 'fixture_macro'];
 // Subscriber Hero Shot pricing (Dec 17, 2026). The server decides the amounts and enforces the limit; these are for display and for the request.
-const HERO_MAX_SELECTION = 4, HERO_BATCH_CREDITS = 3, HERO_REDRAFT_CREDITS = 1, HERO_FINAL_CREDITS = 1;
+// Administrators keep their own pricing on the older tools (1 credit per batch, 1 per redraft, 1 per final). Subscribers use hero-sub.js:
+// one credit per composition, owned by the server (hero-order.js).
+const HERO_MAX_SELECTION = 4, HERO_BATCH_CREDITS = 1, HERO_REDRAFT_CREDITS = 1, HERO_FINAL_CREDITS = 1;
 const HERO_STYLE_INFO = {
   standard: { label: 'Standard', desc: 'Natural photographic clarity throughout the image.' },
   editorial_dof: { label: 'Editorial Depth of Field', desc: 'Keep the featured area sharp with subtle, progressive background softness.' },
@@ -6405,6 +6408,7 @@ function openHeroStylePreview(startStyle) {
 
 function renderHeroShotMapUI(roomId, sourceClean, detection) {
   const shots = detection.shots;
+  if (!_heroAdminFlagValue) return HeroSub.openSelector(roomId, sourceClean, detection); // Dec 17, 2026: the subscriber selector (hero-sub.js)
 
   const overlay = document.createElement('div');
   overlay.id = 'cag-heromap-overlay';
@@ -6457,7 +6461,7 @@ function renderHeroShotMapUI(roomId, sourceClean, detection) {
     <div style="font-size:0.75rem;color:var(--muted);margin-top:2px;">${detection.room_type || ''}</div>
     ${_heroAdminFlagValue && shots[0] && shots[0].evalInfo ? `<div style="font-size:0.7rem;color:#555;margin-top:2px;">Detector: ${shots[0].evalInfo.detector.used}${shots[0].evalInfo.detector.requested !== shots[0].evalInfo.detector.used ? ' (requested ' + shots[0].evalInfo.detector.requested + ')' : ''} · image ${shots[0].evalInfo.detector.imageSent ? shots[0].evalInfo.detector.imageSent.w + '×' + shots[0].evalInfo.detector.imageSent.h : '?'} · prompt ${shots[0].evalInfo.detector.prompt}</div>` : ''}
     <div style="font-size:0.78rem;margin-top:6px;">Select up to four Hero Shots from your photograph. Choose a photographic style for each composition or use the AI recommendation.</div>
-    <div style="font-size:0.72rem;color:var(--muted);margin-top:4px;">Generate your selected drafts for 3 image credits. Each finished, full-resolution photograph requires 1 additional image credit.</div>
+    <div style="font-size:0.72rem;color:var(--muted);margin-top:4px;">Administrator pricing: 1 image credit per batch, 1 per redraft, 1 per final.</div>
     <div style="font-size:0.7rem;color:var(--muted);margin-top:4px;">The boxes show exactly what each shot will capture.</div>
     <div style="margin-top:6px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;"><span id="hero-sel-count" style="font-weight:600;font-size:0.85rem;"></span><a href="#" id="hero-preview-styles" style="font-size:0.78rem;">Preview Styles</a></div>
     <div id="hero-sel-msg" role="status" style="font-size:0.72rem;color:#a03030;min-height:1em;"></div>`;
@@ -6536,7 +6540,7 @@ function renderHeroShotMapUI(roomId, sourceClean, detection) {
   function updateGenLabel() {
     const n = checkedBoxes().length;
     countEl.textContent = `${n} of ${HERO_MAX_SELECTION} Hero Shots selected`;
-    genBtn.textContent = `Generate Hero Shots — ${HERO_BATCH_CREDITS} Image Credits`;
+    genBtn.textContent = `Generate Hero Shots — ${HERO_BATCH_CREDITS} Image Credit`;
     genBtn.disabled = n === 0;
   }
   // The fifth selection is blocked with guidance; the server enforces the same limit.
@@ -6608,9 +6612,11 @@ function heroAdminTreatments(roomId, shots, evalAll) {
 
 // ── Stage 1: batch draft generation, 1 credit flat regardless of shot count ──
 // A draft batch debits a credit and starts renders, so it can only run once at a time: a repeated click or a second call while one is running does nothing.
+// Renders the given entries without charging: used by hero-sub.js after the server has reserved the order.
+async function heroSubRender(roomId, sourceClean, entries) { return _generateDraftCollageInner(roomId, sourceClean, entries, { mode: 'order', order: true }); }
 let _draftBatchBusy = false;
-// opts.mode 'batch' (default): 3 credits for 1–4 selected drafts. 'redraft': 1 credit for one redraft. The server sets the amount; a key made
-// for this one click lets it recognise a repeated request and not charge twice.
+// Administrator path only (subscribers go through hero-sub.js and server-held orders). opts.mode 'batch' (default) or 'redraft'; a key made
+// for this one click lets the server recognise a repeated request and not charge twice.
 async function generateDraftCollage(roomId, sourceClean, selectedShots, opts) {
   if (_draftBatchBusy) { showToast('A draft batch is already running.', ''); return; }
   _draftBatchBusy = true;
@@ -6651,7 +6657,7 @@ async function _generateDraftCollageInner(roomId, sourceClean, selectedShots, op
     showToast('Your sign-in expired. Sign in again in a new tab, then run this again.', 'error');
     return;
   }
-  if (_sbUser) {
+  if (_sbUser && !opts.order) { // an order (subscriber) was already paid for, and reserved, by the server
     const redraft = opts.mode === 'redraft';
     const cost = redraft ? HERO_REDRAFT_CREDITS : HERO_BATCH_CREDITS;
     const body = { userId: _sbUser.id, cost, reason: redraft ? 'hero_shot_redraft' : 'hero_shot_draft_batch', requestKey: opts.requestKey };
@@ -6737,6 +6743,7 @@ async function _generateDraftCollageInner(roomId, sourceClean, selectedShots, op
       // ?heroComplexity=low|medium|high is the admin complexity comparison. The server honors it for platform admins only.
       const askedComplexity = new URLSearchParams(location.search).get('heroComplexity');
       if (['low', 'medium', 'high'].includes(askedComplexity)) heroCtx.heroComplexity = askedComplexity;
+      if (shot.heroOrder) heroCtx.heroOrder = shot.heroOrder; // the server authorises this one render: this crop, this style, this attempt
       const result = await callStageAPI(cropBase64, 'image/jpeg', groundedPrompt, 'low', heroCtx);
       if (!result) throw new Error('Draft rendering failed — no image returned');
 
@@ -6796,12 +6803,12 @@ async function _generateDraftCollageInner(roomId, sourceClean, selectedShots, op
     } catch (err) {
       room.heroDetailShots[shot.id] = previous[shot.id] && previous[shot.id].draftBase64
         ? previous[shot.id]
-        : { ...room.heroDetailShots[shot.id], status: 'error', error: err.message };
+        : { ...room.heroDetailShots[shot.id], status: 'error', error: err.message, errorCause: err.heroCause || (typeof HeroSub !== 'undefined' ? HeroSub.causeOf(err) : 'unknown'), errorCode: err.code || null };
       renderRoomQueue();
-      showToast(`${shot.name} error: ${err.message}`, 'error');
+      if (!opts.order) showToast(`${shot.name} error: ${err.message}`, 'error'); // an order explains a missing style itself, in the drafts view
     }
   }
-  showToast(`✓ Draft collage ready for ${room.roomName}.`, 'success');
+  if (!opts.order) showToast(`✓ Draft collage ready for ${room.roomName}.`, 'success');
 }
 
 // Checks a new draft against its crop. Only flags: never regenerates, retries or charges.
@@ -6826,6 +6833,7 @@ async function validateHeroDraft(roomId, shotId, sourceBase64, resultBase64, sub
   if (!shot || shot.draftBase64 !== resultBase64) return; // replaced meanwhile
   shot.validation = validation;
   renderRoomQueue();
+  if (typeof HeroSub !== 'undefined') HeroSub.refresh(); // an open drafts view shows the check result when it arrives
 }
 
 function refineAndRetryHeroShot(roomId, shotId) {
@@ -6865,6 +6873,7 @@ function openHeroShotPreview(roomId, shotId) {
   const room = SESSION.rooms.find(r => r.id === roomId);
   const shot = room?.heroDetailShots?.[shotId];
   if (!shot) return;
+  if (!_heroAdminFlagValue && shot.heroGroup) return HeroSub.openGallery(roomId, shot.heroGroup, heroStyleValue(shot.photoStyle)); // subscribers: one view per composition
   const navIds = heroPreviewIds(roomId);
   const navAt = navIds.indexOf(shotId);
 
@@ -7086,10 +7095,12 @@ async function _generateHeroShotFinalInner(roomId, shotId, qualityChoice, room, 
     showToast('Credit check failed — please try again.', 'error');
     return;
   }
+  const heroSubFinal = !_heroAdminFlagValue; // subscribers: the server owns the charge; one net charge per draft, restored if the upscale fails
+  const draftUid = shot.draftUid || ('d' + shotId);
   if (_sbUser) {
     let deb;
-    try { deb = await heroDebitRequest({ userId: _sbUser.id, cost: creditCost, reason: 'hero_shot_final', requestKey: 'hf' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10) }); }
-    catch (e) { showToast('Credit check failed — please try again.', 'error'); return; }
+    try { deb = heroSubFinal ? await HeroSub.post('final', { draftId: draftUid }) : await heroDebitRequest({ userId: _sbUser.id, cost: creditCost, reason: 'hero_shot_final', requestKey: 'hf' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10) }); }
+    catch (e) { showToast('Credit check failed — please try again. Nothing was charged.', 'error'); return; }
     const debitData = deb.data;
     if (!deb.ok) {
       if (debitData.code === 'NO_CREDITS') { showOverageModal(debitData.balance ?? 0, creditCost); return; }
@@ -7153,6 +7164,7 @@ async function _generateHeroShotFinalInner(roomId, shotId, qualityChoice, room, 
       showToast('⚠ No property project active — this hero shot will not attach to a compliance page. Search for a property first.', 'error');
     }
 
+    if (heroSubFinal) HeroSub.post('final_done', { draftId: draftUid }).catch(() => {});
     room.heroDetailShots[shotId] = {
       ...shot,
       status: 'final',
@@ -7177,9 +7189,12 @@ async function _generateHeroShotFinalInner(roomId, shotId, qualityChoice, room, 
   } catch (err) {
     room.heroDetailShots[shotId] = { ...shot, status: 'error', error: err.message };
     renderRoomQueue();
-    showToast(`${shot.name} error: ` + err.message, 'error');
+    let restored = false;
+    if (heroSubFinal) { const f = await HeroSub.post('final_fail', { draftId: draftUid }).catch(() => null); restored = !!(f && f.ok && f.data.refunded); }
+    showToast(`${shot.name} error: ` + err.message + (heroSubFinal ? (restored ? ' Your credit was restored. Your draft is safe; you can try again.' : ' Your draft is safe.') : ''), 'error');
   }
 }
+async function heroSubBuyFinal(roomId, entryId) { return generateHeroShotFinal(roomId, entryId, 'mls'); }
 
 // ── COMPLIANCE FIX: attach a Cinematic Asset Generator hero shot to the
 // property's compliance page, same original/altered pairing the main
@@ -7401,9 +7416,19 @@ function renderCinematicAssetPanel(roomId) {
   // kitchen-specific rules, with no prompt or rule-catalog changes needed.
 
   const shots = room.heroDetailShots || {};
-  const shotList = Object.entries(shots);
+  const shotList = _heroAdminFlagValue ? Object.entries(shots) : Object.entries(shots).filter(([, sh]) => !sh.heroGroup); // subscribers see one tile per composition, below
 
-  const tiles = shotList.map(([shotId, shot]) => {
+  const groupTiles = _heroAdminFlagValue ? '' : HeroSub.groupsOf(roomId).map(g => {
+    const ents = Object.values(g.entryIds).map(id => shots[id]).filter(Boolean);
+    const rep = ents.find(e => e.finalBase64) || ents.find(e => e.photoStyle === g.recommended && e.draftBase64) || ents.find(e => e.draftBase64) || null;
+    const working = ents.some(e => e.status === 'draft_processing' || e.status === 'final_processing');
+    const n = ents.filter(e => e.draftBase64 || e.finalBase64).length, fin = ents.filter(e => e.status === 'final').length;
+    if (working && !n) return `<div class="result-img-wrap" style="display:flex;flex-direction:column;align-items:center;justify-content:center;background:var(--cream);min-height:110px;border:1px solid var(--border);border-radius:3px;gap:6px;"><span class="spinner"></span><span style="font-size:0.65rem;color:var(--muted);">${g.name}</span></div>`;
+    if (!rep) return `<div class="result-img-wrap" style="cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#fff8e7;min-height:110px;border:1px solid #f0d080;border-radius:3px;gap:4px;padding:6px;text-align:center;" onclick="HeroSub.openGallery('${roomId}','${g.id}')"><span style="font-size:0.65rem;color:#7a6000;">${g.name}: no drafts delivered. ${g.credit === 'released' ? 'Credit restored.' : 'Credit restoration pending.'}</span></div>`;
+    return `<div class="result-img-wrap" style="position:relative;cursor:pointer;" onclick="HeroSub.openGallery('${roomId}','${g.id}')"><img src="data:image/jpeg;base64,${rep.finalBase64 || rep.draftBase64}" title="Open your drafts" /><div style="position:absolute;top:4px;left:4px;background:rgba(0,0,0,0.65);color:#fff;font-size:0.6rem;font-weight:700;padding:2px 6px;border-radius:2px;">${fin ? 'FINAL' : 'DRAFTS'} · ${n}/3</div><div style="position:absolute;bottom:4px;left:4px;right:4px;background:rgba(0,0,0,0.55);color:#fff;font-size:0.6rem;padding:2px 4px;border-radius:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${g.name}</div></div>`;
+  }).join('');
+
+  const tiles = groupTiles + shotList.map(([shotId, shot]) => {
     if (shot.status === 'draft_processing' || shot.status === 'final_processing') {
       return `<div class="result-img-wrap" style="display:flex;flex-direction:column;align-items:center;justify-content:center;background:var(--cream);min-height:110px;border:1px solid var(--border);border-radius:3px;gap:6px;">
         <span class="spinner"></span>
@@ -7442,7 +7467,7 @@ function renderCinematicAssetPanel(roomId) {
   return `<div class="cinematic-asset-panel" style="border-top:1px solid var(--border);padding:12px 16px;">
     <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
       <span class="tier-label tier-draft">Cinematic Asset Generator</span>
-      <span style="font-size:0.72rem;color:var(--muted);">Claude Vision finds the best hero/detail shots in this photo. Draft batch is 1 credit; unlock a full-resolution final per shot.</span>
+      <span style="font-size:0.72rem;color:var(--muted);">Claude Vision finds the best hero/detail shots in this photo. Choose up to four compositions. Each costs 1 credit and is tried in three styles; each finished photograph is 1 more credit.</span>
     </div>
     <button class="btn btn-outline btn-sm" onclick="openHeroShotMapModal('${roomId}')" style="margin-bottom:10px;">Create Hero Shots</button>
     ${tiles ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;">${tiles}</div>` : ''}

@@ -5911,6 +5911,9 @@ async function _openHeroShotMapModalInner(roomId, reanalyze) {
 // Platform-admin check for the Hero Shot photographic style trial. Asks the server, starts no generation.
 let _heroAdminPromise = null;
 let _heroAdminFlagValue = false;
+// Dec 17, 2026: an administrator gets the same subscriber Hero Shots as everyone (server-owned order, same selector). The older testing view
+// stays one link away: add ?hero=legacy to the address.
+function heroSubUx() { return !_heroAdminFlagValue || !/[?&]hero=legacy(&|$)/.test(location.search); }
 function heroAdminFlag() {
   if (!_heroAdminPromise) {
     _heroAdminPromise = fetch('/.netlify/functions/stage-openai', {
@@ -6328,7 +6331,7 @@ function buildHeroSelection(room, sourceClean, detection, size) {
     // Phase 1e (administrator only; the detector record exists only for them): where this shot came from, for the render record.
     const evalInfo = detection.detector ? { source: heroSourceInfo(room), detector: { requested: detection.detector.requested, used: detection.detector.used, prompt: detection.detector.prompt, imageSent: detection.detector.imageSent }, detectorImage: _heroPrepInfo ? _heroPrepInfo.detectorImage : null } : null;
     // Dec 17, 2026: a subscriber's style starts at the AI recommendation (and can be changed per composition). The administrator's starts at Standard.
-    const startStyle = !_heroAdminFlagValue && HERO_STYLE_INFO[s.recommended_photographic_style] ? { photoStyle: s.recommended_photographic_style } : {};
+    const startStyle = heroSubUx() && HERO_STYLE_INFO[s.recommended_photographic_style] ? { photoStyle: s.recommended_photographic_style } : {};
     return { ...s, ...startStyle, ...(evalInfo ? { evalInfo } : {}), id: s.id + offset, capture: ai.box, framing: { vision, aiCapture: ai.box, userCapture: null, imageW: size.w, imageH: size.h, metrics: ai.metrics, composition: v2 ? 'v2' : 'v1' } };
   });
   return { source: sourceClean, branding: detection.embedded_branding || null, room_type: detection.room_type, size, shots, droppedByComposition: v2 ? plan.excluded.map(d => ({ id: d.shot.id, name: d.shot.name, reasons: d.reasons })) : [] };
@@ -6456,7 +6459,7 @@ function openHeroStylePreview(startStyle) {
 
 function renderHeroShotMapUI(roomId, sourceClean, detection) {
   const shots = detection.shots;
-  if (!_heroAdminFlagValue) return heroBrandingGate(roomId, sourceClean, detection); // Dec 17, 2026: the subscriber selector (hero-sub.js), after the branding advisory when one applies
+  if (heroSubUx()) return heroBrandingGate(roomId, sourceClean, detection); // Dec 17, 2026: the subscriber selector (hero-sub.js), after the branding advisory when one applies
 
   const overlay = document.createElement('div');
   overlay.id = 'cag-heromap-overlay';
@@ -7145,7 +7148,7 @@ async function _generateHeroShotFinalInner(roomId, shotId, qualityChoice, room, 
     showToast('Credit check failed — please try again.', 'error');
     return;
   }
-  const heroSubFinal = !_heroAdminFlagValue; // subscribers: the server owns the charge; one net charge per draft, restored if the upscale fails
+  const heroSubFinal = heroSubUx(); // subscribers: the server owns the charge; one net charge per draft, restored if the upscale fails
   const draftUid = shot.draftUid || ('d' + shotId);
   if (_sbUser) {
     let deb;

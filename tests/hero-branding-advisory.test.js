@@ -46,3 +46,9 @@ test("the out-of-credits modal sits above the Hero Shots panels", () => {
   const z = +(f.match(/z-index:(\d+)/) || [])[1]; const hs = +(sub.match(/\.hs-overlay\{[^}]*z-index:(\d+)/) || [])[1];
   assert.ok(z > hs, `overage ${z} must exceed hero overlay ${hs}`);
 });
+test("administrators open the subscriber Hero Shots by default; ?hero=legacy keeps the testing view", () => {
+  assert.match(idx, /function heroSubUx\(\) \{ return !_heroAdminFlagValue \|\| !\/\[\?&\]hero=legacy/);
+  assert.match(idx, /if \(heroSubUx\(\)\) return heroBrandingGate/); assert.match(idx, /const heroSubFinal = heroSubUx\(\)/);
+  const st = fs.readFileSync(path.join(root, "netlify/functions/stage-openai.js"), "utf8");
+  assert.match(st, /const heroPaid = kind === "hero" && userId && \(!isPlatformAdmin\(userId\) \|\| heroOrdered\)/);
+});

@@ -311,7 +311,8 @@ exports.handler = async (event) => {
     }
 
     // Subscribers' Hero Shot renders must belong to a paid order. Administrators and exempt users are not charged.
-    const heroPaid = kind === "hero" && userId && !isPlatformAdmin(userId) && !EXEMPT_IDS.has(userId);
+    const heroOrdered = !!(ctx && ctx.heroOrder);   // the subscriber flow (also used by an administrator who opens it): the render must belong to a paid order
+    const heroPaid = kind === "hero" && userId && (!isPlatformAdmin(userId) || heroOrdered) && !EXEMPT_IDS.has(userId);
     if (heroPaid) {
       const askedStyle = ctx && HERO_STYLES.includes(ctx.heroStyle) ? ctx.heroStyle : "standard"; // the style actually rendered is the style authorised
       const denied = await heroAuthorize(userId, ctx && ctx.heroOrder, askedStyle);

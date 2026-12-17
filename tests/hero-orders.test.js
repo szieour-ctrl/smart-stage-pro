@@ -69,6 +69,13 @@ test("stage-openai: an unpaid or unauthorised Hero render is refused; style must
   assert.equal((await mk({ heroOrder: { cropId: "00000000-0000-0000-0000-000000000099", attempt: 1 } })).body.code, "HERO_NOT_PAID");
   ctx.server.failRpc = () => true; assert.equal((await mk({ heroOrder: { cropId: "x", attempt: 1 } })).body.code, "HERO_AUTH_UNAVAILABLE"); ctx.server.failRpc = null;
 });
+test("stage-openai: an administrator who opens the subscriber Hero Shots is held to a paid order like everyone else", { skip: !ON }, async () => {
+  const prev = process.env.PLATFORM_ADMIN_USER_IDS; process.env.PLATFORM_ADMIN_USER_IDS = U;
+  try {
+    const mk = async (ctxExtra) => { const r = await stage.handler({ httpMethod: "POST", headers: { authorization: "Bearer tok", host: "x" }, body: JSON.stringify({ imageBase64: "AAAA", mimeType: "image/jpeg", stagingPrompt: "p", ctx: { kind: "hero", ...ctxExtra } }) }); return { status: r.statusCode, body: JSON.parse(r.body) }; };
+    assert.equal((await mk({ heroOrder: { cropId: "00000000-0000-0000-0000-000000000099", attempt: 1 } })).body.code, "HERO_NOT_PAID", "admin with an order id is authorised like a subscriber");
+  } finally { if (prev === undefined) delete process.env.PLATFORM_ADMIN_USER_IDS; else process.env.PLATFORM_ADMIN_USER_IDS = prev; }
+});
 // Helpers that record what the render function would have recorded: a job, then done (with the private key the draft was saved under) or failed.
 const deliver = (crop, style, ok = true, attempt = 1) => {
   sh(`select hero_authorize_job('${U}','${crop}','${style}',${attempt})`);

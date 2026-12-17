@@ -35,8 +35,21 @@ echo; echo "=== 4. A failed upscale restores its credit; the retry is one net ch
 $Q -c "select hero_final_begin('$U','$C3:standard')->>'charged'" | sed 's/^/begin: charged=/'
 $Q -c "select hero_final_report('$U','$C3:standard',false)->>'refunded'" | sed 's/^/upscale failed, server reports: refunded=/'
 $Q -c "select hero_final_begin('$U','$C3:standard')->>'charged'" | sed 's/^/retry: charged=/'
-$Q -c "select hero_final_report('$U','$C3:standard',true)->>'accepted'" | sed 's/^/upscale succeeded, server reports: accepted=/'
+$Q -c "select hero_final_report('$U','$C3:standard',true,'hero-finals/$U/$C3-standard-clean.jpg')->>'accepted'" | sed 's/^/upscale succeeded (clean photo saved first), server reports: accepted=/'
 $Q -c "select hero_final_begin('$U','$C3:standard')->>'charged'" | sed 's/^/repeat purchase or download: charged=/'
+echo; echo "=== 4b. Final delivery: nothing stays charged and inaccessible"
+echo "-- (i) the browser closes right after delivery: the saved clean photo is recoverable, no second charge"
+echo "$($Q -c "select hero_recover('$U')" | js "[f['finalCleanKey'] for c in (d['crops'] if isinstance(d,dict) else d) for f in c['finals'] if f['draftId']=='$C3:standard'][0] or 'none'")" | sed 's/^/recovery offers the saved clean photo: /'
+$Q -c "select hero_final_begin('$U','$C3:standard')->>'charged'" | sed 's/^/reopen and finish: charged=/'
+echo "-- (ii) storage fails before delivery is reported: the server treats it as a failed delivery and refunds"
+$Q -c "select hero_final_begin('$U','$C2:standard')->>'charged'" | sed 's/^/begin: charged=/'
+$Q -c "select hero_final_report('$U','$C2:standard',true)->>'refunded'" | sed 's/^/report success with no saved photo: refunded=/'
+echo "-- (iii) a delivered final whose saved photo has vanished is found by the sweep and refunded"
+$Q -c "select hero_final_begin('$U','$C2:editorial_dof')->>'charged'" | sed 's/^/begin: charged=/'
+$Q -c "select hero_final_report('$U','$C2:editorial_dof',true,'hero-finals/$U/gone-clean.jpg')->>'accepted'" | sed 's/^/delivered: accepted=/'
+$Q -c "update hero_finals set updated_at = now() - interval '2 hours' where draft_id='$C2:editorial_dof'" >/dev/null 2>&1
+$Q -c "select jsonb_array_length(hero_finals_unstored(3600,50))" | sed 's/^/unstored finals older than the grace period: /'
+$Q -c "select hero_final_unavailable('$U','$C2:editorial_dof')->>'refunded'" | sed 's/^/storage object missing -> refunded=/'
 echo; echo "=== 5. Abandoned reservations settle with nobody signed in (scheduled reconciliation)"
 R2=$($Q -c "select hero_reserve_order('$U','evidence-order-2','draft','[{\"cropKey\":\"a\",\"cropVersion\":\"v\"},{\"cropKey\":\"b\",\"cropVersion\":\"v\"},{\"cropKey\":\"c\",\"cropVersion\":\"v\"}]')")
 A=$(echo "$R2" | js "d['crops'][0]['cropId']"); B=$(echo "$R2" | js "d['crops'][1]['cropId']")

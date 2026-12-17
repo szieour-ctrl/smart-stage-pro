@@ -11,7 +11,7 @@
 const { rpc } = require("./lib/hero-orders-db");
 const { authUser, getJson } = require("./lib/hero-auth");
 const store = require("./lib/hero-store");
-const { heroOrderRequest, HERO_MIN_DRAFTS_TO_CHARGE, HERO_JOB_DEADLINE_SECONDS } = require("./lib/hero-credit-rules");
+const { heroOrderRequest, heroCompliance, HERO_STYLES, HERO_MIN_DRAFTS_TO_CHARGE, HERO_JOB_DEADLINE_SECONDS } = require("./lib/hero-credit-rules");
 const { spendAccess } = require("./debit-credit");
 
 const reply = (statusCode, obj) => ({ statusCode, headers: { "Content-Type": "application/json" }, body: JSON.stringify(obj) });
@@ -102,10 +102,25 @@ exports.handler = async (event) => {
     const fk = store.finalKey(user.id, draftId, false), ck = store.finalKey(user.id, draftId, true);
     if (action === "final_stored") {
       if (!(await store.exists(fk))) return reply(409, { error: "The photograph was not uploaded.", code: "HERO_FINAL_NOT_UPLOADED" });
-      const r = await rpc("hero_final_store", { p_user: user.id, p_draft: draftId, p_final: fk, p_clean: ck });
+      const r = await rpc("hero_final_store", { p_user: user.id, p_draft: draftId, p_final: fk });
       return r.ok ? reply(200, r.data) : unavailable();
     }
-    try { return reply(200, { finalUrl: await store.signedPut(fk, 900), cleanUrl: await store.signedPut(ck, 900) }); } catch { return reply(503, { error: "Storage is temporarily unavailable.", code: "HERO_AUTH_UNAVAILABLE" }); }
+    try { return reply(200, { finalUrl: await store.signedPut(fk, 900) }); } catch { return reply(503, { error: "Storage is temporarily unavailable.", code: "HERO_AUTH_UNAVAILABLE" }); }
+  }
+  if (action === "validation") {   // the existing quality-check result, kept with the draft (advisory; never affects billing)
+    if (!/^[0-9a-f-]{36}$/.test(String(body.cropId || "")) || !HERO_STYLES.includes(body.style)) return reply(400, { error: "Bad request" });
+    const r = await rpc("hero_job_validation", { p_user: user.id, p_crop: body.cropId, p_style: body.style, p_val: { state: String((body.validation || {}).state || ""), issues: Array.isArray((body.validation || {}).issues) ? body.validation.issues.map(x => String(x).slice(0, 240)).slice(0, 5) : [] } });
+    return r.ok ? reply(200, r.data) : unavailable();
+  }
+  if (action === "context") {      // originating property and source image, for the compliance workflow of a later session
+    if (!/^[0-9a-f-]{36}$/.test(String(body.cropId || ""))) return reply(400, { error: "Bad request" });
+    const r = await rpc("hero_crop_context", { p_user: user.id, p_crop: body.cropId, p_ctx: heroCompliance(body.context) });
+    return r.ok ? reply(200, r.data) : unavailable();
+  }
+  if (action === "compliance") {   // attachment state of a purchased final: attached, failed (with the reason) or pending
+    if (!DRAFT_ID.test(String(body.draftId || ""))) return reply(400, { error: "Bad request" });
+    const r = await rpc("hero_final_compliance", { p_user: user.id, p_draft: body.draftId, p_state: String(body.state || ""), p_error: body.error ? String(body.error).slice(0, 300) : null });
+    return r.ok ? reply(200, r.data) : unavailable();
   }
   // The browser cannot mark a final delivered or ask for a refund: the upscale function reports the real result from the server.
   if (action === "final_done" || action === "final_fail") return reply(400, { error: "Delivery is recorded by the server.", code: "HERO_SERVER_RECORDED" });

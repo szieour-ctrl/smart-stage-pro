@@ -12,9 +12,9 @@ const heroStore = require("./lib/hero-store");
 // the signed-in user must own a purchase that stands, the source bytes are the draft the server saved (never what the page sends), and the
 // result (success or failure) is recorded in the order before the browser is answered. A success that arrives after the purchase was
 // already refunded is not accepted and the image is withheld, so a restored credit and a completed final never coexist.
-async function reportFinal(userId, draftId, ok) {
+async function reportFinal(userId, draftId, ok, cleanKey) {
   for (let i = 0; i < 3; i++) {
-    const r = await rpc("hero_final_report", { p_user: userId, p_draft: draftId, p_ok: ok });
+    const r = await rpc("hero_final_report", { p_user: userId, p_draft: draftId, p_ok: ok, p_clean_key: cleanKey || null });
     if (r.ok) return r.data;
     await new Promise(res => setTimeout(res, 300 * (i + 1)));
   }
@@ -54,7 +54,7 @@ exports.handler = async (event) => {
       if (!a.ok) return { statusCode: 503, headers, body: JSON.stringify({ error: "Finals are paused for a moment. Please try again.", code: "HERO_AUTH_UNAVAILABLE" }) };
       if (!a.data || !a.data.ok) return { statusCode: 402, headers, body: JSON.stringify({ error: "Buy this final first.", code: "HERO_NOT_PAID" }) };
       if (!a.data.draftKey || !heroStore.ownedBy(user.id, a.data.draftKey)) return { statusCode: 410, headers, body: JSON.stringify({ error: "This draft is no longer stored. Your purchased final stays available.", code: "HERO_DRAFT_UNAVAILABLE" }) };
-      hero = { userId: user.id, draftId, repeat: a.data.state === "delivered" };
+      hero = { userId: user.id, draftId, repeat: a.data.state === "delivered", cleanKey: a.data.finalCleanKey || heroStore.finalKey(user.id, draftId, true) };
       imageBase64 = (await heroStore.get(a.data.draftKey)).toString("base64");
     }
     if (!imageBase64) return { statusCode: 400, headers, body: JSON.stringify({ error: "Missing imageBase64" }) };
@@ -154,7 +154,10 @@ exports.handler = async (event) => {
     console.log(`Upscale complete: ${newWidth}x${newHeight} quality=${quality} ${Math.round(upscaledBase64.length/1024)}KB`);
 
     if (hero) {
-      const rep = await reportFinal(hero.userId, hero.draftId, true);
+      // Delivery means SAVED: the upscaled photograph is written to private storage before success is reported, so a purchase can never be
+      // charged and unreachable. If the write fails this throws and the catch below reports failure, which refunds.
+      await heroStore.put(hero.cleanKey, upscaledBuffer);
+      const rep = await reportFinal(hero.userId, hero.draftId, true, hero.cleanKey);
       if (!rep) { await new Promise(r => setTimeout(r, 0)); return { statusCode: 503, headers, body: JSON.stringify({ error: "We couldn't confirm your final. If you were charged, the credit is restored automatically.", code: "HERO_AUTH_UNAVAILABLE" }) }; }
       if (!rep.accepted) return { statusCode: 409, headers, body: JSON.stringify({ error: "This final was already restored to your credits. Buy it again to continue.", code: "HERO_FINAL_REFUNDED" }) };
     }

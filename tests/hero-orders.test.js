@@ -111,13 +111,13 @@ test("final: the browser cannot mark delivery or ask for a refund; a purchased f
   assert.equal((await call(order.handler, { action: "final", draftId: c + ":fixture_macro" })).status, 410, "a style that was never delivered cannot be bought");
   assert.equal((await call(order.handler, { action: "final", draftId: "d9" })).status, 400);
   // The upscale function reports success; the final is stored; recovery lists it; buying again costs nothing.
-  sh(`select hero_final_report('${U}','${d}',true)`);
-  const up = await call(order.handler, { action: "final_upload", draftId: d }); assert.equal(up.status, 200); assert.ok(up.body.finalUrl.includes("hero-finals/" + U));
+  sh(`select hero_final_report('${U}','${d}',true,'hero-finals/${U}/${c}-standard-clean.jpg')`);
+  const up = await call(order.handler, { action: "final_upload", draftId: d }); assert.equal(up.status, 200); assert.ok(up.body.finalUrl.includes("hero-finals/" + U)); assert.equal(up.body.cleanUrl, undefined, "the clean photograph is saved by the server, not the browser");
   assert.equal((await call(order.handler, { action: "final_stored", draftId: d })).status, 409, "not uploaded yet");
   mem.set(`hero-finals/${U}/${c}-standard.jpg`, Buffer.from("F")); mem.set(`hero-finals/${U}/${c}-standard-clean.jpg`, Buffer.from("C"));
   assert.equal((await call(order.handler, { action: "final_stored", draftId: d })).status, 200);
   const row = (await call(order.handler, { action: "recover" })).body.crops.find(x => x.cropId === c);
-  const f = row.finals.find(x => x.draftId === d); assert.equal(f.hasFinal, true); assert.ok(f.downloadUrl && f.cleanUrl);
+  const f = row.finals.find(x => x.draftId === d); assert.equal(f.hasFinal, true); assert.ok(f.downloadUrl && f.cleanUrl); assert.equal(f.complianceState, "pending");
   // Even after the draft is purged from storage, the purchased final remains and costs nothing again.
   sh(`update hero_order_crops set expires_at = now() - interval '9 days' where id='${c}'`); sh(`select hero_mark_purged(array['${c}']::uuid[])`);
   const row2 = (await call(order.handler, { action: "recover" })).body.crops.find(x => x.cropId === c); assert.ok(row2 && row2.finals[0].hasFinal, "purchased final still listed");
@@ -137,14 +137,14 @@ test("upscale-image: a Hero final needs sign-in and payment, reports the real re
   assert.equal((await post({ heroFinal: { draftId: d }, scaleFactor: 2 })).status, 402, "unpaid");
   const b1 = bal(); await call(order.handler, { action: "final", draftId: d }); assert.equal(bal(), b1 - 1);
   const ok = await post({ heroFinal: { draftId: d }, scaleFactor: 2 }); assert.equal(ok.status, 200); assert.ok(ok.body.upscaledBase64);
-  assert.equal(sh(`select state from hero_finals where draft_id='${d}'`), "delivered", "delivery recorded by the server");
+  assert.equal(sh(`select state from hero_finals where draft_id='${d}'`), "delivered", "delivery recorded by the server"); assert.ok(mem.has(`hero-finals/${U}/${c}-standard-clean.jpg`), "the upscaled photograph is saved before delivery is reported");
   assert.equal((await call(order.handler, { action: "final", draftId: d })).body.charged, false);
   // failure path: a corrupt draft makes the upscale fail; the server refunds, the browser does nothing.
   const e = c + ":editorial_dof"; mem.set(`hero-drafts/${U}/${c}/editorial_dof.jpg`, Buffer.from("not an image"));
   const b2 = bal(); await call(order.handler, { action: "final", draftId: e }); assert.equal(bal(), b2 - 1);
   const bad = await post({ heroFinal: { draftId: e }, scaleFactor: 2 }); assert.equal(bad.status, 500); assert.equal(bad.body.refunded, true); assert.equal(bal(), b2, "credit restored by the server");
   // a late success after a refund is not accepted and the image is withheld
-  sh(`select hero_final_report('${U}','${e}',true)`); assert.equal(bal(), b2);
+  sh(`select hero_final_report('${U}','${e}',true,'k')`); assert.equal(bal(), b2);
   // a draft no longer in storage returns 410 and never charges
   const gone = await newCrop("req-up2-abcdefgh"); deliver(gone, "standard"); deliver(gone, "editorial_dof"); await call(order.handler, { action: "settle", cropId: gone });
   const b3 = bal(); await call(order.handler, { action: "final", draftId: gone + ":standard" }); mem.delete(`hero-drafts/${U}/${gone}/standard.jpg`);
@@ -188,4 +188,57 @@ test("netlify.toml schedules the reconcile sweep every five minutes and nothing 
   assert.match(toml, /\[functions\."hero-reconcile"\][^\[]*schedule = "\*\/5 \* \* \* \*"/);
   const diff = execFileSync("git", ["diff", "main...HEAD", "--", "netlify.toml"], { cwd: path.join(__dirname, ".."), encoding: "utf8" }) + execFileSync("git", ["diff", "--", "netlify.toml"], { cwd: path.join(__dirname, ".."), encoding: "utf8" });
   const removed = diff.split("\n").filter(l => /^-[^-]/.test(l)); assert.deepEqual(removed, [], "no existing netlify.toml line was removed or edited");
+});
+
+test("final delivery: a storage failure refunds; a browser that closes after delivery leaves a recoverable, uncharged-twice final", { skip: !ON }, async () => {
+  const sharp = require("sharp"); const jpeg = await sharp({ create: { width: 64, height: 48, channels: 3, background: "#446688" } }).jpeg().toBuffer();
+  delete require.cache[require.resolve("../netlify/functions/upscale-image")]; const up = require("../netlify/functions/upscale-image");
+  const post = async (body) => { const r = await up.handler({ httpMethod: "POST", headers: { authorization: "Bearer tok" }, body: JSON.stringify(body) }); return { status: r.statusCode, body: JSON.parse(r.body) }; };
+  const c = await newCrop("req-fd-abcdefgh"); deliver(c, "standard"); deliver(c, "editorial_dof"); await call(order.handler, { action: "settle", cropId: c });
+  mem.set(`hero-drafts/${U}/${c}/standard.jpg`, jpeg); mem.set(`hero-drafts/${U}/${c}/editorial_dof.jpg`, jpeg);
+  const hs = require("../netlify/functions/lib/hero-store");
+  // 1. storage fails while saving the photograph: the credit is restored, nothing is delivered
+  await call(order.handler, { action: "recover" });   // (recovery settles any older open reservation, so measure after it)
+  const b0 = bal(); await call(order.handler, { action: "final", draftId: c + ":standard" }); assert.equal(bal(), b0 - 1);
+  hs.setBackend({ ...memStore, put: async () => { throw new Error("S3 down"); } });
+  const bad = await post({ heroFinal: { draftId: c + ":standard" }, scaleFactor: 2 }); assert.equal(bad.status, 500); assert.equal(bad.body.refunded, true); assert.equal(bal(), b0);
+  hs.setBackend(memStore);
+  // 2. the browser closes right after delivery (no badged upload ever arrives): the clean photograph is saved and listed, one charge only
+  await call(order.handler, { action: "final", draftId: c + ":editorial_dof" }); assert.equal(bal(), b0 - 1);
+  assert.equal((await post({ heroFinal: { draftId: c + ":editorial_dof" }, scaleFactor: 2 })).status, 200);
+  const row = (await call(order.handler, { action: "recover" })).body.crops.find(x => x.cropId === c); const f = row.finals.find(x => x.draftId === c + ":editorial_dof");
+  assert.equal(f.hasFinal, false); assert.ok(f.cleanUrl, "the saved photograph is reachable on the next visit"); assert.equal(bal(), b0 - 1);
+  // 3. the next visit finishes it: upload of the badged copy is allowed, recorded, no new charge
+  assert.equal((await call(order.handler, { action: "final_upload", draftId: c + ":editorial_dof" })).status, 200);
+  mem.set(`hero-finals/${U}/${c}-editorial_dof.jpg`, Buffer.from("B")); assert.equal((await call(order.handler, { action: "final_stored", draftId: c + ":editorial_dof" })).status, 200);
+  assert.equal(bal(), b0 - 1);
+});
+
+test("quality-check results and compliance context persist per draft and are restored without another check", { skip: !ON }, async () => {
+  const c = await newCrop("req-qc-abcdefgh", { name: "Pendant", compliance: { projectId: "p-77", projectAddress: "1 Main St", originalId: "o1", originalUrl: "https://cdn.test/o.jpg", roomName: "Dining", roomMode: "stage", extra: "dropped" } });
+  deliver(c, "standard"); deliver(c, "editorial_dof"); await call(order.handler, { action: "settle", cropId: c });
+  assert.equal((await call(order.handler, { action: "validation", cropId: c, style: "standard", validation: { state: "flagged", issues: ["Chain links differ."] } })).body.ok, true);
+  assert.equal((await call(order.handler, { action: "validation", cropId: c, style: "standard", validation: { state: "nonsense" } })).body.ok, false);
+  assert.equal((await call(order.handler, { action: "validation", cropId: c, style: "fixture_macro", validation: { state: "passed", issues: [] } })).body.ok, false, "no draft for that style");
+  assert.equal((await call(order.handler, { action: "validation", cropId: c, style: "standard", validation: { state: "flagged" } }, "bad")).status, 401);
+  const row = (await call(order.handler, { action: "recover" })).body.crops.find(x => x.cropId === c);
+  assert.deepEqual(row.jobs.find(j => j.style === "standard").validation, { state: "flagged", issues: ["Chain links differ."] });
+  assert.equal(row.meta.compliance.projectId, "p-77"); assert.equal(row.meta.compliance.extra, undefined);
+  assert.equal((await call(order.handler, { action: "context", cropId: c, context: { projectId: "p-88", originalUrl: "javascript:alert(1)" } })).body.ok, true);
+  const row2 = (await call(order.handler, { action: "recover" })).body.crops.find(x => x.cropId === c); assert.equal(row2.meta.compliance.projectId, "p-88"); assert.equal(row2.meta.compliance.originalUrl, undefined, "only https links are kept");
+  await call(order.handler, { action: "final", draftId: c + ":standard" }); sh(`select hero_final_report('${U}','${c}:standard',true,'k')`);
+  assert.equal((await call(order.handler, { action: "compliance", draftId: c + ":standard", state: "failed", error: "No property project" })).body.ok, true);
+  const f = (await call(order.handler, { action: "recover" })).body.crops.find(x => x.cropId === c).finals[0]; assert.equal(f.complianceState, "failed"); assert.equal(f.complianceError, "No property project");
+});
+
+test("hero-reconcile: a delivered final with its storage gone is refunded; one with its photograph saved is left for the subscriber", { skip: !ON }, async () => {
+  const rc = require("../netlify/functions/hero-reconcile");
+  const mk = async (k) => { const c = await newCrop(k); deliver(c, "standard"); deliver(c, "editorial_dof"); await call(order.handler, { action: "settle", cropId: c }); await call(order.handler, { action: "final", draftId: c + ":standard" }); return c; };
+  const kept = await mk("req-un1-abcdefgh"), lost = await mk("req-un2-abcdefgh");
+  sh(`select hero_final_report('${U}','${kept}:standard',true,'hero-finals/${U}/${kept}-clean.jpg'); select hero_final_report('${U}','${lost}:standard',true,'hero-finals/${U}/${lost}-clean.jpg')`);
+  mem.set(`hero-finals/${U}/${kept}-clean.jpg`, Buffer.from("C"));            // `lost` has no object in storage
+  sh(`update hero_finals set updated_at = now() - interval '3 hours' where draft_id in ('${kept}:standard','${lost}:standard')`);
+  const b0 = bal(); const out = JSON.parse((await rc.handler({ headers: { "user-agent": "Netlify Clockwork" } })).body);
+  assert.equal(out.finalsUnavailableRefunded >= 1, true); assert.equal(bal(), b0 + 1);
+  assert.equal(sh(`select state from hero_finals where draft_id='${lost}:standard'`), "refunded"); assert.equal(sh(`select state from hero_finals where draft_id='${kept}:standard'`), "delivered");
 });

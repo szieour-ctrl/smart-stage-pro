@@ -19,7 +19,7 @@
   const TERMS = ['1 credit per crop when at least ' + MIN_DRAFTS + ' different styles are delivered.', 'A missing style gets one retry when possible.',
     'Fewer than ' + MIN_DRAFTS + ' delivered? We restore the credit automatically. Any draft that did arrive stays available to buy.'];
   // Free style examples: three photographs of one subject, one per style (hosted with the other public SSP media).
-  const SAMPLE_BASE = 'https://smart-stage-pro-media-938733852197-us-east-2-an.s3.us-east-2.amazonaws.com/hero-style-previews';
+  const SAMPLE_BASE = '/hero-style-previews';
   const SAMPLE = { standard: 'example-1-standard.jpg', editorial_dof: 'example-1-editorial.jpg', fixture_macro: 'example-1-macro.jpg' };
   const RECOVERED_ROOM = '__heroRecovered';
 
@@ -83,7 +83,12 @@
 .hs-box.sel{border:3px solid #f0b429;box-shadow:0 0 0 1px rgba(0,0,0,.35)}
 .hs-box.dim{opacity:.3}
 .hs-badge{position:absolute;top:-14px;left:-14px;min-width:28px;height:28px;border-radius:50%;background:#fff;color:#1f2420;font-weight:700;font-size:.85rem;display:flex;align-items:center;justify-content:center;border:2px solid #1f2420;line-height:1}
-.hs-box.sel .hs-badge{background:#f0b429}
+.hs-box.sel .hs-badge{background:#1b6b3a;color:#fff;border-color:#fff;min-width:44px;border-radius:14px;padding:0 6px}
+.hs-box.sel .hs-badge::after{content:'\\2713';margin-left:3px;font-size:.95rem}
+.hs-row .pick .ck{display:none;flex:0 0 auto;margin-left:auto;width:30px;height:30px;border-radius:50%;background:#1b6b3a;color:#fff;font-size:1.1rem;font-weight:800;align-items:center;justify-content:center}
+.hs-row .pick[aria-checked=true] .ck{display:flex}
+.hs-row .pick[aria-checked=true]{border-color:#1b6b3a;box-shadow:inset 0 0 0 1px #1b6b3a}
+.hs-how{margin:10px 0 0;font-size:.9rem}.hs-how summary{cursor:pointer;font-weight:700;color:#7a5a1c;min-height:44px;display:flex;align-items:center}.hs-how .hs-terms{margin-top:0}
 .hs-count{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0 14px;font-weight:700;margin:6px 0}
 .hs-count>span:last-child{display:flex;flex-wrap:wrap;gap:0 10px}
 .hs-row{margin-bottom:10px}
@@ -104,6 +109,15 @@
 .hs-terms{font-size:.88rem;color:#555;margin:8px 0 0;line-height:1.5}
 .hs-msg{font-size:.85rem;color:#8a3b12;min-height:1.2em;margin:4px 0}
 .hs-sum{font-weight:700;font-size:1.05rem}.hs-sub2{font-size:.85rem;color:#555;margin:2px 0 8px}
+.hs-two{display:block}
+@media(min-width:900px){
+.hs-panel.wide{max-width:1320px}
+.hs-two{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,3fr);gap:20px;align-items:start}
+.hs-left .hs-stage{width:100%;max-width:calc((100dvh - 370px) * 1.5);margin:0 auto}
+.hs-right .hs-h3{margin-top:0}
+.hs-right .hs-opt{min-height:60px;margin-bottom:6px}
+.hs-right .hs-opt .th{width:64px;height:44px}
+}
 .hs-stage{position:relative;background:#1a1714;border-radius:10px;overflow:hidden;line-height:0;aspect-ratio:3/2}
 .hs-stage img{width:100%;height:100%;object-fit:contain;display:block}
 .hs-tag{position:absolute;top:10px;left:10px;background:#1f2420;color:#fff;font-weight:700;font-size:.8rem;padding:8px 14px;border-radius:8px;line-height:1}
@@ -163,7 +177,7 @@
     const panel = document.createElement('div'); panel.className = 'hs-panel'; o.appendChild(panel);
     panel.appendChild(head('Select', 'Choose compositions', close));
     const body = document.createElement('div'); body.className = 'hs-body'; panel.appendChild(body);
-    body.innerHTML = '<p class="hs-sub">Choose up to ' + MAX_SEL + ' crops. We try 3 styles for each.</p>';
+    body.innerHTML = '<p class="hs-sub">Choose up to four Hero Shots. Explore each composition in three photographic styles.</p>';
     const grid = document.createElement('div'); grid.className = 'hs-grid'; body.appendChild(grid);
     const left = document.createElement('div'); const right = document.createElement('div'); grid.appendChild(left); grid.appendChild(right);
     const imgWrap = document.createElement('div'); imgWrap.className = 'hs-img'; left.appendChild(imgWrap);
@@ -173,7 +187,7 @@
     count.innerHTML = '<span id="hs-count" aria-live="polite"></span><span><button type="button" class="hs-link" id="hs-recsel">Select Recommended</button><button type="button" class="hs-link" id="hs-preview">Preview Styles</button></span>';
     right.appendChild(count); right.appendChild(rowsEl);
     const msg = document.createElement('div'); msg.className = 'hs-msg'; msg.setAttribute('role', 'status'); right.appendChild(msg);
-    const terms = document.createElement('p'); terms.className = 'hs-terms'; terms.innerHTML = TERMS.map(esc).join('<br>'); right.appendChild(terms);
+    const terms = document.createElement('details'); terms.className = 'hs-how'; terms.innerHTML = '<summary>How credits work</summary><p class="hs-terms">' + TERMS.map(esc).join('<br>') + '<br>Each finished photo costs ' + FINAL_CREDITS + ' more credit. Your drafts are kept for ' + RETENTION_DAYS + ' days.</p>'; right.appendChild(terms);
     const foot = document.createElement('div'); foot.className = 'hs-foot'; panel.appendChild(foot);
     foot.innerHTML = '<div class="hs-sum" id="hs-sum" aria-live="polite"></div><div class="hs-sub2">Each finished photo costs ' + FINAL_CREDITS + ' more credit.</div><button type="button" class="hs-btn primary" id="hs-go" style="width:100%"></button>';
     const go = foot.querySelector('#hs-go');
@@ -186,7 +200,7 @@
       b.onclick = () => { focusRow(s.id); };
       const r = document.createElement('div'); r.className = 'hs-row';
       const rec = isRecommended(s), why = whyOf(s);
-      r.innerHTML = '<div class="top"><button type="button" class="pick" role="checkbox" aria-checked="false"><span class="n">' + (i + 1) + '</span><span class="t">' + esc(s.name) + '</span></button>' +
+      r.innerHTML = '<div class="top"><button type="button" class="pick" role="checkbox" aria-checked="false"><span class="n">' + (i + 1) + '</span><span class="t">' + esc(s.name) + '</span><span class="ck" aria-hidden="true">\u2713</span></button>' +
         '<button type="button" class="adj" aria-label="Preview and refine the crop for ' + esc(s.name) + '">Preview &amp; Refine</button></div>' +
         (rec || why ? '<div class="meta">' + (rec ? '<span class="hs-rec">\u2726 AI Recommended</span>' : '') + (why ? '<span>' + esc(why) + '</span>' : '') + '</div>' : '');
       rowEls[s.id] = r; rowsEl.appendChild(r);
@@ -251,13 +265,13 @@
     let at = 0, loaded = 0, failed = false;
     const scroller = document.querySelector('.hs-body'), keepScroll = scroller ? scroller.scrollTop : 0;
     const o = overlay('Preview styles', close); o.id = 'hs-preview-ov'; o.style.zIndex = 10010;
-    const panel = document.createElement('div'); panel.className = 'hs-panel'; o.appendChild(panel);
+    const panel = document.createElement('div'); panel.className = 'hs-panel wide'; o.appendChild(panel);
     panel.appendChild(head('Free examples', 'Preview styles', close));
     const body = document.createElement('div'); body.className = 'hs-body'; panel.appendChild(body);
-    body.innerHTML = '<p class="hs-sub">One example photo in three styles.</p><div class="hs-stage" id="hsp-stage"><div class="hs-tag">EXAMPLE</div><button type="button" class="hs-fs" id="hsp-fs">Full screen</button><img id="hsp-img" alt=""></div>' +
+    body.innerHTML = '<p class="hs-sub">One example photo in three styles.</p><div class="hs-two"><div class="hs-left"><div class="hs-stage" id="hsp-stage"><div class="hs-tag">EXAMPLE</div><button type="button" class="hs-fs" id="hsp-fs">Full screen</button><img id="hsp-img" alt=""></div></div><div class="hs-right">' +
       '<div class="hs-note amber" id="hsp-fail" hidden><b>Examples are unavailable right now</b>We couldn\u2019t load the example photographs. Your crop selections are unchanged and nothing was charged.</div>' +
       '<h3 class="hs-h3">Try each style for free</h3><div role="radiogroup" aria-label="Style examples" id="hsp-opts"></div>' +
-      '<div class="hs-note green"><b>This is a sample, independent of your photo.</b>Viewing examples uses no credits.</div>';
+      '<div class="hs-note green"><b>This is a sample, independent of your photo.</b>Viewing examples uses no credits.</div></div></div>';
     const foot = document.createElement('div'); foot.className = 'hs-foot'; panel.appendChild(foot);
     foot.innerHTML = '<div class="hs-sum">Free style preview</div><div class="hs-sub2">Your crop selections stay unchanged.</div><button type="button" class="hs-btn primary" id="hsp-back" style="width:100%">Back to selections</button>';
     const optsEl = body.querySelector('#hsp-opts'), img = body.querySelector('#hsp-img');
@@ -338,7 +352,7 @@
     const cuts = [];
     for (const s of shots) { const b64 = await root.cropHeroCapture(sourceClean, s.capture); const h = await root.heroSha256(b64); cuts.push({ shot: s, b64, version: (h.hash || rnd()).slice(0, 32) }); }
     const requestKey = o.requestKey || ('hs' + rnd());
-    const r = await post('reserve', { pricingVersion: PRICING_VERSION, requestKey, kind: o.kind === 'iteration' ? 'iteration' : 'draft', crops: cuts.map((c, i) => ({ cropKey: 'crop' + (c.shot.id) + '-' + i, cropVersion: c.version, meta: { name: c.shot.name, roomName: rm.roomName, category: c.shot.category, reason: whyOf(c.shot), recommended: c.shot.recommended_photographic_style, capture: c.shot.capture, iteration: o.kind === 'iteration', correctedOnly: !!rm.correctedOnly } })) }).catch(() => null);
+    const r = await post('reserve', { pricingVersion: PRICING_VERSION, requestKey, kind: o.kind === 'iteration' ? 'iteration' : 'draft', crops: cuts.map((c, i) => ({ cropKey: 'crop' + (c.shot.id) + '-' + i, cropVersion: c.version, meta: { compliance: (root.heroComplianceContext ? root.heroComplianceContext(roomId) : undefined), name: c.shot.name, roomName: rm.roomName, category: c.shot.category, reason: whyOf(c.shot), recommended: c.shot.recommended_photographic_style, capture: c.shot.capture, iteration: o.kind === 'iteration', correctedOnly: !!rm.correctedOnly } })) }).catch(() => null);
     if (!r) { root.showToast('Credit check failed — please try again. Nothing was charged.', 'error'); return; }
     if (!r.ok) {
       const d = r.data || {};
@@ -433,7 +447,7 @@
       let nextId = 0;
       (r.data.crops || []).forEach(c => {
         if (live.has(c.cropId)) return;
-        const done = {}; (c.jobs || []).forEach(j => { if (j.status === 'done' && j.hasDraft) done[j.style] = true; });
+        const done = {}, qc = {}; (c.jobs || []).forEach(j => { if (j.status === 'done' && j.hasDraft) { done[j.style] = true; if (j.validation) qc[j.style] = j.validation; } });
         const finals = {}; (c.finals || []).forEach(f => { const st = String(f.draftId).split(':')[1]; finals[st] = f; });
         if (!Object.keys(done).length && !Object.keys(finals).length) return;
         const m = c.meta || {};
@@ -443,10 +457,11 @@
           createdAt: Date.parse(c.createdAt) || Date.now(), expiresAt: c.expiresAt, recovered: true, loaded: false, correctedOnly: !!m.correctedOnly };
         STYLES.forEach(st => {
           const f = finals[st];
-          if (!done[st] && !(f && f.hasFinal)) return;
+          if (!done[st] && !(f && (f.hasFinal || f.cleanUrl))) return;
           const id = ++nextId; g.entryIds[st] = id; g.styleState[st] = 'ready';
           recoveredRoom.heroDetailShots[id] = { id, name: g.name, photoStyle: st, heroGroup: g.id, draftUid: c.cropId + ':' + st, treatmentOf: null, capture: m.capture, framing: { aiCapture: m.capture }, status: 'draft', draftBase64: null, needsLoad: !!done[st],
-            validation: { state: 'recovered' }, recoveredFinal: f && f.hasFinal ? { viewUrl: f.finalUrl, downloadUrl: f.downloadUrl } : null, finalPurchased: !!f };
+            validation: qc[st] || { state: 'recovered' }, complianceCtx: m.compliance || { projectId: null, roomName: m.roomName, correctedOnly: !!m.correctedOnly },
+            recoveredFinal: f && (f.hasFinal || f.cleanUrl) ? { viewUrl: f.hasFinal ? f.finalUrl : null, downloadUrl: f.downloadUrl, cleanUrl: f.cleanUrl, complianceState: f.complianceState, complianceError: f.complianceError } : null, finalPurchased: !!f };
         });
         STYLES.forEach(st => { if (!g.entryIds[st]) g.missing[st] = { cause: 'unknown' }; });
         recoveredRoom.heroGroups[g.id] = g;
@@ -464,6 +479,8 @@
     if (g.hasSource && !g.cropBase64) jobs.push(post('image', { cropId: g.cropId, style: 'source' }).then(x => { if (x.ok) g.cropBase64 = x.data.base64; }));
     Object.values(g.entryIds).forEach(id => { const e = recoveredRoom.heroDetailShots[id]; if (e && e.needsLoad && !e.draftBase64) jobs.push(post('image', { cropId: g.cropId, style: e.photoStyle }).then(x => { if (x.ok) { e.draftBase64 = x.data.base64; e.needsLoad = false; } else e.loadFailed = true; })); });
     await Promise.all(jobs); g.loaded = true;
+    // A purchased final the closed browser left unfinished (badge, private copy, compliance record) is finished now, with no new charge.
+    Object.values(g.entryIds).forEach(id => { const e = recoveredRoom.heroDetailShots[id]; if (e && e.recoveredFinal && (!e.recoveredFinal.viewUrl || e.recoveredFinal.complianceState !== 'attached') && root.heroResolveRecoveredFinal) root.heroResolveRecoveredFinal(RECOVERED_ROOM, id); });
   }
   function showRecoveredBanner() {
     css();
@@ -494,12 +511,14 @@
     let style = null;
     const returnFocus = document.activeElement;
     const o = overlay('Your drafts', close); o.id = 'hs-gallery';
-    const panel = document.createElement('div'); panel.className = 'hs-panel'; o.appendChild(panel);
+    const panel = document.createElement('div'); panel.className = 'hs-panel wide'; o.appendChild(panel);
     function close() { closeOverlay(o); if (returnFocus && returnFocus.focus) try { returnFocus.focus(); } catch (e) {} root.renderRoomQueue(); }
     function pickStyle(g) {
       const have = delivered(roomId, g);
       if (style && have.includes(style)) return style;
       if (styleHint && have.includes(styleHint)) return styleHint;
+      const owned = have.filter(st => { const en = entry(roomId, g.entryIds[st]); return en && (en.status === 'final' || en.recoveredFinal); });   // a purchased final opens first
+      if (owned.length) return owned.includes(g.recommended) ? g.recommended : owned[0];
       return have.includes(g.recommended) ? g.recommended : (have[0] || null);
     }
     function render() {
@@ -518,9 +537,11 @@
       const missing = STYLES.filter(st => !have.includes(st));
       let html = '';
       html += '<div class="hs-nav"><button type="button" class="hs-btn" id="hs-prev"' + (gi === 0 ? ' disabled' : '') + '>\u2039 Previous</button><div class="mid">Shot ' + (gi + 1) + ' of ' + list.length + '</div><button type="button" class="hs-btn" id="hs-next"' + (gi === list.length - 1 ? ' disabled' : '') + '>Next \u203a</button></div>';
+      html += '<div class="hs-two"><div class="hs-left">';
       if (img) {
         html += '<div class="hs-stage" id="hs-stage"><div class="hs-tag">' + ((isFinal || recFinal) ? (isFinal ? 'FINAL' : 'DRAFT \u00b7 FINAL PURCHASED') : 'DRAFT') + '</div><button type="button" class="hs-fs" id="hs-fs">Full screen</button><img alt="' + esc(g.name) + ', ' + esc(LABEL[style]) + (isFinal ? ' final' : ' draft') + '" src="' + esc(imgSrc(img)) + '"></div>';
         if (g.expiresAt) html += '<div class="hs-exp">Saved until ' + esc(fmtDate(g.expiresAt)) + (e && e.finalPurchased ? ' \u00b7 your purchased final stays available' : '') + '</div>';
+        html += '</div><div class="hs-right">';
         html += '<h3 class="hs-h3">Choose a draft</h3><div role="radiogroup" aria-label="Draft styles">';
         STYLES.forEach(st => {
           const ok = have.includes(st), en = ok ? entry(roomId, g.entryIds[st]) : null, sel = st === style;
@@ -529,6 +550,7 @@
         });
         html += '</div>';
       } else {
+        html += '</div><div class="hs-right">';
         html += '<div class="hs-note grey" style="margin-top:16px"><b>' + esc(g.name) + '</b>No drafts were delivered for this crop. ' + (g.credit === 'released' ? 'We restored 1 credit.' : 'Credit restoration pending.') + '</div>';
         if (g.credit === 'pending') html += '<div class="hs-sub2">Credit restoration pending \u2014 your credit is safe and will be confirmed in the ledger.</div>';
       }
@@ -539,6 +561,15 @@
           const first = missing[0], m = g.missing[first] || {};
           html += '<div class="hs-note amber"><b>' + esc(SHORTNAME[first]) + ' unavailable' + (m.retried ? ' after retry' : '') + '</b>' + esc(missingText(first, m.pending ? { cause: 'pending' } : m)) + '<br>' + have.length + (have.length === 1 ? ' draft' : ' drafts') + ' delivered \u00b7 ' + (g.credit === 'charged' ? '1 credit charged' : g.credit === 'released' ? 'fewer than ' + MIN_DRAFTS + ' styles arrived, so your credit was restored. This draft is still yours to buy' : '1 credit held while we confirm') + '.' + (e && style !== g.recommended && missing.includes(g.recommended) ? '<br>Showing ' + esc(LABEL[style]) + ' instead of ' + esc(LABEL[g.recommended]) + '.' : '') + '</div>';
         }
+        // Compliance record for a purchased final: visible, never silent.
+        if (e && (isFinal || recFinal)) {
+          if (e.resolving) html += '<div class="hs-note grey">Preparing your final\u2026</div>';
+          const cs = e.complianceAttachStatus || (e.recoveredFinal && e.recoveredFinal.complianceState) || (isFinal && !e.complianceAttachStatus ? 'pending' : null);
+          if (e.resolveError) html += '<div class="hs-note amber"><b>Your final is saved</b>It could not be prepared just now. Nothing was charged. Reopen this page to try again.</div>';
+          else if (cs === 'failed') html += '<div class="hs-note amber"><b>Not yet added to your compliance record</b>' + esc(e.complianceAttachError || (e.recoveredFinal && e.recoveredFinal.complianceError) || 'The attachment did not complete.') + '<br><button type="button" class="hs-link" id="hs-retry-comp">Retry</button></div>';
+          else if (cs === 'success' || cs === 'attached') html += '<div class="hs-note green"><b>Added to your compliance record</b></div>';
+          else if (cs === 'pending') html += '<div class="hs-note grey">Adding this photograph to your compliance record\u2026</div>';
+        }
         // QC for the selected draft only, immediately above the purchase.
         const v = e.validation || { state: 'unchecked' };
         if (v.state === 'flagged') html += '<div class="hs-note amber"><b>Review before you buy</b>' + esc((v.issues && v.issues[0]) || 'Something may differ from the original.') + '<br><button type="button" class="hs-link" id="hs-cmp">Compare with original</button></div>';
@@ -546,6 +577,7 @@
         else if (v.state === 'checking') html += '<div class="hs-note grey">Checking this draft\u2026</div>';
         else html += '<div style="margin-top:4px"><button type="button" class="hs-link" id="hs-cmp">Compare with original</button></div>';
       }
+      html += '</div></div>';
       panel.innerHTML = '';
       panel.appendChild(head('Your drafts', g.name, close));
       const body = document.createElement('div'); body.className = 'hs-body'; body.innerHTML = html; panel.appendChild(body);
@@ -573,6 +605,7 @@
       panel.querySelectorAll('.hs-opt').forEach(b => { b.onclick = () => { if (b.getAttribute('aria-disabled') === 'true') return; style = b.dataset.style; render(); const nb = panel.querySelector('.hs-opt[aria-checked=true]'); nb && nb.focus(); }; });
       q('#hs-fs') && (q('#hs-fs').onclick = () => { const st = q('#hs-stage'); const f = st.requestFullscreen || st.webkitRequestFullscreen; if (f) f.call(st); });
       q('#hs-cmp') && (q('#hs-cmp').onclick = () => compare(g, e));
+      q('#hs-retry-comp') && (q('#hs-retry-comp').onclick = async () => { await root.retryHeroShotComplianceAttach(roomId, e.id); render(); });
       q('#hs-refine') && (q('#hs-refine').onclick = () => refine(g, e));
       q('#hs-close2') && (q('#hs-close2').onclick = close);
       q('#hs-final') && (q('#hs-final').onclick = async () => { await root.heroSubBuyFinal(roomId, e.id); render(); });

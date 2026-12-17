@@ -46,6 +46,7 @@ create table if not exists hero_order_jobs (
   attempt     int  not null check (attempt in (1,2)),
   job_id      text,
   draft_key   text,                                            -- private object holding the delivered draft; set only by the render function
+  validation  jsonb,                                           -- the draft's existing quality-check result and warnings, kept with the draft so a recovered draft needs no new check
   status      text not null default 'started' check (status in ('started','done','failed','late')),
   cause       text,
   started_at  timestamptz not null default now(),
@@ -62,7 +63,9 @@ create table if not exists hero_finals (
   charges     int  not null default 0,
   refunds     int  not null default 0,
   final_key       text,                                        -- the purchased photograph, kept for as long as the account exists
-  final_clean_key text,                                        -- the same photograph without the disclosure badge (PRO Plus video)
+  final_clean_key text,                                        -- the upscaled photograph without the disclosure badge; saved by the upscale function BEFORE delivery is reported
+  compliance_state text not null default 'pending' check (compliance_state in ('pending','attached','failed')),  -- AB 723 compliance-page attachment, tracked so it cannot be silently skipped
+  compliance_error text,
   updated_at  timestamptz not null default now(),
   unique (user_id, draft_id)
 );
@@ -256,15 +259,16 @@ $$;
 
 -- The upscale function reports what actually happened, from the server, before it answers the browser. Success on a purchase that was
 -- already refunded is NOT accepted (the function then withholds the image), so a restored credit and a completed charge never coexist.
-create or replace function hero_final_report(p_user uuid, p_draft text, p_ok boolean)
+create or replace function hero_final_report(p_user uuid, p_draft text, p_ok boolean, p_clean_key text default null)
 returns jsonb language plpgsql set search_path = public, pg_temp as $$
-declare f hero_finals; v_bal int;
+declare f hero_finals; v_bal int; v_ok boolean := p_ok;
 begin
   perform pg_advisory_xact_lock(hashtext('hero:' || p_user::text));
   select * into f from hero_finals where user_id = p_user and draft_id = p_draft for update;
   if not found then return jsonb_build_object('ok', true, 'accepted', false, 'refunded', false, 'balance', hero_balance(p_user)); end if;
-  if p_ok then
-    if f.state = 'paid' then update hero_finals set state = 'delivered', updated_at = now() where id = f.id; end if;
+  if v_ok and coalesce(p_clean_key, '') = '' then v_ok := false; end if;   -- delivered means SAVED: a success with nothing stored is a failure and is refunded
+  if v_ok then
+    if f.state = 'paid' then update hero_finals set state = 'delivered', final_clean_key = p_clean_key, updated_at = now() where id = f.id; end if;
     return jsonb_build_object('ok', true, 'accepted', f.state in ('paid','delivered'), 'refunded', false, 'balance', hero_balance(p_user));
   end if;
   if f.state <> 'paid' then return jsonb_build_object('ok', true, 'accepted', false, 'refunded', false, 'balance', hero_balance(p_user)); end if;
@@ -274,10 +278,10 @@ begin
 end $$;
 
 -- Where the purchased photograph is kept (set after the browser uploads it to the private location the backend signed).
-create or replace function hero_final_store(p_user uuid, p_draft text, p_final text, p_clean text)
+create or replace function hero_final_store(p_user uuid, p_draft text, p_final text)
 returns jsonb language plpgsql set search_path = public, pg_temp as $$
 begin
-  update hero_finals set final_key = p_final, final_clean_key = p_clean, updated_at = now()
+  update hero_finals set final_key = p_final, updated_at = now()
    where user_id = p_user and draft_id = p_draft and state = 'delivered';
   return jsonb_build_object('ok', found);
 end $$;
@@ -290,9 +294,9 @@ returns jsonb language sql stable set search_path = public, pg_temp as $$
       'cropId', c.id, 'orderId', c.order_id, 'kind', o.kind, 'state', c.state, 'delivered', c.delivered, 'meta', c.meta,
       'sourceKey', case when c.purged_at is null then c.source_key end, 'createdAt', c.created_at, 'expiresAt', c.expires_at,
       'jobs', coalesce((select jsonb_agg(jsonb_build_object('style', j.style, 'attempt', j.attempt, 'status', j.status, 'cause', j.cause,
-                          'draftKey', case when c.purged_at is null then j.draft_key end, 'startedAt', j.started_at) order by j.style, j.attempt)
+                          'draftKey', case when c.purged_at is null then j.draft_key end, 'validation', j.validation, 'startedAt', j.started_at) order by j.style, j.attempt)
                         from hero_order_jobs j where j.crop_id = c.id), '[]'::jsonb),
-      'finals', coalesce((select jsonb_agg(jsonb_build_object('draftId', f.draft_id, 'state', f.state, 'finalKey', f.final_key, 'finalCleanKey', f.final_clean_key))
+      'finals', coalesce((select jsonb_agg(jsonb_build_object('draftId', f.draft_id, 'state', f.state, 'finalKey', f.final_key, 'finalCleanKey', f.final_clean_key, 'complianceState', f.compliance_state, 'complianceError', f.compliance_error))
                         from hero_finals f where f.user_id = c.user_id and f.draft_id like c.id::text || ':%' and f.state in ('paid','delivered')), '[]'::jsonb)
     ) as row
     from hero_order_crops c join hero_orders o on o.id = c.order_id
@@ -302,6 +306,60 @@ returns jsonb language sql stable set search_path = public, pg_temp as $$
     order by c.created_at desc limit 40
   ) t
 $$;
+
+-- Quality-check result kept with the draft (advisory only; never affects billing). Shape is enforced here, not trusted from the browser.
+create or replace function hero_job_validation(p_user uuid, p_crop uuid, p_style text, p_val jsonb)
+returns jsonb language plpgsql set search_path = public, pg_temp as $$
+declare v jsonb; n int;
+begin
+  if p_val is null or jsonb_typeof(p_val) <> 'object' or coalesce(p_val->>'state','') not in ('passed','flagged','unchecked') then return jsonb_build_object('ok', false); end if;
+  v := jsonb_build_object('state', p_val->>'state',
+        'issues', coalesce((select jsonb_agg(left(x, 240)) from (select jsonb_array_elements_text(case when jsonb_typeof(p_val->'issues') = 'array' then p_val->'issues' else '[]'::jsonb end) as x limit 5) q), '[]'::jsonb));
+  update hero_order_jobs j set validation = v
+   where j.id = (select j2.id from hero_order_jobs j2 join hero_order_crops c on c.id = j2.crop_id
+                  where j2.crop_id = p_crop and c.user_id = p_user and j2.style = p_style and j2.status = 'done' order by j2.attempt desc limit 1);
+  get diagnostics n = row_count;
+  return jsonb_build_object('ok', n > 0);
+end $$;
+
+-- The originating property and source image, recorded with the composition so a final bought in a later session follows the same compliance workflow.
+create or replace function hero_crop_context(p_user uuid, p_crop uuid, p_ctx jsonb)
+returns jsonb language plpgsql set search_path = public, pg_temp as $$
+declare n int;
+begin
+  if p_ctx is null or jsonb_typeof(p_ctx) <> 'object' or length(p_ctx::text) > 3000 then return jsonb_build_object('ok', false); end if;
+  update hero_order_crops set meta = coalesce(meta, '{}'::jsonb) || jsonb_build_object('compliance', p_ctx) where id = p_crop and user_id = p_user;
+  get diagnostics n = row_count;
+  return jsonb_build_object('ok', n > 0);
+end $$;
+
+-- Compliance-page attachment state for a purchased final: 'attached' only when the attachment workflow reports success.
+create or replace function hero_final_compliance(p_user uuid, p_draft text, p_state text, p_error text)
+returns jsonb language plpgsql set search_path = public, pg_temp as $$
+begin
+  if p_state not in ('pending','attached','failed') then return jsonb_build_object('ok', false); end if;
+  update hero_finals set compliance_state = p_state, compliance_error = left(p_error, 300), updated_at = now()
+   where user_id = p_user and draft_id = p_draft and state = 'delivered';
+  return jsonb_build_object('ok', found);
+end $$;
+
+-- A purchase that was reported delivered but has nothing stored is refunded (cannot happen through the upscale function; this covers lost storage).
+create or replace function hero_finals_unstored(p_age_seconds int, p_limit int)
+returns jsonb language sql stable set search_path = public, pg_temp as $$
+  select coalesce(jsonb_agg(jsonb_build_object('userId', user_id, 'draftId', draft_id, 'cleanKey', final_clean_key, 'finalKey', final_key)), '[]'::jsonb)
+  from (select * from hero_finals where state = 'delivered' and final_key is null and updated_at < now() - make_interval(secs => p_age_seconds) order by updated_at limit p_limit) t
+$$;
+create or replace function hero_final_unavailable(p_user uuid, p_draft text)
+returns jsonb language plpgsql set search_path = public, pg_temp as $$
+declare f hero_finals; v_bal int;
+begin
+  perform pg_advisory_xact_lock(hashtext('hero:' || p_user::text));
+  select * into f from hero_finals where user_id = p_user and draft_id = p_draft and state = 'delivered' for update;
+  if not found then return jsonb_build_object('ok', true, 'refunded', false); end if;
+  v_bal := hero_ledger_add(p_user, 1, 'refund', 'hero_final_refund', 'hero:finalrefund:' || f.id || ':' || f.charges);
+  update hero_finals set state = 'refunded', refunds = refunds + 1, final_key = null, final_clean_key = null, updated_at = now() where id = f.id;
+  return jsonb_build_object('ok', true, 'refunded', true, 'balance', v_bal);
+end $$;
 
 -- AUTOMATIC RECONCILIATION (no subscriber action needed). Run every few minutes by a scheduled function.
 --  1. A reserved crop whose jobs have all ended, timed out, or that was never started within p_abandon seconds is settled by the same
@@ -349,7 +407,7 @@ begin
   for fn in select p.oid::regprocedure as sig from pg_proc p join pg_namespace n on n.oid = p.pronamespace
              where n.nspname = 'public' and p.proname in ('hero_ledger_add','hero_balance','hero_reserve_order','hero_authorize_job','hero_job_attach','hero_job_info',
                'hero_crop_source','hero_job_mark','hero_settle_crop','hero_final_begin','hero_final_authorize','hero_final_report','hero_final_store','hero_recover',
-               'hero_reconcile','hero_expired_drafts','hero_mark_purged') loop
+               'hero_reconcile','hero_expired_drafts','hero_mark_purged','hero_job_validation','hero_crop_context','hero_final_compliance','hero_finals_unstored','hero_final_unavailable') loop
     execute format('revoke all on function %s from public, anon, authenticated', fn.sig);
     execute format('grant execute on function %s to service_role', fn.sig);
   end loop;
@@ -360,7 +418,7 @@ end $$;
 -- Optional belt for the retention promise (S3 lifecycle on the private prefix, 10 days): hero-drafts/
 -- Rollback (nothing here changes credit_ledger rows already written; refund any open reservation first with hero_reconcile(2,360,0,0)):
 --   drop function if exists hero_mark_purged, hero_expired_drafts, hero_reconcile, hero_recover, hero_final_store, hero_final_report,
---     hero_final_authorize, hero_final_begin, hero_settle_crop, hero_job_mark, hero_crop_source, hero_job_info, hero_job_attach,
+--     hero_final_authorize, hero_final_begin, hero_job_validation, hero_crop_context, hero_final_compliance, hero_finals_unstored, hero_final_unavailable, hero_settle_crop, hero_job_mark, hero_crop_source, hero_job_info, hero_job_attach,
 --     hero_authorize_job, hero_reserve_order, hero_balance, hero_ledger_add;
 --   drop index if exists credit_ledger_hero_description_uq;
 --   drop table if exists hero_finals, hero_order_jobs, hero_order_crops, hero_orders;

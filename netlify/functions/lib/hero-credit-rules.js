@@ -15,6 +15,7 @@ const HERO_FINAL_COST = 1;
 const HERO_MIN_DRAFTS_TO_CHARGE = 2;
 const HERO_RETENTION_DAYS = 7;                  // drafts are kept at least this long (the migration sets expires_at the same way)
 const HERO_ABANDON_SECONDS = 20 * 60;           // a reservation nobody settled by then is settled by the scheduled reconciler
+const HERO_FINAL_STORE_GRACE_SECONDS = 3600;       // a delivered final with nothing stored for this long is checked by the sweep
 const HERO_FINAL_DEADLINE_SECONDS = 10 * 60;    // a final that the upscale function never reported as delivered is refunded after this
 const HERO_JOB_DEADLINE_SECONDS = 6 * 60;      // the render function's real limit plus margin; later results are marked late and never billed
 const HERO_STYLES = ["standard", "editorial_dof", "fixture_macro"];
@@ -22,6 +23,17 @@ const HERO_REASONS = new Set(["hero_shot_draft_batch", "hero_shot_redraft", "her
 
 // What is remembered about a composition so it can be shown again after a refresh: a name, where it sits in the photo, which style
 // the AI recommended. Whitelisted and bounded; nothing here affects what is charged.
+// The originating property and source image, kept so a final bought in a later session follows the same compliance workflow.
+function heroCompliance(c) {
+  const o = {}; if (!c || typeof c !== "object") return o;
+  const str = (v, n) => String(v == null ? "" : v).replace(/[\u0000-\u001f<>]/g, " ").slice(0, n);
+  const url = (v) => /^https:\/\/[^\s]{1,600}$/.test(String(v || "")) ? String(v) : null;
+  if (c.projectId) o.projectId = str(c.projectId, 80); if (c.projectAddress) o.projectAddress = str(c.projectAddress, 200);
+  if (c.originalId) o.originalId = str(c.originalId, 80); if (c.originalName) o.originalName = str(c.originalName, 160); if (url(c.originalUrl)) o.originalUrl = url(c.originalUrl);
+  if (c.roomName) o.roomName = str(c.roomName, 80); if (c.roomMode) o.roomMode = str(c.roomMode, 20);
+  if (c.correctedOnly === true) o.correctedOnly = true; if (c.prospecting === true) o.prospecting = true;
+  return o;
+}
 function heroMeta(m) {
   const o = {}; if (!m || typeof m !== "object") return o;
   const str = (v, n) => String(v == null ? "" : v).replace(/[\u0000-\u001f<>]/g, " ").slice(0, n);
@@ -31,6 +43,7 @@ function heroMeta(m) {
   if (m.capture && typeof m.capture === "object") { const c = { x: num(m.capture.x), y: num(m.capture.y), w: num(m.capture.w), h: num(m.capture.h) }; if (Object.values(c).every(v => v !== null)) o.capture = c; }
   if (m.iteration === true) o.iteration = true;
   if (m.correctedOnly === true) o.correctedOnly = true;   // decides which disclosure badge a recovered final gets
+  if (m.compliance) { const c = heroCompliance(m.compliance); if (Object.keys(c).length) o.compliance = c; }
   return o;
 }
 
@@ -70,4 +83,5 @@ function heroTerms() {
     `Fewer than ${HERO_MIN_DRAFTS_TO_CHARGE} delivered? We restore the credit automatically. Any draft that did arrive stays available to buy.`];
 }
 
-module.exports = { heroMeta, HERO_PRICING_VERSION, HERO_MAX_SELECTION, HERO_CROP_COST, HERO_FINAL_COST, HERO_MIN_DRAFTS_TO_CHARGE, HERO_RETENTION_DAYS, HERO_ABANDON_SECONDS, HERO_FINAL_DEADLINE_SECONDS, HERO_JOB_DEADLINE_SECONDS, HERO_STYLES, HERO_REASONS, heroOrderRequest, heroFailureCause, heroRetrySafe, heroTerms };
+module.exports = {
+  heroCompliance, heroMeta, HERO_PRICING_VERSION, HERO_MAX_SELECTION, HERO_CROP_COST, HERO_FINAL_COST, HERO_MIN_DRAFTS_TO_CHARGE, HERO_RETENTION_DAYS, HERO_ABANDON_SECONDS, HERO_FINAL_DEADLINE_SECONDS, HERO_FINAL_STORE_GRACE_SECONDS, HERO_JOB_DEADLINE_SECONDS, HERO_STYLES, HERO_REASONS, heroOrderRequest, heroFailureCause, heroRetrySafe, heroTerms };

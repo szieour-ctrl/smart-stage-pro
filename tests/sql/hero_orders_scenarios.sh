@@ -102,12 +102,12 @@ ok "the upscale function may run for a paid final" true "$($Q -c "select hero_fi
 ok "it may not run for an unpaid draft" false "$($Q -c "select hero_final_authorize('$U','$D2')->>'ok'")"
 ok "a failed upscale restores the credit" true "$($Q -c "select hero_final_report('$U','$D',false)->>'refunded'")"; ok "balance restored" 5 "$(bal)"
 ok "a second failure report refunds nothing more" false "$($Q -c "select hero_final_report('$U','$D',false)->>'refunded'")"
-ok "a success reported after the refund is NOT accepted (image withheld)" false "$($Q -c "select hero_final_report('$U','$D',true)->>'accepted'")"; ok "and nothing is charged for it" 5 "$(bal)"
+ok "a success reported after the refund is NOT accepted (image withheld)" false "$($Q -c "select hero_final_report('$U','$D',true,'hero-finals/$U/clean.jpg')->>'accepted'")"; ok "and nothing is charged for it" 5 "$(bal)"
 ok "retry charges once" true "$($Q -c "select hero_final_begin('$U','$D')->>'charged'")"
-ok "success is accepted" true "$($Q -c "select hero_final_report('$U','$D',true)->>'accepted'")"; ok "one net charge" 4 "$(bal)"
+ok "success is accepted" true "$($Q -c "select hero_final_report('$U','$D',true,'hero-finals/$U/clean.jpg')->>'accepted'")"; ok "one net charge" 4 "$(bal)"
 ok "after delivery a late failure cannot refund" false "$($Q -c "select hero_final_report('$U','$D',false)->>'refunded'")"
 ok "repeat request after delivery is free" false "$($Q -c "select hero_final_begin('$U','$D')->>'charged'")"; ok "download and repeat purchases leave the balance alone" 4 "$(bal)"
-ok "the purchased photograph's location is recorded" true "$($Q -c "select hero_final_store('$U','$D','hero-finals/$U/f.jpg','hero-finals/$U/c.jpg')->>'ok'")"
+ok "the purchased photograph's location is recorded" true "$($Q -c "select hero_final_store('$U','$D','hero-finals/$U/f.jpg')->>'ok'")"
 for i in 1 2 3 4 5 6; do $Q -c "select hero_final_begin('$U','$D2')" >/dev/null & done; wait; ok "six simultaneous final requests for one draft: one charge" 3 "$(bal)"
 ok "another draft is purchasable separately" true "$($Q -c "select hero_final_begin('$U','$D3')->>'charged'")"; ok "balance" 2 "$(bal)"
 
@@ -134,13 +134,13 @@ $Q -c "select hero_final_begin('$U','$C:standard')" >/dev/null; ok "final charge
 ok "a recent final is left alone" 0 "$($Q -c "select (hero_reconcile($MIN,360,1200,600)->>'finalsRefunded')::int")"
 $Q -c "update hero_finals set updated_at = now() - interval '20 minutes' where user_id='$U'" >/dev/null
 ok "a final with no success reported from the server is refunded" 1 "$($Q -c "select (hero_reconcile($MIN,360,1200,600)->>'finalsRefunded')::int")"; ok "balance restored" 4 "$(bal)"
-ok "a success arriving after that refund is not accepted" false "$($Q -c "select hero_final_report('$U','$C:standard',true)->>'accepted'")"
-echo "   a delivered final is never swept:"; $Q -c "select hero_final_begin('$U','$C:editorial_dof'); select hero_final_report('$U','$C:editorial_dof',true)" >/dev/null; $Q -c "update hero_finals set updated_at = now() - interval '2 days' where user_id='$U'" >/dev/null
+ok "a success arriving after that refund is not accepted" false "$($Q -c "select hero_final_report('$U','$C:standard',true,'hero-finals/$U/clean.jpg')->>'accepted'")"
+echo "   a delivered final is never swept:"; $Q -c "select hero_final_begin('$U','$C:editorial_dof'); select hero_final_report('$U','$C:editorial_dof',true,'hero-finals/$U/clean.jpg')" >/dev/null; $Q -c "update hero_finals set updated_at = now() - interval '2 days' where user_id='$U'" >/dev/null
 ok "delivered final stays charged" 0 "$($Q -c "select (hero_reconcile($MIN,360,1200,600)->>'finalsRefunded')::int")"; ok "balance" 3 "$(bal)"
 
 echo "# 10 recovery after refresh, browser closure and sign-in; seven-day retention"; newuser 8
 R=$(res o10 "$(crops 2)"); A=$(cid "$R" 0); B=$(cid "$R" 1); deliver $A 3; deliver $B 1; settle $A >/dev/null; settle $B >/dev/null
-$Q -c "select hero_crop_source('$A','hero-drafts/$U/$A/source.jpg'); select hero_final_begin('$U','$A:standard'); select hero_final_report('$U','$A:standard',true); select hero_final_store('$U','$A:standard','hero-finals/$U/a.jpg','hero-finals/$U/ac.jpg')" >/dev/null
+$Q -c "select hero_crop_source('$A','hero-drafts/$U/$A/source.jpg'); select hero_final_begin('$U','$A:standard'); select hero_final_report('$U','$A:standard',true,'hero-finals/$U/clean.jpg'); select hero_final_store('$U','$A:standard','hero-finals/$U/a.jpg')" >/dev/null
 J=$($Q -c "select hero_recover('$U')")
 ok "both compositions come back" 2 "$(echo "$J" | js "len(d)")"
 ok "a composition keeps its name from the order" "Shot 0" "$(echo "$J" | js "[c['meta']['name'] for c in d if c['cropId']=='$A'][0]")"
@@ -163,6 +163,29 @@ ok "purged drafts no longer appear" 1 "$($Q -c "select hero_recover('$U')" | js 
 ok "the purchased final of a purged composition survives" "hero-finals/$U/a.jpg" "$($Q -c "select hero_recover('$U')" | js "d[0]['finals'][0]['finalKey']")"
 ok "and carries no draft keys" 0 "$($Q -c "select hero_recover('$U')" | js "len([j for j in d[0]['jobs'] if j['draftKey']])")"
 ok "pending (unsettled) compositions are never purged" 0 "$(newuser 3; R=$(res o10p "$(crops 1)"); $Q -c "update hero_order_crops set expires_at = now() - interval '9 days' where user_id='$U'" >/dev/null; $Q -c "select hero_expired_drafts(50)" | js "len(d)")"
+
+
+echo "# 10b final delivery: no purchase can stay charged and unreachable; QC results and compliance context persist"; newuser 8
+R=$(res o10b "$(crops 1)"); C=$(cid "$R" 0); deliver $C 3; settle $C >/dev/null
+$Q -c "select hero_final_begin('$U','$C:standard')" >/dev/null; B0=$(bal)
+ok "a success report with nothing stored is a failure: refunded" true "$($Q -c "select hero_final_report('$U','$C:standard',true)->>'refunded'")"; ok "credit restored" $((B0+1)) "$(bal)"
+$Q -c "select hero_final_begin('$U','$C:standard')" >/dev/null; $Q -c "select hero_final_report('$U','$C:standard',true,'hero-finals/$U/$C-standard-clean.jpg')" >/dev/null
+J=$($Q -c "select hero_recover('$U')"); F=$(echo "$J" | js "d[0]['finals'][0]['finalCleanKey'] is not None")
+ok "browser closes after delivery: the saved clean photograph is already recorded for recovery" True "$F"
+ok "and the badged copy is still missing (the browser never uploaded it)" True "$(echo "$J" | js "d[0]['finals'][0]['finalKey'] is None")"
+$Q -c "update hero_finals set updated_at = now() - interval '3 hours' where user_id='$U'" >/dev/null
+ok "an unstored delivered final is listed for the sweep" 1 "$($Q -c "select count(*) from jsonb_array_elements(hero_finals_unstored(3600,50)) e where e->>'userId'='$U'")"
+B1=$(bal); ok "if its storage object is gone the sweep refunds it" true "$($Q -c "select hero_final_unavailable('$U','$C:standard')->>'refunded'")"; ok "balance restored" $((B1+1)) "$(bal)"
+ok "a second refund attempt does nothing" false "$($Q -c "select hero_final_unavailable('$U','$C:standard')->>'refunded'")"
+ok "QC result is kept with the draft" true "$($Q -c "select hero_job_validation('$U','$C','standard','{\"state\":\"flagged\",\"issues\":[\"Chain links differ.\"]}')->>'ok'")"
+J=$($Q -c "select hero_recover('$U')"); ok "recovered draft carries its warning" "flagged" "$(echo "$J" | js "[j['validation']['state'] for j in d[0]['jobs'] if j['style']=='standard'][0]")"
+ok "a malformed QC value is refused" false "$($Q -c "select hero_job_validation('$U','$C','standard','{\"state\":\"hacked\"}')->>'ok'")"
+ok "compliance context is stored with the composition" true "$($Q -c "select hero_crop_context('$U','$C','{\"projectId\":\"p1\",\"originalUrl\":\"https://x/o.jpg\"}')->>'ok'")"
+ok "and comes back on recovery" p1 "$($Q -c "select hero_recover('$U')" | js "d[0]['meta']['compliance']['projectId']")"
+ok "a final's compliance state defaults to pending" pending "$($Q -c "select compliance_state from hero_finals where user_id='$U' and draft_id='$C:standard'")"
+$Q -c "select hero_final_begin('$U','$C:editorial_dof'); select hero_final_report('$U','$C:editorial_dof',true,'k')" >/dev/null
+ok "attachment state is recorded" attached "$($Q -c "select hero_final_compliance('$U','$C:editorial_dof','attached',null); select compliance_state from hero_finals where draft_id='$C:editorial_dof' and user_id='$U'" | tail -1)"
+ok "another user cannot set a compliance state" false "$($Q -c "select hero_final_compliance('$(cat /proc/sys/kernel/random/uuid)','$C:editorial_dof','failed','x')->>'ok'")"
 
 echo "# 11 security: RLS, table privileges and function execution"; 
 T="hero_orders hero_order_crops hero_order_jobs hero_finals"

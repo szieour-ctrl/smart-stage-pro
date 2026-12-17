@@ -43,3 +43,35 @@ test("administrators keep legacy pricing and the legacy selector", () => {
   assert.match(idx, /HERO_BATCH_CREDITS = 1/); assert.match(idx, /HERO_REDRAFT_CREDITS = 1/); assert.match(idx, /HERO_FINAL_CREDITS = 1/);
   assert.match(idx, /if \(!_heroAdminFlagValue\) return HeroSub\.openSelector/);
 });
+
+test("final corrections: selector copy, checkmarks, collapsible credit terms, two-column layout, supplied photographs", () => {
+  assert.ok(sub.includes("Choose up to four Hero Shots. Explore each composition in three photographic styles."));
+  assert.ok(sub.includes("<summary>How credits work</summary>") && sub.includes("'details'"));
+  assert.match(sub, /class="ck" aria-hidden="true"/); assert.match(sub, /\.hs-box\.sel \.hs-badge::after/);
+  assert.match(sub, /@media\(min-width:900px\)/); assert.match(sub, /grid-template-columns:minmax\(0,7fr\) minmax\(0,3fr\)/);
+  assert.match(sub, /const SAMPLE_BASE = '\/hero-style-previews'/);
+  for (const f of ["example-1-standard.jpg", "example-1-editorial.jpg", "example-1-macro.jpg"]) assert.ok(fs.existsSync(path.join(__dirname, "..", "hero-style-previews", f)), f);
+});
+
+test("QC results, compliance context and compliance state are persisted and used on recovery", () => {
+  const order = read("netlify/functions/hero-order.js"), mig = read("supabase/migrations/20261217_hero_orders.sql");
+  for (const a of ["validation", "context", "compliance"]) assert.ok(order.includes("'" + a + "'") || order.includes('"' + a + '"'), a);
+  assert.match(mig, /function hero_job_validation/); assert.match(mig, /function hero_crop_context/); assert.match(mig, /function hero_final_compliance/);
+  assert.match(idx, /HeroSub\.post\('validation'/); assert.match(idx, /HeroSub\.post\('compliance'/); assert.match(idx, /heroComplianceContext/);
+  assert.match(sub, /validation: qc\[st\]/, "recovered drafts restore the saved QC result");
+  assert.ok(!/validate-hero-shot/.test(sub.slice(sub.indexOf("async function loadRecovered"), sub.indexOf("async function loadRecovered") + 3000)), "recovery never calls Vision");
+});
+
+test("delivery is saved before it is reported, and a charged final cannot stay inaccessible", () => {
+  const up = read("netlify/functions/upscale-image.js"), rec = read("netlify/functions/hero-reconcile.js"), mig = read("supabase/migrations/20261217_hero_orders.sql");
+  const put = up.indexOf("heroStore.put(hero.cleanKey"), ok = up.indexOf("reportFinal(hero.userId, hero.draftId, true"); assert.ok(put !== -1 && ok !== -1 && put < ok, "clean photo is saved before success is reported");
+  assert.match(mig, /function hero_final_unavailable/); assert.match(rec, /hero_finals_unstored/); assert.match(rec, /hero_final_unavailable/);
+  assert.ok(!/cleanUrl/.test(read("netlify/functions/hero-order.js").slice(read("netlify/functions/hero-order.js").indexOf("final_upload"), read("netlify/functions/hero-order.js").indexOf("final_upload") + 900)), "the browser uploads the badged copy only");
+});
+
+test("S3 CORS is limited to approved origins and the needed operations", () => {
+  const c = JSON.parse(read("docs/hero/s3-cors.json")).CORSRules[0];
+  assert.deepEqual(c.AllowedMethods.sort(), ["GET", "HEAD", "PUT"]); assert.deepEqual(c.AllowedHeaders, ["Content-Type"]);
+  assert.ok(c.AllowedOrigins.every(o => /^https:\/\/(www\.)?smartstagepro\.com$|^https:\/\/smart-stage-pro\.netlify\.app$/.test(o)));
+  assert.ok(!c.AllowedOrigins.includes("*"));
+});

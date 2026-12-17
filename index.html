@@ -6832,6 +6832,8 @@ async function validateHeroDraft(roomId, shotId, sourceBase64, resultBase64, sub
   const shot = SESSION.rooms.find(r => r.id === roomId)?.heroDetailShots?.[shotId];
   if (!shot || shot.draftBase64 !== resultBase64) return; // replaced meanwhile
   shot.validation = validation;
+  // Subscribers: keep the result with the draft for its whole retention period, so a recovered draft shows the same warning with no new check.
+  if (!_heroAdminFlagValue && shot.heroOrder && shot.photoStyle && validation.state !== 'checking') HeroSub.post('validation', { cropId: shot.heroOrder.cropId, style: shot.photoStyle, validation }).catch(() => {});
   renderRoomQueue();
   if (typeof HeroSub !== 'undefined') HeroSub.refresh(); // an open drafts view shows the check result when it arrives
 }
@@ -7135,7 +7137,8 @@ async function _generateHeroShotFinalInner(roomId, shotId, qualityChoice, room, 
     // Digitally Enhanced when built from a corrected-only room's draft
     // (never staged), Virtually Staged otherwise — see Aug 25, 2026 fix
     // in generateFinal() for the full reasoning.
-    const badgedHeroBase64 = room.correctedOnly
+    const corrOnly = shot.complianceCtx ? !!shot.complianceCtx.correctedOnly : !!room.correctedOnly;   // a recovered final uses what was recorded with its composition
+    const badgedHeroBase64 = corrOnly
       ? await applyDigitallyEnhancedBadge(upData.upscaledBase64)
       : await applyVirtuallyStagedBadge(upData.upscaledBase64);
 
@@ -7156,7 +7159,7 @@ async function _generateHeroShotFinalInner(roomId, shotId, qualityChoice, room, 
     // visible error — exactly the symptom reported. Same block as the main
     // flow, verbatim, so hero shots can create the project themselves when
     // they're the first Generate Final action of the session.
-    if (!SESSION.projectId && SESSION.projectAddress && SESSION.projectStatus === 'pending-create') {
+    if (!shot.complianceCtx && !SESSION.projectId && SESSION.projectAddress && SESSION.projectStatus === 'pending-create') {
       showToast('Creating compliance project...', '');
       try {
         await createNewProject(SESSION.projectAddress);
@@ -7165,11 +7168,8 @@ async function _generateHeroShotFinalInner(roomId, shotId, qualityChoice, room, 
         console.warn('Project creation failed (non-blocking):', projErr.message);
       }
     }
-    if (!SESSION.projectId) {
-      showToast('⚠ No property project active — this hero shot will not attach to a compliance page. Search for a property first.', 'error');
-    }
 
-    if (heroSubFinal) heroStoreFinal(draftUid, badgedHeroBase64, upData.upscaledBase64); // private copy so the purchased final survives a refresh; never blocks delivery
+    if (heroSubFinal) { heroStoreFinal(draftUid, badgedHeroBase64); if (!shot.complianceCtx && shot.heroOrder) HeroSub.post('context', { cropId: shot.heroOrder.cropId, context: heroComplianceContext(roomId) }).catch(() => {}); } // private copy so the purchased final survives a refresh; never blocks delivery
     room.heroDetailShots[shotId] = {
       ...shot,
       status: 'final',
@@ -7199,16 +7199,51 @@ async function _generateHeroShotFinalInner(roomId, shotId, qualityChoice, room, 
     showToast(`${shot.name} error: ` + msg + (heroSubFinal ? (restored ? ' Your credit was restored. Your draft is safe; you can try again.' : ' If you were charged, the credit is restored automatically. Your draft is safe.') : ''), 'error');
   }
 }
+// The originating property and source image, recorded with each composition so a final bought later follows the same compliance workflow.
+function heroComplianceContext(roomId) {
+  const room = SESSION.rooms.find(r => r.id === roomId); const orig = SESSION.originals.find(o => o.id === room?.originalId);
+  return { projectId: SESSION.projectId || null, projectAddress: SESSION.projectAddress || null, originalId: orig?.id || null, originalName: orig?.name || null, originalUrl: orig?.originalUrl || null,
+    roomName: room?.roomName || null, roomMode: room?.roomMode || 'stage', correctedOnly: !!room?.correctedOnly, prospecting: !!SESSION.isProspecting };
+}
+// A purchased final found after a refresh or a later sign-in. Finishes anything the closed browser left undone, with no new charge:
+//   • saved clean photograph but no badged copy -> apply the disclosure badge here and store it;
+//   • compliance attachment not confirmed -> run the same attachment workflow, and say so if it cannot.
+async function heroResolveRecoveredFinal(roomId, entryId) {
+  const room = HeroSub.roomFor(roomId); const e = room?.heroDetailShots?.[entryId]; const rf = e?.recoveredFinal;
+  if (!e || !rf || e.resolving) return;
+  e.resolving = true;
+  const b64 = async (url) => { const r = await fetch(url); if (!r.ok) throw new Error('storage ' + r.status); const buf = new Uint8Array(await r.arrayBuffer()); let bin = ''; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000)); return btoa(bin); };
+  try {
+    HeroSub.refresh();
+    const clean = rf.cleanUrl ? await b64(rf.cleanUrl) : null;
+    let badged = rf.viewUrl ? await b64(rf.viewUrl) : null;
+    if (!badged && clean) {
+      badged = e.complianceCtx?.correctedOnly ? await applyDigitallyEnhancedBadge(clean) : await applyVirtuallyStagedBadge(clean);
+      await heroStoreFinal(e.draftUid, badged);
+    }
+    if (!badged) throw new Error('The saved photograph could not be read.');
+    // The purchase stays a recovered final (free download); a copy prepared here is offered from memory until storage serves it.
+    Object.assign(e, { finalBase64: badged, finalCleanBase64: clean });
+    if (!rf.viewUrl) { rf.viewUrl = rf.downloadUrl = 'data:image/jpeg;base64,' + badged; }
+    HeroSub.refresh();
+    if (rf.complianceState !== 'attached') await attachHeroShotToProject(badged, room, e, entryId);
+  } catch (err) {
+    e.resolveError = err.message; console.warn('recovered final could not be prepared:', err.message);
+    showToast('Your purchased final is saved but could not be prepared just now. Nothing was charged; reopen this page to try again.', 'error');
+  }
+  e.resolving = false; HeroSub.refresh();
+}
 // Uploads the badged final and its clean twin to private storage through server-signed links, then asks the server to record them.
 // A failure here changes nothing the subscriber paid for: the final is already on screen and billed once.
-async function heroStoreFinal(draftId, badgedBase64, cleanBase64) {
+async function heroStoreFinal(draftId, badgedBase64) {
   try {
     const up = await HeroSub.post('final_upload', { draftId });
     if (!up.ok || !up.data.finalUrl) return;
-    const put = (url, b64) => fetch(url, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: Uint8Array.from(atob(b64), c => c.charCodeAt(0)) });
-    const [a, b] = await Promise.all([put(up.data.finalUrl, badgedBase64), put(up.data.cleanUrl, cleanBase64)]);
-    if (a.ok && b.ok) await HeroSub.post('final_stored', { draftId });
+    const a = await fetch(up.data.finalUrl, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: Uint8Array.from(atob(badgedBase64), c => c.charCodeAt(0)) });
+    if (a.ok) { await HeroSub.post('final_stored', { draftId }); return true; }
+    return false;
   } catch (e) { console.warn('hero final store skipped:', e.message); }
+  return false;
 }
 async function heroSubBuyFinal(roomId, entryId) { return generateHeroShotFinal(roomId, entryId, 'mls'); }
 
@@ -7226,9 +7261,25 @@ async function heroSubBuyFinal(roomId, entryId) { return generateHeroShotFinal(r
 // explicitly: "The AB 723 original should be the original uploaded image,
 // not the Smart Correct™ master." That principle generalizes here.
 async function attachHeroShotToProject(finalBase64, room, shot, shotId) {
-  if (!SESSION.projectId) return;
+  // A final bought in a recovered session carries the property and source image that were recorded with its composition (shot.complianceCtx);
+  // a final bought in the original session uses the live session. Either way the same workflow runs and a failure is never silent.
+  const C = shot.complianceCtx || null;
+  const pid = C ? C.projectId : SESSION.projectId;
+  const paddr = C ? C.projectAddress : SESSION.projectAddress;
+  const prospecting = C ? !!C.prospecting : SESSION.isProspecting;
+  const R = C ? { roomName: C.roomName, roomMode: C.roomMode, correctedOnly: !!C.correctedOnly } : room;
+  const heroSubDraft = (!_heroAdminFlagValue && /^[^:]+:[a-z_]+$/.test(String(shot.draftUid || ''))) ? shot.draftUid : null;
+  const report = (state, error) => { if (heroSubDraft) HeroSub.post('compliance', { draftId: heroSubDraft, state, error: error || null }).catch(() => {}); };
+  if (!pid) {
+    shot.complianceAttachStatus = 'failed';
+    shot.complianceAttachError = 'No property project is recorded for this photograph.';
+    report('failed', shot.complianceAttachError);
+    showToast(`⚠ "${shot.name}" was NOT added to a compliance page: no property project is recorded. Use Retry once the property is open.`, 'error');
+    renderRoomQueue(); if (typeof HeroSub !== 'undefined') HeroSub.refresh();
+    return;
+  }
 
-  const orig = SESSION.originals.find(o => o.id === room?.originalId);
+  const orig = C ? { originalUrl: C.originalUrl || null, name: C.originalName || '' } : SESSION.originals.find(o => o.id === room?.originalId);
 
   // Same CHECK-constraint mapping attachFinalToProject uses — staged_images.mode
   // only accepts vacant_stage/clean_and_stage/exterior_enhancement/declutter/
@@ -7244,7 +7295,7 @@ async function attachHeroShotToProject(finalBase64, room, shot, shotId) {
   // Same corrected-only override as attachFinalToProject() -- a hero shot
   // generated from a corrected-only room is still real digital alteration
   // on a photo that was never virtually staged.
-  const dbMode = room.correctedOnly ? 'photo_enhancement' : (ROOM_MODE_TO_DB_MODE[room.roomMode] || 'vacant_stage');
+  const dbMode = R.correctedOnly ? 'photo_enhancement' : (ROOM_MODE_TO_DB_MODE[R.roomMode] || 'vacant_stage');
 
   shot.complianceAttachStatus = 'pending';
   shot.complianceAttachError = null;
@@ -7258,7 +7309,7 @@ async function attachHeroShotToProject(finalBase64, room, shot, shotId) {
     const sigRes = await fetch('/.netlify/functions/upload-staged', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ projectId: SESSION.projectId, roomName: shot.name || 'Hero Shot' })
+      body: JSON.stringify({ projectId: pid, roomName: shot.name || 'Hero Shot' })
     });
     const sigRaw = await sigRes.text();
     let sig;
@@ -7281,12 +7332,12 @@ async function attachHeroShotToProject(finalBase64, room, shot, shotId) {
     // treatment as attachFinalToProject's handling above (see that
     // function's Sep 16, 2026 comment for the full reasoning).
     let thumbnailUrl = null;
-    if (!SESSION.isProspecting) {
+    if (!prospecting) {
       try {
         const thumbRes = await fetch('/.netlify/functions/generate-thumbnail', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sourceUrl: sig.publicUrl, projectId: SESSION.projectId })
+          body: JSON.stringify({ sourceUrl: sig.publicUrl, projectId: pid })
         });
         const thumbData = await thumbRes.json().catch(() => ({}));
         thumbnailUrl = thumbData.thumbnailUrl || null;
@@ -7295,11 +7346,11 @@ async function attachHeroShotToProject(finalBase64, room, shot, shotId) {
       }
     }
 
-    if (SESSION.isProspecting) {
+    if (prospecting) {
       // PROSPECTING (Sep 8, 2026): same treatment as attachFinalToProject
       // above — see that function's comment for the full reasoning.
       console.log('Prospecting hero shot uploaded, writing prospect page meta:', sig.publicUrl, 'shot:', shot.name);
-      shot.complianceAttachStatus = 'success';
+      shot.complianceAttachStatus = 'success'; report('attached');
       const _prospectSlug = (sig.s3Key || '').split('/')[1] || null;
       if (_prospectSlug) {
         try {
@@ -7308,7 +7359,7 @@ async function attachHeroShotToProject(finalBase64, room, shot, shotId) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               slug: _prospectSlug,
-              address: SESSION.projectAddress || '',
+              address: paddr || '',
               siteUrl: window.location.origin,
               finalKey: sig.s3Key || null,
               originalKey: s3KeyFromUrl(orig?.originalUrl),
@@ -7328,7 +7379,7 @@ async function attachHeroShotToProject(finalBase64, room, shot, shotId) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          projectId: SESSION.projectId,
+          projectId: pid,
           userId: _sbUserForHero?.id || null,
           imageData: {
             // CHANGED (Hero Shot B-Roll tagging): room_type used to hold the
@@ -7346,12 +7397,12 @@ async function attachHeroShotToProject(finalBase64, room, shot, shotId) {
             thumbnailUrl,
             fileName: orig?.name || '',
             // NEW — ground truth captured here, at Generate Final time,
-            // where room.roomName and shot.name both exist together. Flows
+            // where R.roomName and shot.name both exist together. Flows
             // through staged_images → video-job.js → build-video-demo.html →
             // autoSelect.js, where parentRoomLabel drives deterministic
             // room-group merging (not a Claude Vision guess).
             isHeroShot: true,
-            parentRoomLabel: room.roomName || 'Room',
+            parentRoomLabel: R.roomName || 'Room',
             heroFraming: shot.framing || null, // Vision coordinates and subscriber framing, kept separately
           }
         })
@@ -7363,12 +7414,12 @@ async function attachHeroShotToProject(finalBase64, room, shot, shotId) {
         throw new Error(d.error || `add-image failed (status ${attachRes.status}): ${attachRaw.slice(0, 200)}`);
       }
 
-      console.log('Hero shot attached to project:', SESSION.projectId, 'shot:', shot.name, 'room:', room.roomName);
+      console.log('Hero shot attached to project:', pid, 'shot:', shot.name, 'room:', R.roomName);
       if (shot.finalCleanBase64) {
-        await uploadCleanCopyForVideo(shot.finalCleanBase64, sig.publicUrl, room.correctedOnly ? 'digitally_enhanced' : 'virtually_staged');
+        await uploadCleanCopyForVideo(shot.finalCleanBase64, sig.publicUrl, R.correctedOnly ? 'digitally_enhanced' : 'virtually_staged');
       }
-      shot.complianceAttachStatus = 'success';
-      showToast(`✓ Hero shot added to compliance project: ${SESSION.projectAddress || SESSION.projectId}`, 'success');
+      shot.complianceAttachStatus = 'success'; report('attached');
+      showToast(`✓ Hero shot added to compliance project: ${paddr || pid}`, 'success');
     }
 
   } catch (err) {
@@ -7378,17 +7429,17 @@ async function attachHeroShotToProject(finalBase64, room, shot, shotId) {
     // AB 723 compliance gap, not just a UX inconvenience.
     console.error('attachHeroShotToProject error:', err.message);
     shot.complianceAttachStatus = 'failed';
-    shot.complianceAttachError = err.message;
+    shot.complianceAttachError = err.message; report('failed', err.message);
     showToast(`⚠ "${shot.name}" final was generated but did NOT reach the compliance page — ${err.message}. Use Retry below.`, 'error');
   }
-  renderRoomQueue();
+  renderRoomQueue(); if (typeof HeroSub !== 'undefined') HeroSub.refresh();
 }
 
 // Manual retry — reuses the already-generated hero shot finalBase64, no new
 // credit charged and no re-generation, just re-attempts the Cloudinary
 // upload + Blobs/compliance attachment. Mirrors retryComplianceAttach().
 async function retryHeroShotComplianceAttach(roomId, shotId) {
-  const room = SESSION.rooms.find(r => r.id === roomId);
+  const room = SESSION.rooms.find(r => r.id === roomId) || (typeof HeroSub !== 'undefined' ? HeroSub.roomFor(roomId) : null);
   const shot = room?.heroDetailShots?.[shotId];
   if (!shot?.finalBase64) { showToast('No hero shot final found to retry.', 'error'); return; }
   await attachHeroShotToProject(shot.finalBase64, room, shot, shotId);

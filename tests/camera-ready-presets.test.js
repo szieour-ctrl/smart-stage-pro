@@ -54,7 +54,7 @@ test("an expired sign-in is caught while the person works, and a draft batch wil
   assert.match(html, /function sessionWatchTick/);
   assert.match(html, /session-expired-banner/);
   assert.match(html, /startSessionWatch\(\);/);
-  const f = grab("generateDraftCollage");
+  const f = grab("_generateDraftCollageInner");
   assert.match(f, /if \(!_sbUser\?\.id\) \{\s*showSessionBanner\(\);/);
 });
 

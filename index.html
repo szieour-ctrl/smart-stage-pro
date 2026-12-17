@@ -5813,6 +5813,7 @@ function hideHeroBusy() {
   if (el) el.remove();
 }
 async function openHeroShotMapModal(roomId, reanalyze) {
+  if (document.getElementById('hero-busy-overlay')) return; // a detection is already running: repeated clicks never start a second Vision call
   showHeroBusy('Reading your photo and choosing hero shots…');
   try { await _openHeroShotMapModalInner(roomId, reanalyze); }
   finally { hideHeroBusy(); }
@@ -6535,7 +6536,15 @@ function heroAdminTreatments(roomId, shots, evalAll) {
 }
 
 // ── Stage 1: batch draft generation, 1 credit flat regardless of shot count ──
+// A draft batch debits a credit and starts renders, so it can only run once at a time: a repeated click or a second call while one is running does nothing.
+let _draftBatchBusy = false;
 async function generateDraftCollage(roomId, sourceClean, selectedShots) {
+  if (_draftBatchBusy) { showToast('A draft batch is already running.', ''); return; }
+  _draftBatchBusy = true;
+  try { return await _generateDraftCollageInner(roomId, sourceClean, selectedShots); }
+  finally { _draftBatchBusy = false; }
+}
+async function _generateDraftCollageInner(roomId, sourceClean, selectedShots) {
   const room = SESSION.rooms.find(r => r.id === roomId);
   if (!room || selectedShots.length === 0) return;
   try { await renewSessionIfDue(); } catch (e) { /* the credit step below reports a dead sign-in */ }

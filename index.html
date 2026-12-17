@@ -6475,8 +6475,9 @@ function renderHeroShotMapUI(roomId, sourceClean, detection) {
   genBtn.onclick = async () => {
     const selectedIds = Array.from(list.querySelectorAll('input[type=checkbox]:checked')).map(el => parseInt(el.dataset.shotId));
     const selectedShots = shots.filter(s => selectedIds.includes(s.id));
-    closeModal();
+    // Read the Evaluation box BEFORE closeModal(): closing removes the modal from the page, so reading it afterwards always found nothing (unchecked).
     const evalAll = _heroAdminFlagValue && !!(document.getElementById('hero-eval-all') || {}).checked;
+    closeModal();
     await generateDraftCollage(roomId, sourceClean, _heroAdminFlagValue ? heroAdminTreatments(roomId, selectedShots, evalAll) : selectedShots);
   };
 }

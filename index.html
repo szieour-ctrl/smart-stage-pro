@@ -4987,6 +4987,7 @@ async function callStageAPI(imageBase64, mimeType, prompt, quality, ctx) {
   const maxPolls = 80;
   for (let poll = 0; poll < maxPolls; poll++) {
     await new Promise(r => setTimeout(r, 1500));
+    _markActivity(); // a render in flight is activity (Dec 16, 2026)
     const elapsed = Math.round(((poll + 1) * 3));
     try {
       const checkRes = await fetch(`/.netlify/functions/check-openai?jobId=${encodeURIComponent(jobId)}`);
@@ -9422,7 +9423,8 @@ function updateFinalLabel(roomId, enhId) {
 // expired token. One clock for the whole tab, started once a real session
 // is confirmed (see initAuth()) and stopped on sign-out (see signOut()).
 // CHANGE (Oct 27, 2026, Sam): 45 minutes -> 2 hours of inactivity.
-const IDLE_LIMIT_MS = 2 * 60 * 60 * 1000; // 2 hours
+// CHANGE (Dec 16, 2026, Sam): 2 hours -> 3 hours. A render still running (staging poll) also counts as activity.
+const IDLE_LIMIT_MS = 3 * 60 * 60 * 1000; // 3 hours
 let _lastActivityAt = Date.now();
 let _idleCheckHandle = null;
 
@@ -9438,7 +9440,10 @@ function _markActivity() {
     _lastSharedStamp = now;
     try { localStorage.setItem(_SHARED_ACTIVITY_KEY, String(now)); } catch (e) { /* storage blocked: this tab's own clock still works */ }
   }
+  // Dec 16, 2026 (Sam): activity renews the sign-in. Throttled; renewSessionNow() is a no-op unless the stored token is close to expiring (or already expired).
+  if (_currentUser && now - _lastRenewCheckAt > 15000) { _lastRenewCheckAt = now; renewSessionIfDue(); }
 }
+let _lastRenewCheckAt = 0;
 function _newestActivityAt() {
   let t = _lastActivityAt;
   try { const o = Number(localStorage.getItem(_SHARED_ACTIVITY_KEY)); if (Number.isFinite(o) && o > t && o <= Date.now() + 60000) t = o; } catch (e) { /* ignore */ }
@@ -9468,7 +9473,7 @@ function startIdleTimer() {
   );
   _idleCheckHandle = setInterval(() => {
     if (Date.now() - _newestActivityAt() > IDLE_LIMIT_MS) {
-      console.warn('Idle timeout reached (2 hours of inactivity) — signing out.');
+      console.warn('Idle timeout reached (3 hours of inactivity) — signing out.');
       signOut();
     }
   }, 60 * 1000); // checking once a minute is plenty — no need for finer granularity
@@ -9495,14 +9500,31 @@ function showSessionBanner() {
     '<button class="btn btn-sm" style="background:#fff;color:#a03030;" onclick="window.open(location.origin + \'/\', \'_blank\')">Sign in again</button>';
   document.body.appendChild(b);
 }
+const SESSION_RENEW_WINDOW_MS = 10 * 60 * 1000; // renew once fewer than 10 minutes remain (or it already lapsed)
+let _renewInFlight = null;
+// One renewal at a time. Returns true when a fresh session was stored. A lapsed access token still renews, because the refresh token outlives it.
+function renewSessionNow() {
+  if (_renewInFlight) return _renewInFlight;
+  _renewInFlight = (async () => {
+    try {
+      const r = await withAuthTimeout(getSupabase().auth.refreshSession(), 8000, 'session renewal');
+      if (r && r.data && r.data.session) { hideSessionBanner(); return true; }
+    } catch (e) { console.warn('Session renewal failed:', e.message); }
+    return false;
+  })().finally(() => { _renewInFlight = null; });
+  return _renewInFlight;
+}
+function renewSessionIfDue() {
+  if (!_currentUser) return Promise.resolve(false);
+  const exp = _storedSessionExpiryMs();
+  if (exp && exp - Date.now() > SESSION_RENEW_WINDOW_MS) return Promise.resolve(true);
+  return renewSessionNow();
+}
 async function sessionWatchTick() {
   if (!_currentUser) { hideSessionBanner(); return; }
   const exp = _storedSessionExpiryMs();
-  if (exp && exp - Date.now() > 5 * 60 * 1000) { hideSessionBanner(); return; }
-  try {
-    const r = await withAuthTimeout(getSupabase().auth.refreshSession(), 8000, 'session renewal');
-    if (r && r.data && r.data.session) { hideSessionBanner(); return; }
-  } catch (e) { console.warn('Session renewal failed:', e.message); }
+  if (exp && exp - Date.now() > SESSION_RENEW_WINDOW_MS) { hideSessionBanner(); return; }
+  if (await renewSessionNow()) return;
   const exp2 = _storedSessionExpiryMs();
   if (!exp2 || exp2 <= Date.now()) showSessionBanner();
 }
@@ -9511,6 +9533,8 @@ function startSessionWatch() {
   _sessionWatchHandle = setInterval(sessionWatchTick, 30 * 1000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) sessionWatchTick(); });
   window.addEventListener('storage', () => sessionWatchTick());
+  // A tab that slept or lost its connection catches up the moment it wakes (its timers may have been frozen).
+  ['focus', 'pageshow', 'online'].forEach(evt => window.addEventListener(evt, () => sessionWatchTick()));
   sessionWatchTick();
 }
 

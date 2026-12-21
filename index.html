@@ -3050,6 +3050,7 @@ function openUseAsIsPicker() {
         <button class="btn btn-primary btn-sm" onclick="launchUseAsIs()">Send to Room Queue →</button></div></div>`;
   m.addEventListener('click', e => { if (e.target === m) m.remove(); });
   document.body.appendChild(m);
+  mountSaveToListingOption();   // GAP-001: adds the option only for activated listings
 }
 
 // Interior Presets / Exterior Presets on a Camera Ready card. The choice decides which preset set the window shows.
@@ -3062,6 +3063,119 @@ function openCameraReadyPresets(roomId, kind) {
   openLightboxRefine(roomId, 'presets');
 }
 
+// ── GAP-001: SAVE TO LISTING (rev11, Dec 21, 2026) ─────────────────────────
+// Saves a Camera Ready photograph to the listing's private photo library at its ORIGINAL resolution. No generation, no credits.
+// Only offered for listings the operator has activated (inactive and frozen listings see no change at all). JPEG, PNG and WEBP are
+// supported (HEIC is converted to JPEG on selection). A separate working copy / thumbnail is made ONLY when the original does not already
+// meet the specification. Every failure is reported; staging is never affected.
+const SSP_INV = {
+  PROC_MAX_DIM: 3000, PROC_MAX_BYTES: 4000000, THUMB_DIM: 480, THUMB_MAX_BYTES: 120000,
+  TYPES: ['image/jpeg', 'image/png', 'image/webp'],
+  _active: {},
+  bytes(b64) { const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; },
+  async sha256(u8) { const d = await crypto.subtle.digest('SHA-256', u8); return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join(''); },
+  async call(body) {
+    const r = await fetch('/.netlify/functions/listing-asset', { method: 'POST', headers: authJsonHeaders(), body: JSON.stringify(body) });
+    let j = {}; try { j = await r.json(); } catch (e) {}
+    return { status: r.status, body: j };
+  },
+  // Is the photo library on for this listing? Cached; false on any error, so a failure can never add UI.
+  isActive(listingId) {
+    if (!listingId) return Promise.resolve(false);
+    if (!this._active[listingId]) this._active[listingId] = this.call({ action: 'status', listingId }).then(r => r.status === 200 && r.body.active === true).catch(() => false);
+    return this._active[listingId];
+  },
+  dims(b64, mime) { return new Promise(res => { const i = new Image(); i.onload = () => res({ w: i.naturalWidth, h: i.naturalHeight, img: i }); i.onerror = () => res(null); i.src = `data:${mime};base64,${b64}`; }); },
+  // Re-encode as JPEG at most maxDim on the long side and at most maxBytes (quality steps down if needed); returns Uint8Array.
+  async derive(d, maxDim, maxBytes) {
+    const scale = Math.min(1, maxDim / Math.max(d.w, d.h)), w = Math.max(1, Math.round(d.w * scale)), h = Math.max(1, Math.round(d.h * scale));
+    const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(d.img, 0, 0, w, h);
+    for (const q of [0.88, 0.8, 0.7, 0.6, 0.5]) {
+      const out = this.bytes(c.toDataURL('image/jpeg', q).split(',')[1]);
+      if (out.length <= maxBytes) return out;
+    }
+    return null;
+  },
+  async put(u, data) {
+    const r = await fetch(u.url, { method: 'PUT', headers: Object.assign({}, u.headers), body: data });
+    if (!r.ok) throw new Error('upload ' + r.status);
+  },
+  REASONS: {
+    unsupported_type: 'that file type can\u2019t be saved (JPEG, PNG and WEBP are supported)',
+    too_large: 'it is larger than 60 MB',
+    integrity: 'the upload did not verify \u2014 please try again',
+    unavailable: 'the photo library is temporarily unavailable',
+    upload: 'the upload was interrupted \u2014 please try again',
+    unreadable: 'the file could not be read as an image',
+    unauthorized: 'your session expired \u2014 please sign in again',
+    failed: 'it could not be saved',
+  },
+};
+async function saveCameraReadyToListing(orig, roomLabel) {
+  const listingId = SESSION.listingId;
+  if (!listingId || !(await SSP_INV.isActive(listingId))) return { status: 'skipped', reason: 'not_active' };
+  if (orig.savedAssetId) return { status: 'saved', assetId: orig.savedAssetId, duplicate: true };
+  const mime = orig.mimeType || '';
+  if (!SSP_INV.TYPES.includes(mime)) return { status: 'failed', reason: 'unsupported_type' };
+  try {
+    const native = SSP_INV.bytes(orig.base64), sha = await SSP_INV.sha256(native);
+    orig.sourceSha = sha;                                   // recorded at once so a Hero Shot made while the upload is still running keeps its source
+    const d = await SSP_INV.dims(orig.base64, mime);
+    if (!d) return { status: 'failed', reason: 'unreadable' };
+    let proc = null, thumb = null;
+    const meetsProc = mime === 'image/jpeg' && Math.max(d.w, d.h) <= SSP_INV.PROC_MAX_DIM && native.length <= SSP_INV.PROC_MAX_BYTES;
+    if (!meetsProc) { proc = await SSP_INV.derive(d, SSP_INV.PROC_MAX_DIM, SSP_INV.PROC_MAX_BYTES); if (!proc) return { status: 'failed', reason: 'unreadable' }; }
+    const meetsThumb = mime === 'image/jpeg' && Math.max(d.w, d.h) <= SSP_INV.THUMB_DIM && native.length <= SSP_INV.THUMB_MAX_BYTES;
+    if (!meetsThumb) { thumb = await SSP_INV.derive(d, SSP_INV.THUMB_DIM, 400000); if (!thumb) return { status: 'failed', reason: 'unreadable' }; }
+    const partSpec = async p => p ? { bytes: p.length, sha256: await SSP_INV.sha256(p) } : undefined;
+    const base = { listingId, kind: 'camera_ready', sha256: sha, bytes: native.length, mime, filename: orig.name, room: roomLabel || null,
+      width: d.w, height: d.h, processing: await partSpec(proc), thumb: await partSpec(thumb) };
+    const init = await SSP_INV.call({ ...base, action: 'init' });
+    if (init.status === 409 && init.body.code === 'REGISTRY_NOT_ACTIVE') return { status: 'skipped', reason: 'not_active' };
+    if (init.status === 413) return { status: 'failed', reason: 'too_large' };
+    if (init.status === 415) return { status: 'failed', reason: 'unsupported_type' };
+    if (init.status === 401) return { status: 'failed', reason: 'unauthorized' };
+    if (init.status === 503) return { status: 'failed', reason: 'unavailable' };
+    if (init.status !== 200) return { status: 'failed', reason: 'failed' };
+    if (init.body.duplicate) { orig.savedAssetId = init.body.assetId; return { status: 'saved', assetId: init.body.assetId, duplicate: true }; }
+    const U = init.body.uploads;
+    await SSP_INV.put(U.native, native);
+    if (proc && U.processing) await SSP_INV.put(U.processing, proc);
+    if (thumb && U.thumb) await SSP_INV.put(U.thumb, thumb);
+    const done = await SSP_INV.call({ ...base, action: 'complete', uploadId: init.body.uploadId });
+    if (done.status === 422) return { status: 'failed', reason: 'integrity' };
+    if (done.status !== 200) return { status: 'failed', reason: done.status === 503 ? 'unavailable' : 'failed' };
+    orig.savedAssetId = done.body.assetId;
+    return { status: 'saved', assetId: done.body.assetId, duplicate: false };
+  } catch (e) { return { status: 'failed', reason: /^upload/.test(e.message) ? 'upload' : 'failed' }; }
+}
+// items: [{ orig, label }]. Each orig keeps its promise (orig.savePromise) so a Hero Shot made meanwhile can wait for it.
+function savePhotosToListing(items) {
+  const runs = items.map(it => { it.orig.savePromise = saveCameraReadyToListing(it.orig, it.label).then(r => { it.result = r; return r; }); return it.orig.savePromise; });
+  return Promise.all(runs).then(out => {
+    const saved = out.filter(r => r.status === 'saved').length, failed = items.filter(it => it.result && it.result.status === 'failed');
+    if (saved) showToast(`\u2713 ${saved} photo${saved > 1 ? 's' : ''} saved to this listing at full resolution.`, 'success');
+    if (failed.length) {
+      const why = SSP_INV.REASONS[failed[0].result.reason] || SSP_INV.REASONS.failed;
+      showToast(`${failed.length} photo${failed.length > 1 ? 's were' : ' was'} not saved to the listing (${failed.length > 1 ? 'for example: ' : ''}${why}). Staging is not affected.`, 'error');
+    }
+    return out;
+  });
+}
+// The Use As-Is checkbox exists ONLY for activated listings; an inactive or frozen listing gets exactly the original dialog.
+async function mountSaveToListingOption() {
+  const modal = document.getElementById('use-as-is-modal');
+  if (!modal || !(await SSP_INV.isActive(SESSION.listingId))) return;
+  const stillOpen = document.getElementById('use-as-is-modal');
+  if (!stillOpen || stillOpen !== modal || document.getElementById('uai-save-listing')) return;
+  const footer = modal.querySelector('div[style*="border-top"]:last-child');
+  if (!footer) return;
+  const label = document.createElement('label');
+  label.style.cssText = 'display:flex;gap:8px;align-items:flex-start;padding:10px 18px 0;font-size:0.76rem;color:var(--muted);';
+  label.innerHTML = '<input type="checkbox" id="uai-save-listing" checked style="margin-top:2px;" /><span>Also save these photos to this listing at full resolution. Private to your account; no credits.</span>';
+  footer.parentNode.insertBefore(label, footer);
+}
+
 function launchUseAsIs() {
   const picks = [...document.querySelectorAll('#use-as-is-modal .uai-check:checked')].map(c => c.dataset.id);
   if (!picks.length) { showToast('Select at least one photo first.', 'error'); return; }
@@ -3072,6 +3186,8 @@ function launchUseAsIs() {
     showToast('Label each selected photo with its room first.', 'error');
     return;
   }
+  const saveToListing = !!document.getElementById('uai-save-listing')?.checked;
+  const toSave = picks.map(id => ({ orig: SESSION.originals.find(o => o.id === id), label: (labelOf(id) || '').split(' || ')[0] })).filter(x => x.orig);
   let count = 0;
   picks.forEach(id => {
     const roomOpt = parseRoomOption(labelOf(id));
@@ -3083,6 +3199,7 @@ function launchUseAsIs() {
   });
   document.getElementById('use-as-is-modal')?.remove();
   if (!count) return;
+  if (saveToListing) savePhotosToListing(toSave);   // GAP-001: runs alongside staging, never blocks it
   buildSummary();
   showStep('step-staging');
   updateSessionButtons();
@@ -7331,6 +7448,8 @@ async function attachHeroShotToProject(finalBase64, room, shot, shotId) {
   }
 
   const orig = C ? { originalUrl: C.originalUrl || null, name: C.originalName || '' } : SESSION.originals.find(o => o.id === room?.originalId);
+  // GAP-001: if this photo's original is still being saved to the listing, give it a moment so the source can be recorded exactly (bounded; never blocks the Hero Shot).
+  if (orig && orig.savePromise) { try { await Promise.race([orig.savePromise.catch(() => {}), new Promise(r => setTimeout(r, 25000))]); } catch (e) {} }
 
   // Same CHECK-constraint mapping attachFinalToProject uses — staged_images.mode
   // only accepts vacant_stage/clean_and_stage/exterior_enhancement/declutter/
@@ -7454,6 +7573,8 @@ async function attachHeroShotToProject(finalBase64, room, shot, shotId) {
             // room-group merging (not a Claude Vision guess).
             isHeroShot: true,
             parentRoomLabel: R.roomName || 'Room',
+            sourceAssetId: orig?.savedAssetId || null,   // GAP-001: verified server-side
+            sourceSha256: orig?.sourceSha || null,        // GAP-001: if the save is still running, the server keeps the claim as 'pending' and completes it
             heroFraming: shot.framing || null, // Vision coordinates and subscriber framing, kept separately
           }
         })

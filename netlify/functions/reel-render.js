@@ -61,13 +61,22 @@ function revealFor(r, preset, warnings) {
   return { reveal: { beforeUrl: r.cloudinary_original_url, preset } };
 }
 
-async function resolveScenes(listingId, slots) {
+const { resolveInventory } = require("./lib/inventory-scene");
+const heroStore = require("./lib/hero-store");
+async function resolveScenes(listingId, slots, userId) {
   const ids = [...new Set(slots.map((s) => s.photoId))];
   const [st, ex] = await Promise.all([
     supabase("GET", "staged_images", null, `?id=${inList(ids)}&listing_id=eq.${listingId}&select=id,cloudinary_staged_url,cloudinary_original_url,is_hero_shot,clean_s3_key,badge_type,room_type`),
     supabase("GET", "external_photos", null, `?id=${inList(ids)}&listing_id=eq.${listingId}&select=id,image_url,room_type`),
   ]);
   const byId = new Map();
+  // GAP-001: saved Camera Ready photographs (private inventory). Only ids not found above are looked up, for this owner and listing.
+  const seen = new Set([...(Array.isArray(st.data) ? st.data : []), ...(Array.isArray(ex.data) ? ex.data : [])].map((r) => r.id));
+  const invIds = ids.filter((i) => !seen.has(i));
+  const invHits = invIds.length ? await resolveInventory(
+    (path) => supabase("GET", path.split("?")[0].replace(/^\//, ""), null, "?" + path.split("?")[1]),
+    (key, secs) => heroStore.signedGet(key, secs), userId, listingId, invIds) : new Map();
+  invHits.forEach((v, id) => byId.set(id, { kind: "inventory", r: { image_url: v.imageUrl, room_type: v.roomLabel } }));
   (Array.isArray(st.data) ? st.data : []).forEach((r) => byId.set(r.id, { kind: "staged", r }));
   (Array.isArray(ex.data) ? ex.data : []).forEach((r) => byId.set(r.id, { kind: "external", r }));
   const warnings = [];
@@ -79,7 +88,7 @@ async function resolveScenes(listingId, slots) {
     if (!hit) throw new Error("One of the selected photos is no longer available for this listing");
     const label = (hit.r.room_type || "").replace(/_/g, " ");
     sources.push({ id: s.photoId, kind: hit.kind });
-    if (hit.kind === "external") {
+    if (hit.kind === "external" || hit.kind === "inventory") {   // never altered: no overlay badge, no Room Reveal
       scenes.push({ imageUrl: hit.r.image_url, motion: s.motion || "auto", badgeType: "none", roomLabel: label });
     } else if (hit.r.clean_s3_key && hit.r.badge_type) {
       const url = await presignAny(hit.r.clean_s3_key, 12 * 3600);
@@ -163,7 +172,7 @@ exports.handler = async (event) => {
     const owed = await quota.settleOwed(userId);
     if (owed) return reply(owed.status, { error: owed.message, code: owed.error });
 
-    const { scenes, warnings, sources } = await resolveScenes(listingId, slots);
+    const { scenes, warnings, sources } = await resolveScenes(listingId, slots, userId);
     const revealFlags = scenes.map((sc) => !!sc.reveal);
     if (!allocateDurations(Number(lengthSec), revealFlags)) {
       const n = revealFlags.filter(Boolean).length;

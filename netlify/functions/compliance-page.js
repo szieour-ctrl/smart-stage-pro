@@ -305,7 +305,9 @@ function renderPage(project, projectId, videoJobs, branding, listingDetails, ree
     const videoUrl = job.output_16x9_url || job.output_9x16_url;
     if (!videoUrl) return "";
 
-    const sourceThumbs = job.frames.map((f) => {
+    // GAP-001: frames that use a saved private photo carry a stable inventory:// identifier, not a URL; they are never shown publicly.
+    const publicFrames = job.frames.filter((f) => /^https?:\/\//.test((f.is_before_after ? (f.before_url || f.image_url) : f.image_url) || ""));
+    const sourceThumbs = publicFrames.map((f) => {
       // Before/after frames show the "before" as the source-photo thumbnail —
       // that's the genuinely original, unaltered state. Single-image frames
       // (orbit_arc, rack_focus, fireplace_flicker, Ken Burns, exterior, etc.)
@@ -330,7 +332,7 @@ function renderPage(project, projectId, videoJobs, branding, listingDetails, ree
         ${job.output_16x9_unbranded_url ? `<a href="${job.output_16x9_unbranded_url}" download class="dl-link">↓ Unbranded (MLS) 16:9</a>` : ""}
         ${job.output_9x16_unbranded_url ? `<a href="${job.output_9x16_unbranded_url}" download class="dl-link">↓ Unbranded (MLS) 9:16</a>` : ""}
       </div>
-      <div class="video-tour-sources-label">Original, unaltered photographs used to generate this video (${job.frames.length})</div>
+      <div class="video-tour-sources-label">Original, unaltered photographs used to generate this video (${publicFrames.length})</div>
       <div class="video-tour-sources-grid">
         ${sourceThumbs}
       </div>

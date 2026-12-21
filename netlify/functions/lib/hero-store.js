@@ -8,7 +8,7 @@ let backend = null;   // tests replace this with an in-memory store
 function setBackend(b) { backend = b; }
 
 function real() {
-  const { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectsCommand, HeadObjectCommand } = require("@aws-sdk/client-s3");
+  const { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectsCommand, HeadObjectCommand, CopyObjectCommand } = require("@aws-sdk/client-s3");
   const { getSignedUrl } = require("@aws-sdk/s3-request-presigner");
   const bucket = process.env.S3_BUCKET_NAME;
   if (!bucket || !process.env.S3_REGION) throw new Error("S3 is not configured");
@@ -18,7 +18,23 @@ function real() {
     async exists(key) { try { await s3.send(new HeadObjectCommand({ Bucket: bucket, Key: key })); return true; } catch { return false; } },
     async get(key) { const r = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key })); const chunks = []; for await (const c of r.Body) chunks.push(c); return Buffer.concat(chunks); },
     async signedGet(key, seconds, download) { return getSignedUrl(s3, new GetObjectCommand({ Bucket: bucket, Key: key, ...(download ? { ResponseContentDisposition: `attachment; filename="${download}"` } : {}) }), { expiresIn: seconds || 3600 }); },
-    async signedPut(key, seconds) { return getSignedUrl(s3, new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: "image/jpeg" }), { expiresIn: seconds || 900 }); },
+    // GAP-001 rev11: when a size and/or SHA-256 is given they are SIGNED into the URL, so S3 itself rejects an upload of any other length
+    // or content. Without them (legacy callers) the URL is exactly what it was.
+    async signedPut(key, seconds, opt) {
+      const o = opt || {};
+      const cmd = { Bucket: bucket, Key: key, ContentType: o.contentType || "image/jpeg" };
+      if (o.contentLength) cmd.ContentLength = o.contentLength;
+      if (o.sha256hex) cmd.ChecksumSHA256 = Buffer.from(o.sha256hex, "hex").toString("base64");
+      return getSignedUrl(s3, new PutObjectCommand(cmd), { expiresIn: seconds || 900, unhoistableHeaders: new Set(["x-amz-checksum-sha256"]) });
+    },
+    async head(key) {
+      try {
+        const r = await s3.send(new HeadObjectCommand({ Bucket: bucket, Key: key, ChecksumMode: "ENABLED" }));
+        return { size: r.ContentLength, sha256hex: r.ChecksumSHA256 ? Buffer.from(r.ChecksumSHA256, "base64").toString("hex") : null, contentType: r.ContentType || null };
+      } catch { return null; }
+    },
+    async getRange(key, start, end) { const r = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key, Range: `bytes=${start}-${end}` })); const c = []; for await (const x of r.Body) c.push(x); return Buffer.concat(c); },
+    async copy(src, dst, contentType) { await s3.send(new CopyObjectCommand({ Bucket: bucket, Key: dst, CopySource: encodeURIComponent(`${bucket}/${src}`), ServerSideEncryption: "AES256", MetadataDirective: "REPLACE", ContentType: contentType || "image/jpeg", CacheControl: "private, max-age=0" })); },
     async del(keys) { if (!keys.length) return; await s3.send(new DeleteObjectsCommand({ Bucket: bucket, Delete: { Objects: keys.map(Key => ({ Key })), Quiet: true } })); },
   };
 }
@@ -31,4 +47,4 @@ const finalKey = (user, draft, clean) => `hero-finals/${uid(user)}/${String(draf
 // A key may only be signed for its owner.
 const ownedBy = (user, key) => typeof key === "string" && (key.startsWith(`hero-drafts/${uid(user)}/`) || key.startsWith(`hero-finals/${uid(user)}/`));
 
-module.exports = { setBackend, exists: (...a) => be().exists(...a), get: (...a) => be().get(...a), put: (...a) => be().put(...a), signedGet: (...a) => be().signedGet(...a), signedPut: (...a) => be().signedPut(...a), del: (...a) => be().del(...a), draftKey, sourceKey, finalKey, ownedBy };
+module.exports = { setBackend, exists: (...a) => be().exists(...a), get: (...a) => be().get(...a), put: (...a) => be().put(...a), signedGet: (...a) => be().signedGet(...a), signedPut: (...a) => be().signedPut(...a), head: (...a) => be().head(...a), getRange: (...a) => be().getRange(...a), copy: (...a) => be().copy(...a), del: (...a) => be().del(...a), draftKey, sourceKey, finalKey, ownedBy };

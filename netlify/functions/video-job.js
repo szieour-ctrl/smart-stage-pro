@@ -936,6 +936,17 @@ async function getCleanCopyInfo(rows) {
   return info;
 }
 
+const { stagedFramesFrom } = require("./lib/listing-frames");
+const { prepareInventoryFrames, resolveForDispatch } = require("./lib/inventory-scene");
+// supabase() adapter for the inventory helpers: path like "/media_assets?..." -> { status, data }
+const invGet = (path) => supabase("GET", path.split("?")[0].replace(/^\//, ""), null, "?" + path.split("?")[1]);
+const { rpc: inventoryRpc } = require("./lib/hero-orders-db");
+// GAP-001: a listing is "active" only after the operator activates it (and a frozen listing can never be). Inactive = exact legacy behaviour.
+async function listingRegistryActive(listingId) {
+  try { const r = await inventoryRpc("listing_registry_active", { p_listing: listingId }); const f = await inventoryRpc("listing_is_frozen", { p_listing: listingId });
+        return !!(r.ok && r.data === true && !(f.ok && f.data === true)); } catch (e) { return false; }
+}
+
 async function getFramesForListing(listingId) {
   // room_type column added to staged_images July 15, 2026 (confirmed via
   // direct schema inspection this time, not guessed) — selecting and
@@ -953,7 +964,7 @@ async function getFramesForListing(listingId) {
   // silent bypass of the filter.
   const [stagedResult, externalResult] = await Promise.all([
     supabase("GET", "staged_images", null,
-      `?listing_id=eq.${listingId}&hidden=eq.false&select=id,mode,room_type,cloudinary_original_url,cloudinary_staged_url,created_at,is_hero_shot,parent_room_label&order=created_at.asc`
+      `?listing_id=eq.${listingId}&hidden=eq.false&select=id,mode,room_type,cloudinary_original_url,cloudinary_staged_url,created_at,is_hero_shot,parent_room_label,badge_type&order=created_at.asc`
     ),
     supabase("GET", "external_photos", null,
       `?listing_id=eq.${listingId}&select=id,image_url,room_type,source_label,created_at&order=created_at.asc`
@@ -984,22 +995,8 @@ async function getFramesForListing(listingId) {
     if (cleanRes.status === 200 && Array.isArray(cleanRes.data)) cleanReadyIds = new Set(cleanRes.data.map(r => r.id));
   } catch (e) { /* non-fatal */ }
 
-  const stagedFrames = (Array.isArray(stagedResult.data) ? stagedResult.data : []).map(row => ({
-    id:            row.id,
-    nativeVerticalReady: cleanReadyIds.has(row.id),
-    source:        "staged",
-    mode:           row.mode,
-    roomType:       row.room_type,
-    originalUrl:    row.cloudinary_original_url,
-    stagedUrl:      row.cloudinary_staged_url,
-    sourceLabel:    "Virtually Staged",
-    createdAt:      row.created_at,
-    // NEW (Hero Shot B-Roll tagging) — ground truth from Smart Stage PRO,
-    // not inferred here. See frameRows comment below for how these two
-    // flow the rest of the way to Railway.
-    isHeroShot:     !!row.is_hero_shot,
-    parentRoomLabel: row.parent_room_label || null,
-  }));
+  // GAP-001 (Dec 21, 2026): the label is derived from the row's own badge/mode, never hard-coded; an unknown status stays "Status unverified".
+  const stagedFrames = stagedFramesFrom(stagedResult.data, cleanReadyIds, { legacy: !(await listingRegistryActive(listingId)) });
 
   const externalFrames = (Array.isArray(externalResult.data) ? externalResult.data : []).map(row => ({
     id:            row.id,
@@ -1011,6 +1008,8 @@ async function getFramesForListing(listingId) {
     createdAt:      row.created_at,
   }));
 
+  // Saved Camera Ready photographs are NOT returned here: this action is unauthenticated, and private photos are only ever signed by the
+  // authenticated listing-asset function.
   return { stagedFrames, externalFrames };
 }
 
@@ -1145,7 +1144,7 @@ async function validateFormatChoiceForAiMotion(frames, formats) {
   const hasAiMotion = frames.some(usesAiMotion);
   if (!hasAiMotion || formats.length <= 1) return;
   const info = await getCleanCopyInfo(frames.map(f => ({ image_url: f.imageUrl })));
-  const allReady = frames.every(f => info.has(f.imageUrl));
+  const allReady = frames.every(f => f.assetId || info.has(f.imageUrl));   // GAP-001: saved Camera Ready photos are never altered, so they need no clean copy
   if (!allReady) {
     throw new Error(
       "This AI Motion video includes rooms finalized before native 9:16 was available — choose a single format, or re-run Generate Final on those rooms."
@@ -1167,7 +1166,7 @@ async function validateFormatChoiceForAiMotion(frames, formats) {
 
 const { heroKenBurnsOnly } = require("./lib/hero-kenburns");
 
-async function createVideoJob({ listingId, projectId, userId, frames, formats, musicStyle, wantsNarration, voiceKey, endCardVariant }) {
+async function createVideoJob({ listingId, projectId, userId, frames, formats, musicStyle, wantsNarration, voiceKey, endCardVariant, callerId }) {
   if (!frames || frames.length === 0) throw new Error("No frames provided");
   frames = heroKenBurnsOnly(frames); // Hero Shots are Ken Burns only
 
@@ -1195,6 +1194,9 @@ async function createVideoJob({ listingId, projectId, userId, frames, formats, m
     }
     projectId = resolvedProjectId;
   }
+
+  // GAP-001: saved Camera Ready photos are validated for ownership (against the SIGNED-IN caller) and stored by stable id, never by signed URL. Called once.
+  frames = await prepareInventoryFrames(frames, listingId, userId, invGet, callerId);
 
   // Reject oversized jobs before anything else touches Supabase, Railway,
   // or the Image balance — cheapest possible rejection point.
@@ -1362,6 +1364,7 @@ async function createVideoJob({ listingId, projectId, userId, frames, formats, m
       job_id:           job.id,
       staged_image_id:  f.stagedImageId || null,
       image_url:        f.imageUrl,
+      ...(f.assetId ? { asset_id: f.assetId } : {}),   // GAP-001: stable identifier; legacy frames add no key
       before_url:       f.beforeUrl || null,
       is_before_after:  !!f.isBeforeAfter,
       use_ai_motion:    !!f.useAiMotion,
@@ -1489,6 +1492,7 @@ async function createVideoJob({ listingId, projectId, userId, frames, formats, m
 
     // Dispatch to Railway.
     const cleanInfo = await getCleanCopyInfo(frameRows);
+    const invUrls = await resolveForDispatch(frameRows, listingId, invGet, (k, secs) => require("./lib/hero-store").signedGet(k, secs));   // GAP-001: re-validated, fresh 24h link at every dispatch
     const endCardPayload = await buildEndCardPayload({ userId, projectId, listingId, requestedVariant: endCardVariant });
     await dispatchToRailway({
       ...endCardPayload,
@@ -1509,7 +1513,7 @@ async function createVideoJob({ listingId, projectId, userId, frames, formats, m
       frames: frameRows.map(f => ({
         // Clean-copy mode: presigned UNBADGED image + badgeType (Railway overlays the badge).
         // No entry (older Final) → original URL, badgeType undefined → legacy path for the job.
-        imageUrl:          cleanInfo.get(f.image_url)?.url || f.image_url,
+        imageUrl:          (f.asset_id && invUrls.get(f.asset_id)) || cleanInfo.get(f.image_url)?.url || f.image_url,
         badgeType:         cleanInfo.get(f.image_url)?.badgeType,
         beforeUrl:         f.before_url,
         isBeforeAfter:     f.is_before_after,
@@ -1677,7 +1681,7 @@ async function createVideoJob({ listingId, projectId, userId, frames, formats, m
 // times as their Kling pool + Image balance allow without using up
 // another one of their plan's monthly video-creation slots.
 
-async function regenerateVideoJob({ jobId, userId, frames, formats, musicStyle, wantsNarration, voiceKey, endCardVariant }) {
+async function regenerateVideoJob({ jobId, userId, frames, formats, musicStyle, wantsNarration, voiceKey, endCardVariant, callerId }) {
   if (!jobId || !userId) throw new Error("Missing jobId or userId");
   if (!frames || frames.length === 0) throw new Error("No frames provided");
   frames = heroKenBurnsOnly(frames); // Hero Shots are Ken Burns only
@@ -1695,6 +1699,7 @@ async function regenerateVideoJob({ jobId, userId, frames, formats, musicStyle, 
   if (!existing) return { error: "job_not_found" };
   if (existing.user_id !== userId) return { error: "forbidden" };
 
+  frames = await prepareInventoryFrames(frames, existing.listing_id, userId, invGet, callerId);   // GAP-001: stable id, ownership re-validated
   validateAiMotionEligibility(frames);
   await validateFormatChoiceForAiMotion(frames, formats);
 
@@ -1793,6 +1798,7 @@ async function regenerateVideoJob({ jobId, userId, frames, formats, musicStyle, 
       job_id:           jobId,
       staged_image_id:  f.stagedImageId || null,
       image_url:        f.imageUrl,
+      ...(f.assetId ? { asset_id: f.assetId } : {}),   // GAP-001: stable identifier; legacy frames add no key
       before_url:       f.beforeUrl || null,
       is_before_after:  !!f.isBeforeAfter,
       use_ai_motion:    !!f.useAiMotion,
@@ -1900,6 +1906,7 @@ async function regenerateVideoJob({ jobId, userId, frames, formats, musicStyle, 
     listingAddress = listingRes.data?.[0]?.address || null;
 
     const cleanInfo = await getCleanCopyInfo(frameRows);
+    const invUrls = await resolveForDispatch(frameRows, existing.listing_id, invGet, (k, secs) => require("./lib/hero-store").signedGet(k, secs));   // GAP-001: same on regenerate
     const endCardPayload = await buildEndCardPayload({ userId, projectId: existing.project_id, listingId: existing.listing_id, requestedVariant: endCardVariant });
     await dispatchToRailway({
       ...endCardPayload,
@@ -1916,7 +1923,7 @@ async function regenerateVideoJob({ jobId, userId, frames, formats, musicStyle, 
       frames: frameRows.map(f => ({
         // Clean-copy mode: presigned UNBADGED image + badgeType (Railway overlays the badge).
         // No entry (older Final) → original URL, badgeType undefined → legacy path for the job.
-        imageUrl:          cleanInfo.get(f.image_url)?.url || f.image_url,
+        imageUrl:          (f.asset_id && invUrls.get(f.asset_id)) || cleanInfo.get(f.image_url)?.url || f.image_url,
         badgeType:         cleanInfo.get(f.image_url)?.badgeType,
         beforeUrl:         f.before_url,
         isBeforeAfter:     f.is_before_after,
@@ -2685,8 +2692,16 @@ exports.handler = async (event) => {
       if (!listingId || !userId || !frames) {
         return { statusCode: 400, headers, body: JSON.stringify({ error: "Missing required fields" }) };
       }
+      // GAP-001: saved Camera Ready photos are private. A request that names one must carry the signed-in user's token and that user must be
+      // the one the request is for. (Legacy requests, which name no saved photo, are handled exactly as before.)
+      let callerId = null;
+      if (Array.isArray(frames) && frames.some((f) => f && f.assetId)) {
+        const me = await require("./lib/hero-auth").authUser(event);
+        if (!me) return { statusCode: 401, headers, body: JSON.stringify({ error: "Please sign in again to use your saved photos.", code: "UNAUTHORIZED" }) };
+        callerId = me.id;
+      }
       const result = await createVideoJob({
-        listingId, projectId, userId, frames, endCardVariant,
+        listingId, projectId, userId, frames, endCardVariant, callerId,
         formats: formats || ["16x9", "9x16"],
         musicStyle,
         wantsNarration: !!wantsNarration,
@@ -2712,8 +2727,16 @@ exports.handler = async (event) => {
       if (!jobId || !userId || !frames) {
         return { statusCode: 400, headers, body: JSON.stringify({ error: "Missing required fields" }) };
       }
+      // GAP-001: saved Camera Ready photos are private. A request that names one must carry the signed-in user's token and that user must be
+      // the one the request is for. (Legacy requests, which name no saved photo, are handled exactly as before.)
+      let callerId = null;
+      if (Array.isArray(frames) && frames.some((f) => f && f.assetId)) {
+        const me = await require("./lib/hero-auth").authUser(event);
+        if (!me) return { statusCode: 401, headers, body: JSON.stringify({ error: "Please sign in again to use your saved photos.", code: "UNAUTHORIZED" }) };
+        callerId = me.id;
+      }
       const result = await regenerateVideoJob({
-        jobId, userId, frames, endCardVariant,
+        jobId, userId, frames, endCardVariant, callerId,
         formats: formats || ["16x9", "9x16"],
         musicStyle,
         wantsNarration: !!wantsNarration,

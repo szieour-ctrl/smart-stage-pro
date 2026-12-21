@@ -802,6 +802,16 @@ async function addImage(projectId, imageData, userId, ab723Prompt, env) {
         });
 
         const stagedImageId = imgResult.data?.[0]?.id || null;
+        // GAP-001: record which saved Camera Ready photo this Hero Shot came from. By id when the save has finished, otherwise by file hash
+        // (kept as 'pending' and completed the moment that photo is registered). The database verifies owner, Hero row and listing. Never blocks the save.
+        if (stagedImageId && imageData.isHeroShot && (imageData.sourceAssetId || imageData.sourceSha256)) {
+          try {
+            let hr = imageData.sourceAssetId ? await supabase("POST", "rpc/hero_register_source", { p_user: userId, p_staged: stagedImageId, p_asset: imageData.sourceAssetId }) : null;
+            if ((!hr || hr.status >= 300 || (hr.data && hr.data.ok === false)) && /^[0-9a-f]{64}$/.test(imageData.sourceSha256 || ""))
+              hr = await supabase("POST", "rpc/hero_register_source_hash", { p_user: userId, p_staged: stagedImageId, p_sha: imageData.sourceSha256 });
+            if (!hr || hr.status >= 300 || (hr.data && hr.data.ok === false)) console.warn("Hero source not recorded:", hr && hr.status, JSON.stringify(hr && hr.data).slice(0, 200));
+          } catch (e) { console.warn("Hero source registration failed (non-fatal):", e.message); }
+        }
         if (!stagedImageId) {
           complianceWarning = "Compliance record insert returned no row — image is saved but may not appear in PRO Plus Video.";
           console.error(

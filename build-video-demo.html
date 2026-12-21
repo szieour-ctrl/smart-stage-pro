@@ -1026,6 +1026,7 @@ function buildRealFrame(f) {
     ? null
     : (useStandaloneAiMotionViaKling ? resolveKlingPresetFromLtxSelection(f.ltxPreset) : f.preset);
   return {
+    assetId:       f.assetId || undefined, // GAP-001: saved Camera Ready photo; undefined for every legacy frame, so legacy requests are unchanged
     imageUrl:      f.realUrl || f.dataUrl, // realUrl is the uploaded/Cloudinary URL once available — see uploadAsIsPhoto()
     beforeUrl:     f.isBeforeAfter ? f.beforeUrl : undefined,
     isBeforeAfter: !!f.isBeforeAfter,
@@ -1638,6 +1639,7 @@ function closeOverrideWarning() {
 // renderGallery() both need to look items up by id after the fetch resolves.
 let galleryStagedFrames = [];
 let galleryExternalFrames = [];
+let galleryInventoryFrames = [];   // GAP-001: saved Camera Ready photos (private; loaded with the signed-in token, never from the open frames call)
 
 // Selection state for the gallery — separate from `frames` (the final,
 // ordered, fully-configured list) since gallery cards are just "available
@@ -1670,6 +1672,12 @@ async function loadGallery() {
         : humanizeRoomType(f.mode, f.roomType),
     }));
     galleryExternalFrames = (data.externalFrames || []).map(f => ({ ...f, roomLabel: f.roomType || f.sourceLabel || "Photo" }));
+    galleryInventoryFrames = [];
+    try {   // GAP-001: only for activated listings; any failure leaves the gallery exactly as it was
+      const lr = await reelFetch('/.netlify/functions/listing-asset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'list', listingId: REAL_LISTING_ID }) });
+      const ld = lr.ok ? await lr.json() : null;
+      if (ld && ld.active && Array.isArray(ld.frames)) galleryInventoryFrames = ld.frames.map(f => ({ ...f, roomLabel: f.roomType || "Camera Ready photo" }));
+    } catch (e) { galleryInventoryFrames = []; }
     // Reel intake prefill (Oct 17, 2026): saved listing details, address, branding summary.
     reelListingDetails = data.listingDetails || null;
     reelListingAddress = data.listingAddress || "";
@@ -1722,6 +1730,7 @@ function renderGallery() {
   const allGalleryItems = [
     ...galleryStagedFrames.map(f => ({ ...f, hasPair: !!f.originalUrl })),
     ...galleryExternalFrames.map(f => ({ ...f, hasPair: false })),
+    ...galleryInventoryFrames.map(f => ({ ...f, hasPair: false })),
   ].filter(item => !frames.some(f => f.externalPhotoId === item.id));
 
   if (allGalleryItems.length === 0) {
@@ -1737,10 +1746,10 @@ function renderGallery() {
       <div class="gallery-thumb"><img src="${thumbUrl}" alt="${item.roomLabel}" loading="lazy"></div>
       ${item.hasPair ? `<div class="gallery-pair-badge">&#10003; Pair available</div>` : ""}
       <div class="gallery-select-check">&#10003;</div>
-      ${item.source === "staged" ? "" : `<button type="button" class="pro-remove" title="Remove this photo" aria-label="Remove this photo" onclick="removeProPhoto('${item.id}', event)">&times;</button>`}
+      ${(item.source === "staged" || item.source === "inventory") ? "" : `<button type="button" class="pro-remove" title="Remove this photo" aria-label="Remove this photo" onclick="removeProPhoto('${item.id}', event)">&times;</button>`}
       <div class="gallery-info">
         <div class="gallery-room">${item.roomLabel}</div>
-        <div class="gallery-source">${item.source === "staged" ? "Virtually Staged" : "Professional Photography"}</div>
+        <div class="gallery-source">${item.source === "inventory" ? "Camera Ready" : (item.source === "staged" ? (item.sourceLabel || "Virtually Staged") : "Professional Photography")}</div>
       </div>
     </div>`;
   }).join("");
@@ -1777,7 +1786,7 @@ async function removeProPhoto(photoId, ev) {
 }
 
 function toggleGalleryItem(itemId) {
-  const item = [...galleryStagedFrames, ...galleryExternalFrames].find(f => f.id === itemId);
+  const item = [...galleryStagedFrames, ...galleryExternalFrames, ...galleryInventoryFrames].find(f => f.id === itemId);
   if (!item) return;
 
   if (gallerySelectedIds.has(itemId)) {
@@ -1796,6 +1805,7 @@ function toggleGalleryItem(itemId) {
       // NEW (Oct 15, 2026 — native 9:16): true when this photo has an unbadged "clean copy" (or is an
       // external photo), which lets 9:16 render natively from the full photo — even alongside AI Motion.
       nativeVerticalReady: !!item.nativeVerticalReady,
+      assetId: item.source === "inventory" ? item.assetId : undefined,   // GAP-001: the server stores this id and re-signs the photo at every dispatch
       fileName: item.roomLabel,
       dataUrl: isStaged ? item.stagedUrl : item.imageUrl,
       realUrl: isStaged ? item.stagedUrl : item.imageUrl, // already a real, hosted Cloudinary URL — no upload step needed
@@ -3222,7 +3232,8 @@ async function handleGenerate() {
   const isIteration = !!window._currentJobId;
 
   try {
-    const res = await fetch(`${API_BASE}?action=${isIteration ? "regenerate" : "create"}`, {
+    const usesSaved = realFrames.some(f => f.assetId);
+    const res = await (usesSaved ? reelFetch : fetch)(`${API_BASE}?action=${isIteration ? "regenerate" : "create"}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(isIteration
@@ -3748,7 +3759,8 @@ function reelRange() {
 }
 function reelAllPhotos() {
   return [...galleryStagedFrames.map(f => ({ id: f.id, url: f.stagedUrl, label: f.roomLabel, beforeUrl: (f.originalUrl && !f.isHeroShot) ? f.originalUrl : "" })),
-          ...galleryExternalFrames.map(f => ({ id: f.id, url: f.imageUrl, label: f.roomLabel, beforeUrl: "" }))].filter(p => p.url);
+          ...galleryExternalFrames.map(f => ({ id: f.id, url: f.imageUrl, label: f.roomLabel, beforeUrl: "" })),
+          ...galleryInventoryFrames.map(f => ({ id: f.id, url: f.thumbUrl || f.imageUrl, label: f.roomLabel, beforeUrl: "" }))].filter(p => p.url);
 }
 function enterReelPhotos() {
   document.getElementById("stepReelIntake").classList.add("hidden");

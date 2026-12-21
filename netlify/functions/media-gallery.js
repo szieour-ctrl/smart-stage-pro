@@ -181,7 +181,7 @@ exports.handler = async (event) => {
       if (slugs.length) {
         const inList = slugs.map(s => `"${s.replace(/"/g, "")}"`).join(",");
         const a = await supabase("GET", "media_assets", null,
-          `?listing_slug=in.(${encodeURIComponent(inList)})&select=listing_slug,image_type,thumbnail_key,s3_key,created_at&order=created_at.desc`);
+          `?listing_slug=in.(${encodeURIComponent(inList)})&select=listing_slug,image_type,thumbnail_key,s3_key,created_at&order=created_at.desc&or=(disclosure_class.is.null,disclosure_class.neq.original_disclosure)`);
         for (const row of (Array.isArray(a.data) ? a.data : [])) {
           const st = stats[row.listing_slug] || (stats[row.listing_slug] = { finals: 0, originals: 0, cover: null, fallback: null });
           if (row.image_type === "final") {
@@ -217,13 +217,14 @@ exports.handler = async (event) => {
       }
 
       const res = await supabase("GET", "media_assets", null,
-        `?listing_slug=eq.${encodeURIComponent(slug)}&select=room,image_type,s3_key,thumbnail_key,created_at&order=room.asc,image_type.asc,s3_key.asc`
+        `?listing_slug=eq.${encodeURIComponent(slug)}&select=id,room,image_type,s3_key,thumbnail_key,created_at&order=room.asc,image_type.asc,s3_key.asc&or=(disclosure_class.is.null,disclosure_class.neq.original_disclosure)`
       );
       if (res.status >= 400) {
         return { statusCode: 500, headers, body: JSON.stringify({ error: "Asset lookup failed", detail: res.data }) };
       }
 
       const assets = (res.data || []).map(row => ({
+        assetId: row.id,
         room: row.room || "Unassigned",
         imageType: row.image_type,
         url: publicUrl(row.s3_key),
@@ -231,7 +232,8 @@ exports.handler = async (event) => {
         s3Key: row.s3_key,
       }));
 
-      return { statusCode: 200, headers, body: JSON.stringify({ assets }) };
+      // GAP-001A: the listing id lets the page ask the persistent photo library (listing-asset "list") for Camera Ready photos.
+      return { statusCode: 200, headers, body: JSON.stringify({ assets, listingId: ownCheck.data[0].id }) };
     }
 
     return { statusCode: 400, headers, body: JSON.stringify({ error: "Unknown action: " + action }) };

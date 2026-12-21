@@ -5,6 +5,8 @@
 //   POST { action:"list",     listingId }                                          -> the listing's photos, signed for the owner only
 //   POST { action:"link",     listingId, assetId, room? }                          -> the same stored photo in another listing of the same owner
 //   POST { action:"hero_source", stagedId, assetId }                               -> records which Camera Ready photo a Hero Shot came from
+//   POST { action:"disclosure_ready", listingId }                                    -> { ready, unresolved:[{stagedId,reason,attempts,...}] }; retry any with publish_disclosure_original
+//   POST { action:"publish_disclosure_original", stagedId }                        -> publishes (or reuses) the registry disclosure copy of the verified original behind a Hero Shot
 // The user comes from the signed-in token, never the body. Never reads or writes credits. A listing must be activated first
 // (registry_activation), which is a separate, approved operator step and independent of any historical backfill.
 "use strict";
@@ -15,6 +17,7 @@ const store = require("./lib/hero-store");
 const inv = require("./lib/private-inventory");
 const { classifyInventoryAsset } = require("./lib/frame-classification");
 const { inventoryFramesFrom } = require("./lib/listing-frames");
+const disclosure = require("./lib/disclosure-original");
 
 const reply = (statusCode, obj) => ({ statusCode, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }, body: JSON.stringify(obj) });
 const KINDS = new Set(["camera_ready", "source_original"]);
@@ -161,6 +164,17 @@ exports.handler = async (event) => {
                                  : await rpc("hero_register_source_hash", { p_user: user.id, p_staged: body.stagedId, p_sha: body.sha256 });
     if (!r.ok) return down();
     return r.data.ok ? reply(200, r.data) : fail(r.data);
+  }
+  if (action === "publish_disclosure_original") {   // GAP-001B: the verified original behind a Hero Shot, shown on the Compliance Page by registry reference
+    if (!idOk(body.stagedId)) return reply(400, { error: "BAD_ID", code: "BAD_ID" });
+    const r = await disclosure.publishDisclosureOriginal(user.id, body.stagedId);
+    if (!r.ok) return r.error === "UNAVAILABLE" ? down() : reply(STATUS[r.error] || 409, { error: r.error, code: r.error, pending: !!r.pending, message: r.pending ? "The Hero Shot is kept. Its original disclosure is pending; retry this action to complete it." : undefined });
+    return reply(200, { ok: true, reused: r.reused, assetId: r.assetId, url: r.url });
+  }
+  if (action === "disclosure_ready") {   // which required disclosures of this listing are still unresolved (the recovery list; empty = ready)
+    if (!idOk(listingId)) return reply(400, { error: "BAD_LISTING", code: "BAD_LISTING" });
+    const d = await disclosure.readiness(user.id, listingId);
+    return d.ok ? reply(200, d) : d.error === "NOT_OWNER" ? fail(d) : down();
   }
   return reply(400, { error: "Unknown action", code: "BAD_ACTION" });
 };

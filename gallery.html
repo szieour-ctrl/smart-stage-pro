@@ -76,6 +76,7 @@ button{font-family:inherit;}
 .tile-type.final{background:var(--gold);color:var(--ink);}
 .tile-type.original{background:rgba(255,255,255,0.9);color:var(--ink);}
 .tile-type.marketing{background:var(--ink);color:var(--gold-light);}
+.tile-type.camera_ready{background:rgba(255,255,255,0.9);color:var(--ink);border:1px solid var(--gold);}
 .tile-over{position:absolute;inset:0;background:linear-gradient(180deg,rgba(26,23,20,0) 40%,rgba(26,23,20,0.82) 100%);opacity:0;transition:opacity .18s;display:flex;align-items:flex-end;justify-content:space-between;gap:8px;padding:12px;}
 .tile:hover .tile-over,.tile:focus-within .tile-over{opacity:1;}
 .tile-name{color:#fff;font-size:0.76rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
@@ -194,6 +195,7 @@ button{font-family:inherit;}
         <div class="seg" id="typeSeg">
           <button data-type="final" class="active">Staged finals</button>
           <button data-type="original">Originals</button>
+          <button data-type="camera_ready" id="crSeg" style="display:none">Camera Ready</button>
           <button data-type="all">All</button>
         </div>
       </div>
@@ -223,6 +225,7 @@ button{font-family:inherit;}
 <script src="/ssp-public-config.js"></script>
 <script>
 const FN = '/.netlify/functions/media-gallery';
+const LA = '/.netlify/functions/listing-asset';   // GAP-001A: persistent photo library (Camera Ready photos), owner-signed, private
 const SSP_CFG = window.sspPublicConfig();   // Nov 5, 2026: per-deployment config (ssp-public-config.js)
 const SUPABASE_URL = SSP_CFG.supabaseUrl;
 const SUPABASE_ANON_KEY = SSP_CFG.supabaseAnonKey;
@@ -450,21 +453,75 @@ async function loadAssets(slug) {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || `Failed to load photos (${res.status})`);
     _assets = data.assets || [];
+    await addCameraReady(data.listingId);   // never fails the page: inactive and frozen listings return nothing
+    checkDisclosures(data.listingId);        // never blocks the page: shows a recovery notice only when a required original disclosure is unresolved
     const finals = _assets.filter(a => a.imageType === 'final').length;
     const originals = _assets.filter(a => a.imageType === 'original').length;
+    const cameraReady = _assets.filter(a => a.imageType === 'camera_ready').length;
     const sub = splitAddress(_address)[1];
-    document.getElementById('detailSub').textContent = [sub, `${finals} staged · ${originals} originals`].filter(Boolean).join(' · ');
-    // Listings with originals but no finals yet open on Originals.
+    document.getElementById('detailSub').textContent = [sub, `${finals} staged · ${originals} originals` + (cameraReady ? ` · ${cameraReady} Camera Ready` : '')].filter(Boolean).join(' · ');
+    document.getElementById('crSeg').style.display = cameraReady ? '' : 'none';
+    // Listings with originals but no finals yet open on Originals; with only Camera Ready photos, on Camera Ready.
     if (!finals && originals) { _typeFilter = 'original'; setSeg('typeSeg', 'type', 'original'); }
+    else if (!finals && !originals && cameraReady) { _typeFilter = 'camera_ready'; setSeg('typeSeg', 'type', 'camera_ready'); }
     renderGallery();
   } catch (err) {
     galleryArea.innerHTML = `<div class="error-state">Couldn't load photos: ${escHtml(err.message)}</div>`;
   }
 }
 
+// GAP-001A. Camera Ready photos saved to the persistent listing library join the Gallery as private tiles: owner-checked and active-only on the
+// server (listing-asset list), signed links that expire, no public URL, no copy-link, no credits. Duplicates by asset id are dropped, and any
+// failure leaves the Gallery exactly as it was (inactive and frozen listings return nothing).
+async function addCameraReady(listingId) {
+  if (!listingId) return;
+  try {
+    const s = readAppSession();
+    if (!s) return;
+    const res = await fetch(LA, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${s.access_token}` }, body: JSON.stringify({ action: 'list', listingId }) });
+    if (!res.ok) return;
+    const d = await res.json();
+    if (!d || !d.ok || !d.active) return;
+    const seen = new Set(_assets.map(a => a.assetId).filter(Boolean));
+    for (const x of (d.assets || [])) {
+      if (!x.assetId || seen.has(x.assetId)) continue;
+      seen.add(x.assetId);
+      const full = x.processingUrl || x.nativeUrl || x.thumbUrl;
+      if (!full) continue;
+      _assets.push({ assetId: x.assetId, room: x.room || 'Unassigned', imageType: 'camera_ready', isPrivate: true, label: x.sourceLabel || 'Camera Ready', url: full, thumbnailUrl: x.thumbUrl || full, s3Key: null, filename: x.filename || null });
+    }
+  } catch (e) { /* the Gallery stays as it was */ }
+}
+
+// Required original-photograph disclosures that are not yet resolved (a Hero Shot is kept, never regenerated or charged; it is simply not
+// published on the Compliance Page until its disclosure is complete). One idempotent button completes them; repeating it is safe.
+async function checkDisclosures(listingId) {
+  const old = document.getElementById('discNotice'); if (old) old.remove();
+  if (!listingId) return;
+  try {
+    const s = readAppSession(); if (!s) return;
+    const call = (body) => fetch(LA, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${s.access_token}` }, body: JSON.stringify(body) });
+    const r = await call({ action: 'disclosure_ready', listingId }); if (!r.ok) return;
+    const d = await r.json(); if (!d || !d.ok || d.ready || !(d.unresolved || []).length) return;
+    const box = document.createElement('div'); box.id = 'discNotice';
+    box.style.cssText = 'margin:0 0 14px;padding:12px 14px;border:1px solid #d9c9a3;background:#fbf6e9;border-radius:8px;font-size:13px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;';
+    const n = d.unresolved.length;
+    box.innerHTML = `<span style="flex:1;min-width:220px;">${n} Hero Shot${n > 1 ? 's are' : ' is'} saved but waiting for the original-photograph disclosure, so ${n > 1 ? 'they are' : 'it is'} not shown on the Compliance Page yet. No credits are used.</span><button class="tbtn gold" id="discGo">Complete disclosure</button>`;
+    galleryArea.parentNode.insertBefore(box, galleryArea);
+    document.getElementById('discGo').addEventListener('click', async (ev) => {
+      ev.target.disabled = true; ev.target.textContent = 'Working…';
+      let failed = 0;
+      for (const u of d.unresolved) { try { const x = await call({ action: 'publish_disclosure_original', stagedId: u.stagedId }); if (!x.ok) failed++; } catch (e) { failed++; } }
+      toast(failed ? `${failed} could not be completed yet. Nothing was lost; try again.` : 'Disclosure complete');
+      checkDisclosures(listingId);
+    });
+  } catch (e) { /* the Gallery stays as it was */ }
+}
+
 function fileKey(a) {
   // "listings/<slug>/finals/open-plan-01.jpg" → "open-plan-01" — pairs a
   // staged final with its original of the same room/number.
+  if (a.isPrivate) return a.filename ? String(a.filename).replace(/\.[a-z0-9]+$/i, '') : null;
   const m = String(a.s3Key || '').match(/\/([^/]+)\.[a-z0-9]+$/i);
   return m ? m[1] : null;
 }
@@ -500,10 +557,10 @@ function renderGallery() {
     galleryArea.innerHTML = `<div class="empty"><h3>Nothing here yet</h3><p>No ${_typeFilter === 'final' ? 'staged finals' : 'photos'} for this selection.</p></div>`;
     return;
   }
-  const typeOrder = { final: 0, original: 1, marketing: 2 };
+  const typeOrder = { final: 0, original: 1, camera_ready: 1, marketing: 2 };
   const byRoom = {};
   list.forEach(a => { (byRoom[a.room] = byRoom[a.room] || []).push(a); });
-  const typeLabel = { final: 'Staged', original: 'Original', marketing: 'Marketing' };
+  const typeLabel = { final: 'Staged', original: 'Original', marketing: 'Marketing', camera_ready: 'Camera Ready' };
   galleryArea.innerHTML = Object.keys(byRoom).sort().map(room => {
     const items = byRoom[room].sort((x, y) => (typeOrder[x.imageType] ?? 9) - (typeOrder[y.imageType] ?? 9) || String(x.s3Key).localeCompare(String(y.s3Key)));
     return `
@@ -513,11 +570,11 @@ function renderGallery() {
           ${items.map(a => `
             <div class="tile" data-idx="${_assets.indexOf(a)}" tabindex="0">
               <img src="${escAttr(a.thumbnailUrl)}" alt="${escAttr(room)}" loading="lazy" />
-              <div class="tile-type ${escAttr(a.imageType)}">${typeLabel[a.imageType] || escHtml(a.imageType)}</div>
+              <div class="tile-type ${escAttr(a.imageType)}">${a.isPrivate ? escHtml(a.label || 'Camera Ready') : (typeLabel[a.imageType] || escHtml(a.imageType))}</div>
               <div class="tile-over">
                 <div class="tile-name">${escHtml(fileKey(a) || room)}</div>
                 <div class="tile-actions">
-                  <button class="tbtn gold" data-act="copy">Copy link</button>
+                  ${a.isPrivate ? '' : '<button class="tbtn gold" data-act="copy">Copy link</button>'}
                   <button class="tbtn" data-act="view">View</button>
                 </div>
               </div>
@@ -529,7 +586,7 @@ function renderGallery() {
     const a = _assets[Number(t.dataset.idx)];
     t.addEventListener('click', (e) => {
       const act = e.target.closest('[data-act]')?.dataset.act;
-      if (act === 'view') openLightbox(a);
+      if (act === 'view' || a.isPrivate) openLightbox(a);   // private photos have no shareable link
       else copyLink(a.url);
     });
     t.addEventListener('keydown', (e) => { if (e.key === 'Enter') openLightbox(a); });
@@ -558,6 +615,7 @@ function showInLightbox(a) {
   _lbCurrent = a;
   document.getElementById('lbImg').src = a.url;
   document.getElementById('lbOpen').href = a.url;
+  document.getElementById('lbCopy').style.display = a.isPrivate ? 'none' : '';
   if (_lbPair) setSeg('lbSeg', 'v', a.imageType);
 }
 

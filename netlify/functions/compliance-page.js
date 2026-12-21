@@ -787,7 +787,7 @@ exports.handler = async (event) => {
       return { statusCode: 404, headers: htmlHeaders, body: renderNotFound(projectId) };
     }
 
-    const project = JSON.parse(raw);
+    let project = JSON.parse(raw);
 
     if (await isComplianceWindowClosed(projectId)) {
       return { statusCode: 410, headers: htmlHeaders, body: renderNoLongerAvailable() };
@@ -825,6 +825,26 @@ exports.handler = async (event) => {
       listingDetails = ld.data?.[0] || null;
     } catch (detailsErr) {
       console.error("compliance-page listing details fetch error (non-fatal):", detailsErr.message);
+    }
+
+    // GAP-001B: a Hero Shot with no stored original shows the original the registry holds for its VERIFIED (exact) source, if a disclosure copy has been
+    // published. Nothing is inferred, an original already on the record is never replaced, and any failure leaves the page exactly as it was.
+    try {
+      const need = (project.images || []).filter((im) => im && !im.hidden && !im.originalUrl && im.stagedUrl);
+      if (need.length) {
+        const found = await require("./lib/disclosure-original").resolveHeroOriginals(need.map((im) => im.stagedUrl));
+        if (Object.keys(found).length) project = { ...project, images: project.images.map((im) => (im && !im.originalUrl && im.stagedUrl && found[im.stagedUrl]) ? { ...im, originalUrl: found[im.stagedUrl] } : im) };
+      }
+    } catch (regErr) {
+      console.error("compliance-page registry original lookup (non-fatal):", regErr.message);
+    }
+
+    // A Hero Shot whose required disclosure is unresolved is kept in the record but is not published as ready (shared SSP/SSPP rule, Dec 21).
+    try {
+      const waiting = await require("./lib/disclosure-original").pendingStaged((project.images || []).filter((im) => im && im.stagedUrl).map((im) => im.stagedUrl));
+      if (waiting.size) project = { ...project, images: project.images.map((im) => (im && im.stagedUrl && waiting.has(im.stagedUrl)) ? { ...im, hidden: true } : im) };
+    } catch (pendErr) {
+      console.error("compliance-page pending disclosure lookup (non-fatal):", pendErr.message);
     }
 
     return { statusCode: 200, headers: htmlHeaders, body: renderPage(project, projectId, videoJobs, branding, listingDetails, reels) };

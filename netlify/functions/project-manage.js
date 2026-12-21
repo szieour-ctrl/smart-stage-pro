@@ -811,6 +811,19 @@ async function addImage(projectId, imageData, userId, ab723Prompt, env) {
               hr = await supabase("POST", "rpc/hero_register_source_hash", { p_user: userId, p_staged: stagedImageId, p_sha: imageData.sourceSha256 });
             if (!hr || hr.status >= 300 || (hr.data && hr.data.ok === false)) console.warn("Hero source not recorded:", hr && hr.status, JSON.stringify(hr && hr.data).slice(0, 200));
           } catch (e) { console.warn("Hero source registration failed (non-fatal):", e.message); }
+          // GAP-001B: when the source is verified (exact) and no original was captured with the Hero Shot, publish the registry disclosure copy so the
+          // Compliance Page shows the original beside it. Refused (no change) for pending/unknown lineage, inactive or frozen listings. Never blocks the save.
+          if (!imageEntry.originalUrl) {
+            try {
+              const dr = await require("./lib/disclosure-original").publishDisclosureOriginal(userId, stagedImageId);
+              if (!dr.ok && dr.pending) {   // Hero Shot kept, pending disclosure recorded: tell the subscriber, never silently
+                complianceWarning = "Your Hero Shot is saved. Its original-photograph disclosure is pending (" + dr.error + ") and it will not be published on the Compliance Page until it is resolved. No credit was used; retry from your listing's disclosure list.";
+                console.warn("Hero disclosure original pending:", dr.error, stagedImageId);
+              } else if (!dr.ok && dr.error === "UNAVAILABLE") {
+                complianceWarning = "Your Hero Shot is saved, but its original-photograph disclosure could not be recorded right now. Please retry; no credit was used.";
+              }
+            } catch (e) { complianceWarning = "Your Hero Shot is saved, but its original-photograph disclosure could not be recorded. Please retry; no credit was used."; console.warn("Hero disclosure original failed (non-fatal):", e.message); }
+          }
         }
         if (!stagedImageId) {
           complianceWarning = "Compliance record insert returned no row — image is saved but may not appear in PRO Plus Video.";

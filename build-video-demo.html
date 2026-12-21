@@ -1374,6 +1374,7 @@ function resolvePlanEntry(f, entry) {
 function applyPlanEntryToFrame(f, entry) {
   // Dec 17, 2026: a Hero Shot is Ken Burns only. If the AI plan chose anything else, keep the movement idea only as a Ken Burns pick.
   if (f.isHeroShot && (entry.structure === "room_reveal" || entry.engine !== "ken_burns")) entry = { ...entry, structure: "standard", engine: "ken_burns", motionPreset: null, klingMotionPreset: null };
+  else if ((f.isAiRecomposed || f.treatment === 'ai_recomposed') && entry.structure === "room_reveal") entry = { ...entry, structure: "standard", engine: "ken_burns", motionPreset: null, klingMotionPreset: null };
   f.roomGroupLabel = entry.roomGroup || null;
   f.groupOrder = entry.groupOrder ?? 0;
   f.aiReasoning = entry.reasoning || "";
@@ -1728,7 +1729,7 @@ function matchToRoomType(rawRoomType) {
 function renderGallery() {
   const gallery = document.getElementById("photoGallery");
   const allGalleryItems = [
-    ...galleryStagedFrames.map(f => ({ ...f, hasPair: !!f.originalUrl })),
+    ...galleryStagedFrames.map(f => ({ ...f, hasPair: !!f.originalUrl && !f.isHeroShot && !f.isAiRecomposed && f.treatment !== 'ai_recomposed' })), // a Hero Shot's original is a disclosure source, not a motion pair (Dec 21, 2026)
     ...galleryExternalFrames.map(f => ({ ...f, hasPair: false })),
     ...galleryInventoryFrames.map(f => ({ ...f, hasPair: false })),
   ].filter(item => !frames.some(f => f.externalPhotoId === item.id));
@@ -2355,6 +2356,7 @@ function renderRevealPresetControls(f, refreshFn) {
 
 function setMotionType(id, useReveal) {
   const f = frames.find(x => x.id === id);
+  if (useReveal && (f.isHeroShot || f.isAiRecomposed || f.treatment === 'ai_recomposed')) return; // Room Reveal needs a genuine Vacant-to-Staged pair
   f.useRevealEffect = useReveal;
   if (useReveal) {
     f.revealPreset = f.revealPreset || "classic_reveal";
@@ -2674,6 +2676,7 @@ function renderAudioPickers() {
 
 function toggleBeforeAfter(id, checked) {
   const f = frames.find(x => x.id === id);
+  if (checked && (f.isHeroShot || f.isAiRecomposed || f.treatment === 'ai_recomposed')) return; // not a motion-compatible pair
   f.isBeforeAfter = checked;
   if (!checked && f.preset && KLING_PRESETS[f.preset].eligibility.startsWith("pair_required")) f.preset = null;
   // If the pair is unchecked, the reveal opt-in no longer makes sense (it

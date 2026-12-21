@@ -77,6 +77,7 @@
 //    Room Reveal just because the photos exist.
 
 const https = require("https");
+const motionElig = require("./lib/motion-eligibility");
 
 const MODEL = "claude-sonnet-4-6";
 // CHANGED (this session — real bug, strongly suspected root cause: a
@@ -494,7 +495,7 @@ async function buildUserContent(frames) {
       type: "image",
       source: { type: "base64", media_type: resized[i].mediaType, data: resized[i].base64 },
     });
-    const pairNote = frame.beforeImageUrl
+    const pairNote = (frame.beforeImageUrl && !motionElig.revealIneligible(frame))
       ? `This frame HAS a real vacant/before pair available.`
       : `This frame has NO before pair — single image only.`;
     // NEW (Hero Shot B-Roll tagging) — tells Claude this frame is a detail
@@ -801,7 +802,9 @@ function enforceAutoSelectionRules(rawPlan, frames, { narrationEnabled, hasExter
     }
   }
 
-  const plan = deduped.map((entry, i) => ({ ...entry, position: i + 1 }));
+  // Room Reveal eligibility (Dec 21, 2026): a Hero Shot or AI Recomposed photo never gets a reveal, whatever the model returned or a caller sent.
+  const frameForPlan = new Map(frames.map((f) => [f.frameId, f]));
+  const plan = deduped.map((entry, i) => ({ ...motionElig.coercePlanEntry(entry, frameForPlan.get(entry.frameId)), position: i + 1 }));
 
   const first = plan[0];
   const last = plan[plan.length - 1];
@@ -1052,7 +1055,7 @@ function applyAutoSelectionPlan(localFrames, plan) {
 
     const updated = { ...frame, roomLabel: entry.roomGroup, groupOrder: entry.groupOrder ?? 0 };
 
-    if (entry.structure === "room_reveal") {
+    if (entry.structure === "room_reveal" && !motionElig.revealIneligible(frame)) {
       updated.useRevealEffect = true;
       updated.isBeforeAfter = true;
       updated.useAiMotion = false;

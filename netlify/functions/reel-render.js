@@ -54,7 +54,7 @@ const inList = (ids) => `in.(${ids.join(",")})`;
 // Room Reveal (Original -> Staged) only when the photo has a real Original (not a hero shot).
 function revealFor(r, preset, warnings) {
   if (!preset) return {};
-  if (r.is_hero_shot || !/^https?:\/\//.test(r.cloudinary_original_url || "")) {
+  if (require("./lib/motion-eligibility").revealIneligible(r) || !/^https?:\/\//.test(r.cloudinary_original_url || "")) {
     warnings.push("A photo has no Original to reveal; it was shown as Standard Motion.");
     return {};
   }

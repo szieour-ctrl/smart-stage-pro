@@ -287,6 +287,39 @@ async function findSuggestions(store, userId, userContext, address) {
   return out;
 }
 
+// Dec 22, 2026 — the listing row is the source of truth for a project's address and existence.
+//  1. A project record with NO listing row (the listing was removed) is stale: if the same agent has
+//     a similar active project, that project is the real one, so a lookup never backfills a deleted
+//     duplicate back into existence.
+//  2. When the listing row spells the same address differently, the record is healed to the listing's
+//     spelling (display only; the lookup key is unchanged).
+async function reconcileProjectRecord(store, userId, project, depth = 0) {
+  if (!process.env.SUPABASE_URL || !project || !project.projectId) return project;
+  let row;
+  try {
+    const r = await supabase("GET", "listings", null, `?project_id=eq.${project.projectId}&select=id,address&limit=1`);
+    row = Array.isArray(r.data) ? r.data[0] : null;
+  } catch (e) { return project; }
+  if (!row) {
+    if (depth >= 2) return project;
+    const similar = await findSimilarProject(store, userId, project.address);
+    if (!similar) return project;
+    const raw = await store.get(await addrKeyFor(store, userId, similar));
+    const other = raw ? JSON.parse(raw) : null;
+    if (!other || other.projectId === project.projectId) return project;
+    return reconcileProjectRecord(store, userId, other, depth + 1);
+  }
+  if (row.address && row.address !== project.address && addressMatch.isSimilar(project.address, row.address)) {
+    const healed = { ...project, address: row.address };
+    try {
+      await store.set(await addrKeyFor(store, userId, row.address), JSON.stringify(healed));
+      await store.set("pid_" + project.projectId, JSON.stringify(healed));
+    } catch (e) { console.error("reconcileProjectRecord: address heal failed (non-fatal):", e.message); }
+    return healed;
+  }
+  return project;
+}
+
 function addressHash(address) {
   // FIX (Sep 10, 2026 — real bug: same physical property got 3 separate
   // listing rows in one evening, none of them duplicates of each other by
@@ -446,7 +479,7 @@ async function lookupProject(address, userId, env) {
       if (similar) raw = await store.get(await addrKeyFor(store, userId, similar));
     }
     if (!raw) return { exists: false };
-    const project = JSON.parse(raw);
+    const project = await reconcileProjectRecord(store, userId, JSON.parse(raw));
     // NEW: resolve the real Supabase listings.id here too — the lookup path
     // is how a returning session finds an already-created project, and it
     // needs SESSION.listingId exactly as much as a fresh create does (see
@@ -569,7 +602,7 @@ async function createProject(address, agentInfo, siteUrl, userId, env, confirmNe
     }
   }
   if (existing) {
-    const proj = JSON.parse(existing);
+    const proj = await reconcileProjectRecord(store, userId, JSON.parse(existing));
     // NEW: also resolve the real Supabase listings.id here, not just on the
     // fresh-creation path below — a returning session (very common, since
     // most listings get revisited across multiple staging sessions) needs

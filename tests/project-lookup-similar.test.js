@@ -129,3 +129,34 @@ test("another team's or brokerage's project is never searched", async () => {
     user_id: "stranger", team_id: "T9", brokerage_id: "B9", status: "active" });
   assert.strictEqual((await call("create", "700 Other Ct, Lodi, CA")).created, true);
 });
+
+test("Drive/Dr, Avenue/Ave, Street/St all resolve to the one project", async () => {
+  await call("create", "88 Maple Dr, Folsom, CA");
+  await call("create", "99 Oak Ave, Folsom, CA");
+  const n = listings.length;
+  for (const v of ["88 Maple Drive, Folsom, CA, USA", "88 Maple Drive Folsom, ca"]) assert.strictEqual((await call("create", v)).created, false, v);
+  for (const v of ["99 Oak Avenue, Folsom, CA", "99 oak avenue folsom ca"]) assert.strictEqual((await call("create", v)).created, false, v);
+  assert.strictEqual(listings.length, n);
+});
+
+test("a stale duplicate record never brings a deleted listing back; the real project opens", async () => {
+  const real = await call("create", "2600 Demo St, Sacramento, CA");
+  // a duplicate made the old way: its own record and listing row, then the listing row is removed
+  const key = "addr_" + USER + "_" + require("node:crypto").createHash("md5").update("2600 demo st sacramento").digest("hex").slice(0, 16);
+  const dupId = "szregsolo_2600demostsac_stale";
+  blobs.set(key, JSON.stringify({ projectId: dupId, address: "2600 Demo St Sacramento, ca", userId: USER, images: [], complianceUrl: "x" }));
+  const n = listings.length;
+  const r = await handler({ httpMethod: "POST", queryStringParameters: { action: "lookup" },
+    body: JSON.stringify({ address: "2600 Demo St Sacramento, ca", userId: USER }) });
+  const found = JSON.parse(r.body);
+  assert.strictEqual(found.projectId, real.projectId);
+  assert.strictEqual(listings.length, n);
+});
+
+test("when the listing row spells the address differently the record is healed to it", async () => {
+  const p = await call("create", "2700 Demo St, Sacramento CA, CA");
+  listings.find(l => l.project_id === p.projectId).address = "2700 Demo St, Sacramento, CA";
+  const found = await call("lookup", "2700 Demo St, Sacramento, CA");
+  assert.strictEqual(found.address, "2700 Demo St, Sacramento, CA");
+  assert.strictEqual(JSON.parse(blobs.get("pid_" + p.projectId)).address, "2700 Demo St, Sacramento, CA");
+});

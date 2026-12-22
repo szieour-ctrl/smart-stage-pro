@@ -222,7 +222,7 @@ async function addrKeyFor(store, userId, address) {
 // callers never get redirected to a listing they cannot load. Earliest project wins. When the
 // typed address has no city and the agent has the street in more than one city, nothing is
 // matched. Returns the candidate's stored address, or null.
-async function findSimilarProject(store, userId, address) {
+async function findSimilarProject(store, userId, address, includeNear) {
   if (!userId || !process.env.SUPABASE_URL) return null;
   const want = addressMatch.parseAddress(address);
   if (!want.num) return null;
@@ -236,7 +236,7 @@ async function findSimilarProject(store, userId, address) {
     console.error("findSimilarProject: listing query failed (non-fatal):", e.message);
     return null;
   }
-  const matches = rows.filter(x => addressMatch.isSimilar(want, x.address));
+  const matches = rows.filter(x => includeNear ? !!addressMatch.compare(want, x.address) : addressMatch.isSimilar(want, x.address));
   if (!matches.length) return null;
   if (!want.city && new Set(matches.map(x => addressMatch.parseAddress(x.address).city).filter(Boolean)).size > 1) return null;
   for (const m of matches.slice(0, 5)) {
@@ -302,7 +302,7 @@ async function reconcileProjectRecord(store, userId, project, depth = 0) {
   } catch (e) { return project; }
   if (!row) {
     if (depth >= 2) return project;
-    const similar = await findSimilarProject(store, userId, project.address);
+    const similar = await findSimilarProject(store, userId, project.address, true);
     if (!similar) return project;
     const raw = await store.get(await addrKeyFor(store, userId, similar));
     const other = raw ? JSON.parse(raw) : null;

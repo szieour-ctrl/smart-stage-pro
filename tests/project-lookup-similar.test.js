@@ -160,3 +160,17 @@ test("when the listing row spells the address differently the record is healed t
   assert.strictEqual(found.address, "2700 Demo St, Sacramento, CA");
   assert.strictEqual(JSON.parse(blobs.get("pid_" + p.projectId)).address, "2700 Demo St, Sacramento, CA");
 });
+
+test("an incomplete city asks first and creates nothing; a stale record of it opens the real project", async () => {
+  const real = await call("create", "3100 Demo St, Sacramento, CA");
+  const n = listings.length;
+  const ask = await call("create", "3100 Demo St, Sacr, CA, USA");
+  assert.strictEqual(ask.similarFound, true);
+  assert.strictEqual(listings.length, n);
+  const made = await call("create", "3100 Demo St, Sacr, CA, USA", { confirmNew: true });
+  assert.strictEqual(made.created, true);
+  listings.splice(listings.findIndex(l => l.project_id === made.projectId), 1);   // listing removed
+  const found = await call("lookup", "3100 Demo St, Sacr, CA, USA");
+  assert.strictEqual(found.projectId, real.projectId);
+  assert.strictEqual(listings.filter(l => /3100 Demo/.test(l.address)).length, 1, "nothing recreated");
+});

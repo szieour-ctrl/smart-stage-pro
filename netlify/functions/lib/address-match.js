@@ -105,7 +105,9 @@ function compare(a, b) {
   if (isSimilar(x, y)) return "exact";
   if (!x.num || x.num !== y.num || x.unit !== y.unit || x.suffix !== y.suffix) return null;
   const cityOk = !x.city || !y.city || x.city === y.city;
-  const cityNear = !!x.city && !!y.city && x.city !== y.city && close(x.city, y.city);
+  // A city typed only in part ("Sacr", "Sac") is the start of the full name.
+  const part = (a, b) => a.length >= 3 && b.startsWith(a);
+  const cityNear = !!x.city && !!y.city && x.city !== y.city && (close(x.city, y.city) || part(x.city, y.city) || part(y.city, x.city));
   if (x.name === y.name) return cityNear ? "near" : null;
   if (close(x.name, y.name) && (cityOk || cityNear)) return "near";
   return null;

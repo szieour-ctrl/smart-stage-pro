@@ -59,3 +59,10 @@ test("near never fires across real differences", () => {
   assert.strictEqual(compare("2525 Demo St Apt 4, Sacramento", "2525 Demo St Apt 5, Sacramento"), null);
   assert.strictEqual(compare("2526 Dmeo St, Sacramento, CA", "2525 Demo St, Sacramento, CA"), null);
 });
+
+test("a city typed only in part is near the full city", () => {
+  assert.strictEqual(compare("2525 Demo St, Sacr, CA, USA", "2525 Demo St, Sacramento, CA"), "near");
+  assert.strictEqual(compare("2525 Demo St, Sac, CA", "2525 Demo St, Sacramento, CA"), "near");
+  assert.strictEqual(compare("2525 Demo St, Sa, CA", "2525 Demo St, Sacramento, CA"), null);
+  assert.strictEqual(compare("123 Demo St, Rock, CA", "123 Demo St, Roseville, CA"), null);
+});

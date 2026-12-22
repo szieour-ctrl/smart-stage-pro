@@ -173,6 +173,8 @@ async function getCurrentCreditBalance(userId) {
 
 // ── NETLIFY BLOBS STORE ──────────────────────────────────────────────────────
 
+const addressMatch = require("./lib/address-match");
+
 function getProjectStore(env) {
   return getStore({
     name: "smart-stage-projects",
@@ -195,8 +197,10 @@ function cleanAddress(address) {
 // exists under the street-only key and its city differs; otherwise the key is unchanged, so every
 // existing project keeps resolving exactly as before.
 function cityOf(address) {
-  const parts = cleanAddress(address).split(",");
-  return parts.length >= 3 ? parts[1].trim().toLowerCase().replace(/[^a-z0-9]+/g, " ").trim() : "";
+  // Dec 22, 2026: "Sacramento CA", "Sacramento, CA" and "Sacramento" are one city. The old
+  // comma-split compared "sacramento ca" with "sacramento" and treated them as two properties,
+  // so a repeat search of an address already staged opened an empty second project.
+  return addressMatch.parseAddress(address).city;
 }
 async function addrKeyFor(store, userId, address) {
   const base = "addr_" + (userId || "anon") + "_" + addressHash(address);
@@ -209,6 +213,39 @@ async function addrKeyFor(store, userId, address) {
     if (other && other !== city) return base + "_" + city.replace(/\s+/g, "-");
   } catch (e) { /* unreadable record: fall back to the street-only key */ }
   return base;
+}
+
+// Dec 22, 2026 — safeguard before a new project is made. When no project exists under this exact
+// address key, look for the same agent's active project at a similar address (same street and
+// unit, city not contradicting: "St" vs "Street", a repeated or missing state, ", USA", no comma
+// after the street). Only a candidate whose project record can actually be opened is returned, so
+// callers never get redirected to a listing they cannot load. Earliest project wins. When the
+// typed address has no city and the agent has the street in more than one city, nothing is
+// matched. Returns the candidate's stored address, or null.
+async function findSimilarProject(store, userId, address) {
+  if (!userId || !process.env.SUPABASE_URL) return null;
+  const want = addressMatch.parseAddress(address);
+  if (!want.num) return null;
+  let rows = [];
+  try {
+    const r = await supabase("GET", "listings", null,
+      `?user_id=eq.${encodeURIComponent(userId)}&status=eq.active&address=ilike.${encodeURIComponent(want.num + " ")}*` +
+      `&select=id,address,created_at&order=created_at.asc&limit=50`);
+    rows = Array.isArray(r.data) ? r.data : [];
+  } catch (e) {
+    console.error("findSimilarProject: listing query failed (non-fatal):", e.message);
+    return null;
+  }
+  const matches = rows.filter(x => addressMatch.isSimilar(want, x.address));
+  if (!matches.length) return null;
+  if (!want.city && new Set(matches.map(x => addressMatch.parseAddress(x.address).city).filter(Boolean)).size > 1) return null;
+  for (const m of matches.slice(0, 5)) {
+    try {
+      const key = await addrKeyFor(store, userId, m.address);
+      if (await store.get(key)) return m.address;
+    } catch (e) { /* unreadable: try the next candidate */ }
+  }
+  return null;
 }
 
 function addressHash(address) {
@@ -364,7 +401,11 @@ async function lookupProject(address, userId, env) {
   // real userId's keyspace.
   const key = await addrKeyFor(store, userId, address);
   try {
-    const raw = await store.get(key);
+    let raw = await store.get(key);
+    if (!raw) {
+      const similar = await findSimilarProject(store, userId, address);
+      if (similar) raw = await store.get(await addrKeyFor(store, userId, similar));
+    }
     if (!raw) return { exists: false };
     const project = JSON.parse(raw);
     // NEW: resolve the real Supabase listings.id here too — the lookup path
@@ -476,7 +517,18 @@ async function createProject(address, agentInfo, siteUrl, userId, env) {
   }
 
   // Race condition guard
-  const existing = await store.get(addrKey);
+  let existing = await store.get(addrKey);
+  // Safeguard (Dec 22, 2026): no project under this exact key — look for a similar address
+  // before creating one, so "Use this address" with slightly different text reopens the
+  // agent's project instead of starting an empty duplicate.
+  let matchedSimilar = null;
+  if (!existing) {
+    const similar = await findSimilarProject(store, userId, address);
+    if (similar) {
+      existing = await store.get(await addrKeyFor(store, userId, similar));
+      if (existing) matchedSimilar = similar;
+    }
+  }
   if (existing) {
     const proj = JSON.parse(existing);
     // NEW: also resolve the real Supabase listings.id here, not just on the
@@ -530,7 +582,8 @@ async function createProject(address, agentInfo, siteUrl, userId, env) {
     }
     const blockedExisting = await enforcePackage(userContext, userId, listingId, { created: false, address: proj.address });
     if (blockedExisting) return blockedExisting;
-    return { created: false, existing: true, projectId: proj.projectId, complianceUrl: proj.complianceUrl, listingId, slug };
+    return { created: false, existing: true, projectId: proj.projectId, complianceUrl: proj.complianceUrl, listingId, slug,
+      ...(matchedSimilar ? { matchedAddress: proj.address || matchedSimilar } : {}) };
   }
 
   // Listing Package account with no unclaimed slot: never create a project.

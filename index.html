@@ -2282,7 +2282,7 @@ async function createNewProject(address) {
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
         <span style="font-size:20px;">${data.isProspecting ? '🔎' : '✅'}</span>
         <div>
-          <div style="font-weight:500;font-size:14px;color:var(--ink);">${data.isProspecting ? 'Prospecting Contact Created' : 'New Project Created'}</div>
+          <div style="font-weight:500;font-size:14px;color:var(--ink);">${data.isProspecting ? 'Prospecting Contact Created' : (data.existing ? 'Existing Project Opened' : 'New Project Created')}</div>
           <div style="font-size:12px;color:var(--muted);">${escHtml(address)}</div>
         </div>
       </div>

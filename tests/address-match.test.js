@@ -66,3 +66,9 @@ test("a city typed only in part is near the full city", () => {
   assert.strictEqual(compare("2525 Demo St, Sa, CA", "2525 Demo St, Sacramento, CA"), null);
   assert.strictEqual(compare("123 Demo St, Rock, CA", "123 Demo St, Roseville, CA"), null);
 });
+
+const { isComplete } = require("../netlify/functions/lib/address-match");
+test("a project address needs street number, street, city and state", () => {
+  for (const ok of ["2525 Demo St, Sacramento, CA", "2525 Demo St, Sacramento, CA, USA", "123A Main St, Folsom, California"]) assert.ok(isComplete(ok), ok);
+  for (const bad of ["2525 Demo St", "2525 Demo St, Sacramento", "2525 Demo St, Sacramento, ", "Demo St, Sacramento, CA", "2525, Sacramento, CA", "2525 Demo St Sacramento, ca", ""]) assert.ok(!isComplete(bad), bad);
+});

@@ -174,6 +174,7 @@ async function getCurrentCreditBalance(userId) {
 // ── NETLIFY BLOBS STORE ──────────────────────────────────────────────────────
 
 const addressMatch = require("./lib/address-match");
+const googleCity = require("./lib/google-city");
 
 function getProjectStore(env) {
   return getStore({
@@ -318,6 +319,44 @@ async function reconcileProjectRecord(store, userId, project, depth = 0) {
     return healed;
   }
   return project;
+}
+
+// Dec 22, 2026 — search-as-you-type over the subscriber's own projects (and their team's and
+// brokerage's) next to Google's predictions. Matches listings whose house number begins with the
+// typed number, or whose street name begins with the typed street text.
+async function suggestProjects(userId, input) {
+  if (!userId || !process.env.SUPABASE_URL) return [];
+  const text = String(input || "").trim().toLowerCase();
+  const m = text.match(/^(\d+[a-z]?)?\s*([^,]*)/);
+  const num = (m && m[1]) || "";
+  const frag = ((m && m[2]) || "").replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+  if (!num && frag.length < 2) return [];
+  const ctx = await getSupabaseUserContext(userId);
+  const scope = [`user_id.eq.${userId}`];
+  if (ctx?.team_id) scope.push(`team_id.eq.${ctx.team_id}`);
+  if (ctx?.brokerage_id) scope.push(`brokerage_id.eq.${ctx.brokerage_id}`);
+  const base = `?or=(${scope.join(",")})&status=eq.active&select=id,address,user_id,created_at&order=created_at.asc&limit=50`;
+  const queries = [];
+  if (num) queries.push(`${base}&address=ilike.${encodeURIComponent(num)}*`);
+  if (frag.length >= 2) queries.push(`${base}&address=ilike.*${encodeURIComponent(" " + frag)}*`);
+  const rows = [];
+  for (const q of queries) {
+    try { const r = await supabase("GET", "listings", null, q); if (Array.isArray(r.data)) rows.push(...r.data); }
+    catch (e) { console.error("suggestProjects: query failed (non-fatal):", e.message); }
+  }
+  const out = [], seen = new Set();
+  for (const row of rows) {
+    const a = addressMatch.parseAddress(row.address);
+    const numHit = !!num && a.num.startsWith(num);
+    const nameHit = frag.length >= 2 && (a.name.startsWith(frag.replace(/^\d+[a-z]?\s*/, "")) || (a.street.replace(/^\d+[a-z]?\s*/, "")).startsWith(frag.replace(/^\d+[a-z]?\s*/, "")));
+    if (!numHit && !nameHit) continue;
+    const own = row.user_id === userId;
+    const k = (own ? "o:" : "t:") + a.street + "|" + a.city;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push({ address: row.address, own, rank: (numHit ? 1 : 0) + (nameHit ? 1 : 0) + (own ? 0.5 : 0) });
+  }
+  return out.sort((x, y) => y.rank - x.rank).slice(0, 8).map(({ address, own }) => ({ address, own }));
 }
 
 function addressHash(address) {
@@ -664,6 +703,20 @@ async function createProject(address, agentInfo, siteUrl, userId, env, confirmNe
     if (suggestions.length) return { created: false, similarFound: true, address, suggestions };
   }
 
+  // A project needs a street number, street, city and state, as Google returns them.
+  if (!addressMatch.isComplete(address)) {
+    return { created: false, incompleteAddress: true, address,
+      reason: "Enter a full address: street number and street, city and state." };
+  }
+
+  // The city must be a real city Google knows (so "Sacr" cannot become a project).
+  {
+    const parts = cleanAddress(address).split(",").map(x => x.trim());
+    const g = await googleCity.confirmCity(parts[1], parts[2]);
+    if (g.ok === false) return { created: false, incompleteAddress: true, address,
+      reason: `"${parts[1]}" isn't a city Google recognizes. Choose an address from the list, or enter the full city name.` };
+  }
+
   // Listing Package account with no unclaimed slot: never create a project.
   if (userContext?.subscription_status === "package" && !(await packageSlotAvailable(userId))) {
     return { created: false, packageRequired: true, reason: "no_free_package", address };
@@ -1005,6 +1058,11 @@ exports.handler = async (event) => {
       if (!address) return { statusCode: 400, headers, body: JSON.stringify({ error: "Missing address" }) };
       const result = await lookupProject(address, userId || null, process.env);
       return { statusCode: 200, headers, body: JSON.stringify(result) };
+    }
+
+    if (action === "suggest") {
+      const projects = await suggestProjects(body.userId || null, body.input);
+      return { statusCode: 200, headers, body: JSON.stringify({ projects }) };
     }
 
     if (action === "create") {

@@ -1950,14 +1950,33 @@ async function fetchAddressPredictions(input) {
   if (!_addrSessionToken) _addrSessionToken = generateSessionToken();
   document.getElementById('addr-spinner').style.display = 'block';
   try {
-    const res = await fetch('/.netlify/functions/property-search', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ input, sessionToken: _addrSessionToken }),
-    });
-    const data = await res.json();
+    // Dec 22, 2026: Google and the subscriber's own projects (plus team/brokerage) are searched at
+    // the same time. Projects whose house number or street begins with what is typed come first.
+    let uid = null;
+    try { uid = (readStoredSessionDirect() || {}).user?.id || null; } catch (e) { /* no session */ }
+    const isProspecting = !!document.getElementById('prospecting-toggle')?.checked;
+    const [g, p] = await Promise.allSettled([
+      fetch('/.netlify/functions/property-search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ input, sessionToken: _addrSessionToken }),
+      }).then(r => r.json()),
+      (uid && !isProspecting) ? fetch('/.netlify/functions/project-manage?action=suggest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ input, userId: uid }),
+      }).then(r => r.json()) : Promise.resolve({ projects: [] }),
+    ]);
+    const data = g.status === 'fulfilled' ? g.value : {};
     if (data.error) console.error('Property search error:', data.error);
-    _addrPredictions = data.predictions || [];
+    const projects = (p.status === 'fulfilled' && p.value.projects || []).map(x => ({
+      description: x.address,
+      mainText: x.address,
+      secondaryText: x.own ? 'Your project' : 'Team project',
+      project: x.own, teamProject: !x.own,
+    }));
+    const googleList = (data.predictions || []).filter(x => !projects.some(pr => pr.own !== false && pr.description.toLowerCase() === (x.description || '').replace(/,\s*USA$/i, '').toLowerCase()));
+    _addrPredictions = projects.concat(googleList);
     renderAddressDropdown(_addrPredictions);
   } catch (err) {
     console.warn('Address search error:', err.message);
@@ -1999,6 +2018,7 @@ function renderAddressDropdown(predictions) {
   // results — Google may return a near-miss neighbor for a new lot). It joins
   // _addrPredictions so arrow keys and selectAddress() work unchanged.
   predictions = (predictions || []).filter(p => !p.manual);
+  const projectRows = predictions.filter(p => p.project || p.teamProject);
   if (manual) {
     predictions = predictions.concat([{
       description: manual,
@@ -2020,10 +2040,10 @@ function renderAddressDropdown(predictions) {
   }
 
   dd.innerHTML = predictions.map((p, i) => `
-    <div class="addr-option" data-index="${i}" onclick="selectAddress(${i})"
+    <div class="addr-option" data-index="${i}" onclick="${p.teamProject ? '' : `selectAddress(${i})`}"
       style="padding:12px 16px;cursor:pointer;border-bottom:1px solid var(--border);font-size:13px;display:flex;flex-direction:column;gap:2px;">
       <span style="color:var(--ink);font-weight:500;">${escHtml(p.mainText)}</span>
-      <span style="color:var(--muted);font-size:11px;">${escHtml(p.secondaryText)}</span>
+      <span style="color:${p.project ? 'var(--gold)' : 'var(--muted)'};font-size:11px;">${escHtml(p.secondaryText)}</span>
     </div>
   `).join('');
 
@@ -2066,7 +2086,28 @@ async function selectAddress(index) {
   const prediction = _addrPredictions[index];
   if (!prediction) return;
 
-  const address = prediction.description;
+  let address = prediction.description;
+  if (prediction.teamProject) return;
+  // Dec 22, 2026: an address typed in full must still carry a real city and state. The city is
+  // confirmed against Google's city list and completed ("Sacr" -> "Sacramento, CA").
+  if (prediction.manual) {
+    const parts = address.replace(/,\s*USA$/i, '').split(',').map(x => x.trim());
+    let confirmed = null;
+    try {
+      const r = await fetch('/.netlify/functions/property-search', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ validateCity: parts[1], sessionToken: _addrSessionToken }),
+      });
+      confirmed = (await r.json()).city || null;
+    } catch (e) { confirmed = null; }
+    const cityName = confirmed ? confirmed.split(',')[0].trim() : '';
+    if (!confirmed) { showIncompleteAddressCard(address, `"${parts[1]}" isn't a city Google recognizes. Choose an address from the list, or enter the full city name.`); return; }
+    if (!cityName.toLowerCase().startsWith((parts[1] || '').toLowerCase())) {
+      showIncompleteAddressCard(address, `Did you mean ${confirmed.replace(/,\s*USA$/i, '')}?`, parts[0] + ', ' + confirmed);
+      return;
+    }
+    address = parts[0] + ', ' + confirmed;
+  }
   document.getElementById('addr-input').value = address;
   document.getElementById('addr-dropdown').style.display = 'none';
   _addrSessionToken = null; // Reset session token after selection
@@ -2221,6 +2262,32 @@ function showPackageRequiredCard(address) {
   if (actions) actions.style.display = 'flex';
 }
 
+// Dec 22, 2026 — an address without street number, street, city and state (as Google returns
+// them) never becomes a project.
+function showIncompleteAddressCard(address, reason, suggestedAddress) {
+  const cardContent = document.getElementById('project-card-content');
+  const actions = document.getElementById('property-actions');
+  const card = document.getElementById('project-card');
+  SESSION.projectId = null; SESSION.listingId = null; SESSION.complianceUrl = null; SESSION.projectStatus = null;
+  window._suggestedAddr = suggestedAddress || '';
+  if (card) card.style.display = 'block';
+  if (cardContent) cardContent.innerHTML = `
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
+      <span style="font-size:20px;">⚠️</span>
+      <div>
+        <div style="font-weight:500;font-size:14px;color:var(--ink);">Address needs to be complete</div>
+        <div style="font-size:12px;color:var(--muted);">${escHtml(address)}</div>
+      </div>
+    </div>
+    <div style="background:var(--bg);border-radius:4px;padding:12px;font-size:12px;line-height:1.8;">
+      <div>${escHtml(reason || 'Enter the street number and street, city and state.')}</div>
+      ${suggestedAddress ? `<div style="margin-top:8px;"><button class="btn btn-primary" onclick="lookupOrCreateProject(window._suggestedAddr)">Use ${escHtml(suggestedAddress.replace(/,\s*USA$/i, ''))}</button></div>` : ''}
+    </div>`;
+  const cont = document.getElementById('property-continue-btn');
+  if (cont) cont.style.display = 'none';
+  if (actions) actions.style.display = 'flex';
+}
+
 // Dec 22, 2026 — shown instead of creating a project when the account (or its team/brokerage)
 // already has a project at this or a near-identical address (misspelled city or street).
 function showSimilarAddressCard(address, suggestions) {
@@ -2288,6 +2355,7 @@ async function createNewProject(address, confirmNew) {
 
     // Dec 22, 2026: a near-miss spelling or a teammate's project at this address — ask first.
     if (data.similarFound) { showSimilarAddressCard(address, data.suggestions || []); return; }
+    if (data.incompleteAddress) { showIncompleteAddressCard(address, data.reason); return; }
 
     // Sep 24, 2026: Listing Package account with no free slot for this address.
     if (data.packageRequired) { showPackageRequiredCard(address); return; }

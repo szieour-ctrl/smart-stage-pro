@@ -113,4 +113,17 @@ function compare(a, b) {
   return null;
 }
 
-module.exports = { parseAddress, normalizeCity, isSimilar, compare, editDistance };
+// A project needs street number, street, city and state, in Google's order:
+// "2525 Demo St, Sacramento, CA" (", USA" optional).
+const US_STATE = /^(a[klrz]|c[aot]|d[ce]|fl|ga|hi|i[adln]|k[sy]|la|m[adeinost]|n[cdehjmvy]|o[hkr]|pa|ri|s[cd]|t[nx]|ut|v[at]|w[aivy]|alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|florida|georgia|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new hampshire|new jersey|new mexico|new york|north carolina|north dakota|ohio|oklahoma|oregon|pennsylvania|rhode island|south carolina|south dakota|tennessee|texas|utah|vermont|virginia|washington|west virginia|wisconsin|wyoming)\b/i;
+function isComplete(address) {
+  const raw = String(address || "").replace(/,\s*USA\s*$/i, "").trim();
+  const parts = raw.split(",").map(x => x.trim());
+  if (parts.length < 3 || parts.some((x, i) => i < 3 && !x)) return false;
+  const street = words(parts[0]);
+  if (!/^\d+[a-z]?$/.test(street[0] || "") || street.length < 2) return false;
+  if (!normalizeCity(parts[1]) || !/[a-z]{2}/i.test(parts[1])) return false;
+  return US_STATE.test(parts[2]);
+}
+
+module.exports = { parseAddress, normalizeCity, isSimilar, compare, editDistance, isComplete };

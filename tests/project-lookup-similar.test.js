@@ -174,3 +174,46 @@ test("an incomplete city asks first and creates nothing; a stale record of it op
   assert.strictEqual(found.projectId, real.projectId);
   assert.strictEqual(listings.filter(l => /3100 Demo/.test(l.address)).length, 1, "nothing recreated");
 });
+
+const googleCity = require("../netlify/functions/lib/google-city");
+const suggest = async (input, userId = USER) => JSON.parse((await handler({
+  httpMethod: "POST", queryStringParameters: { action: "suggest" }, body: JSON.stringify({ input, userId }),
+})).body).projects;
+
+test("incomplete addresses never create a project, with or without confirmation", async () => {
+  const n = listings.length;
+  for (const bad of ["4400 Fresh St", "4400 Fresh St, Sacramento", "Fresh St, Sacramento, CA"]) {
+    for (const extra of [{}, { confirmNew: true }]) {
+      const r = await call("create", bad, extra);
+      assert.strictEqual(r.created, false, bad);
+      assert.strictEqual(r.incompleteAddress, true, bad);
+    }
+  }
+  assert.strictEqual(listings.length, n);
+});
+
+test("a city Google does not recognize never creates a project", async () => {
+  const keep = googleCity.confirmCity;
+  googleCity.confirmCity = async () => ({ ok: false, canonical: null });
+  try {
+    const n = listings.length;
+    const r = await call("create", "4500 Fresh St, Sacr, CA, USA", { confirmNew: true });
+    assert.strictEqual(r.incompleteAddress, true);
+    assert.strictEqual(listings.length, n);
+  } finally { googleCity.confirmCity = keep; }
+});
+
+test("search as you type lists own and team projects by number or street start, nobody else's", async () => {
+  await call("create", "5100 Demo Ave, Folsom, CA");
+  listings.push({ id: "T2", created_at: "2026-12-01T00:00:00Z", address: "5100 Teamview Dr, Folsom, CA", project_id: "p-t2", user_id: "teammate", team_id: "T1", status: "active" });
+  listings.push({ id: "S2", created_at: "2026-12-01T00:00:00Z", address: "5100 Secret Ct, Folsom, CA", project_id: "p-s2", user_id: "stranger", team_id: "T9", status: "active" });
+  const byNumber = (await suggest("5100")).map(x => [x.address, x.own]);
+  assert.deepStrictEqual(byNumber.sort(), [["5100 Demo Ave, Folsom, CA", true], ["5100 Teamview Dr, Folsom, CA", false]]);
+  const byStreet = (await suggest("Demo A")).map(x => x.address);
+  assert.ok(byStreet.includes("5100 Demo Ave, Folsom, CA"));
+  assert.ok(!byStreet.some(a => /Secret/.test(a)));
+  const both = await suggest("5100 Demo");
+  assert.strictEqual(both[0].address, "5100 Demo Ave, Folsom, CA");
+  assert.ok((await suggest("5100", "someone-else")).every(x => !x.own), "another agent never sees these as their own");
+  assert.deepStrictEqual(await suggest("x"), []);
+});

@@ -39,7 +39,19 @@ exports.handler = async (event) => {
   };
 
   try {
-    const { input, sessionToken } = JSON.parse(event.body || "{}");
+    const { input, sessionToken, validateCity } = JSON.parse(event.body || "{}");
+
+    // Dec 22, 2026 — confirm a typed city against Google's city list so a project always carries a
+    // real "City, ST". "Sacr" -> "Sacramento, CA, USA". Returns { city: "Sacramento, CA, USA" } or { city: null }.
+    if (validateCity) {
+      const q = String(validateCity).trim();
+      if (q.length < 3) return { statusCode: 200, headers, body: JSON.stringify({ city: null }) };
+      const cp = new URLSearchParams({ input: q, key: apiKey, sessiontoken: sessionToken || "", types: "(cities)", components: "country:us", language: "en" });
+      const cd = await httpsGet(`https://maps.googleapis.com/maps/api/place/autocomplete/json?${cp}`);
+      const hit = (cd.predictions || []).find(p => /,\s*[A-Z]{2},\s*USA$/.test(p.description || ""));
+      return { statusCode: 200, headers, body: JSON.stringify({ city: hit ? hit.description : null }) };
+    }
+
     if (!input || input.length < 3) return {
       statusCode: 200, headers,
       body: JSON.stringify({ predictions: [] })

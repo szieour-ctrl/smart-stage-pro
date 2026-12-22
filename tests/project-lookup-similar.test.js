@@ -29,10 +29,13 @@ https.request = (opts, cb) => {
   req.end = () => {
     const url = new URL("https://x" + opts.path);
     let out = [];
+    if (opts.path.startsWith("/rest/v1/users")) out = [{ id: USER, role: "agent", team_id: "T1", brokerage_id: "B1", subscription_status: "active" }];
     if (opts.path.startsWith("/rest/v1/listings")) {
       if (opts.method === "GET") {
         const q = url.searchParams;
-        out = listings.filter(l => (!q.get("user_id") || q.get("user_id") === "eq." + USER)
+        const scope = q.get("or") || "";
+        out = listings.filter(l => (!scope || scope.includes("user_id.eq." + l.user_id) || (l.team_id && scope.includes("team_id.eq." + l.team_id)) || (l.brokerage_id && scope.includes("brokerage_id.eq." + l.brokerage_id)))
+          && (!q.get("user_id") || q.get("user_id") === "eq." + USER)
           && (!q.get("project_id") || q.get("project_id") === "eq." + l.project_id)
           && (!q.get("status") || q.get("status") === "eq." + l.status)
           && (!q.get("address") || new RegExp("^" + q.get("address").replace(/^ilike\./, "").replace(/\*/g, ".*"), "i").test(l.address)));
@@ -55,9 +58,9 @@ process.env.SUPABASE_SERVICE_ROLE_KEY = "k";
 process.env.NETLIFY_SITE_ID = "s"; process.env.NETLIFY_ACCESS_TOKEN = "t";
 
 const { handler } = require("../netlify/functions/project-manage.js");
-const call = async (action, address) => JSON.parse((await handler({
+const call = async (action, address, extra = {}) => JSON.parse((await handler({
   httpMethod: "POST", queryStringParameters: { action },
-  body: JSON.stringify({ address, userId: USER, siteUrl: "https://smartstagepro.com", agentInfo: {} }),
+  body: JSON.stringify({ address, userId: USER, siteUrl: "https://smartstagepro.com", agentInfo: {}, ...extra }),
 })).body);
 
 test("a repeat of an address in any variant reopens the first project and creates nothing", async () => {
@@ -95,4 +98,34 @@ test("a different agent never matches another agent's project", async () => {
   const r = await handler({ httpMethod: "POST", queryStringParameters: { action: "lookup" },
     body: JSON.stringify({ address: "2525 Demo St Sacramento, ca", userId: "someone-else" }) });
   assert.strictEqual(JSON.parse(r.body).exists, false);
+});
+
+test("a misspelled city asks first, creates nothing, and creates only after confirmation", async () => {
+  const first = await call("create", "1515 Demo St, Rocklin, CA");
+  const before = listings.length;
+  const ask = await call("create", "1515 Demo St, Rockli, CA");
+  assert.strictEqual(ask.similarFound, true);
+  assert.strictEqual(ask.created, false);
+  assert.deepStrictEqual(ask.suggestions.map(x => [x.address, x.own, x.reason]), [["1515 Demo St, Rocklin, CA", true, "similar_spelling"]]);
+  assert.strictEqual(listings.length, before);
+  const open = await call("lookup", ask.suggestions[0].address);
+  assert.strictEqual(open.projectId, first.projectId);
+  const made = await call("create", "1515 Demo St, Rockli, CA", { confirmNew: true });
+  assert.strictEqual(made.created, true);
+  assert.strictEqual(listings.length, before + 1);
+});
+
+test("a teammate's project is listed by address only and never opened", async () => {
+  listings.push({ id: "T-L", created_at: "2026-12-01T00:00:00Z", address: "900 Team Way, Folsom, CA", project_id: "p-team",
+    user_id: "teammate", team_id: "T1", status: "active" });
+  const ask = await call("create", "900 Team Way, Folsom, CA");
+  assert.strictEqual(ask.similarFound, true);
+  assert.deepStrictEqual(ask.suggestions, [{ address: "900 Team Way, Folsom, CA", own: false, reason: "same_address" }]);
+  assert.strictEqual((await call("create", "900 Team Way, Folsom, CA", { confirmNew: true })).created, true);
+});
+
+test("another team's or brokerage's project is never searched", async () => {
+  listings.push({ id: "O-L", created_at: "2026-12-01T00:00:00Z", address: "700 Other Ct, Lodi, CA", project_id: "p-other",
+    user_id: "stranger", team_id: "T9", brokerage_id: "B9", status: "active" });
+  assert.strictEqual((await call("create", "700 Other Ct, Lodi, CA")).created, true);
 });

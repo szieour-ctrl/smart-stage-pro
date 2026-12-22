@@ -44,3 +44,18 @@ test("a street with no city matches, a street in another number does not", () =>
   assert.ok(!isSimilar("", "2525 Demo St, Sacramento, CA"));
   assert.ok(!isSimilar("Demo St, Sacramento, CA", "2525 Demo St, Sacramento, CA"));
 });
+
+const { compare } = require("../netlify/functions/lib/address-match");
+test("misspelled city or street name is near, never exact", () => {
+  assert.strictEqual(compare("1515 Demo St, Rockli, CA", "1515 Demo St, Rocklin, CA"), "near");
+  assert.strictEqual(compare("2525 Demo St, Sacremento, CA", "2525 Demo St, Sacramento, CA"), "near");
+  assert.strictEqual(compare("2525 Dmeo St, Sacramento, CA", "2525 Demo St, Sacramento, CA"), "near");
+  assert.strictEqual(compare("2525 Demo Street, Sacramento CA", "2525 Demo St, Sacramento, CA"), "exact");
+});
+test("near never fires across real differences", () => {
+  assert.strictEqual(compare("123 Demo St, Rocklin, CA", "123 Demo St, Roseville, CA"), null);
+  assert.strictEqual(compare("12 Elm St, Lincoln, CA", "12 Elm St, Loomis, CA"), null);
+  assert.strictEqual(compare("2525 Demo Ave, Sacramento, CA", "2525 Demo St, Sacramento, CA"), null);
+  assert.strictEqual(compare("2525 Demo St Apt 4, Sacramento", "2525 Demo St Apt 5, Sacramento"), null);
+  assert.strictEqual(compare("2526 Dmeo St, Sacramento, CA", "2525 Demo St, Sacramento, CA"), null);
+});

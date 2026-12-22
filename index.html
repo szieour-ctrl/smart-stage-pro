@@ -2221,7 +2221,37 @@ function showPackageRequiredCard(address) {
   if (actions) actions.style.display = 'flex';
 }
 
-async function createNewProject(address) {
+// Dec 22, 2026 — shown instead of creating a project when the account (or its team/brokerage)
+// already has a project at this or a near-identical address (misspelled city or street).
+function showSimilarAddressCard(address, suggestions) {
+  const cardContent = document.getElementById('project-card-content');
+  const actions = document.getElementById('property-actions');
+  SESSION.projectId = null; SESSION.listingId = null; SESSION.complianceUrl = null;
+  SESSION.projectStatus = 'pending-create';
+  window._similarAddr = suggestions.map(x => x.address);
+  const rows = suggestions.map((x, i) => x.own
+    ? `<div style="margin-top:8px;"><button class="btn btn-primary" onclick="lookupOrCreateProject(window._similarAddr[${i}])">Open existing project: ${escHtml(x.address)}</button></div>`
+    : `<div style="margin-top:8px;color:var(--muted);">A teammate already has a project at ${escHtml(x.address)}. Each agent keeps their own project.</div>`).join('');
+  if (cardContent) cardContent.innerHTML = `
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
+      <span style="font-size:20px;">🔎</span>
+      <div>
+        <div style="font-weight:500;font-size:14px;color:var(--ink);">Similar address found</div>
+        <div style="font-size:12px;color:var(--muted);">${escHtml(address)}</div>
+      </div>
+    </div>
+    <div style="background:var(--bg);border-radius:4px;padding:12px;font-size:12px;line-height:1.8;">
+      <div>Is this the same property? Opening the existing project keeps your photos and Compliance Page together.</div>
+      ${rows}
+      <div style="margin-top:10px;"><button class="btn btn-ghost" onclick="createNewProject(SESSION.projectAddress, true)">No, create a new project for this address</button></div>
+    </div>`;
+  SESSION.projectAddress = address;
+  const cont = document.getElementById('property-continue-btn');
+  if (cont) cont.style.display = 'none';
+  if (actions) actions.style.display = 'flex';
+}
+
+async function createNewProject(address, confirmNew) {
   const cardContent = document.getElementById('project-card-content');
   const actions = document.getElementById('property-actions');
 
@@ -2251,9 +2281,13 @@ async function createNewProject(address) {
         siteUrl: window.location.origin,
         agentInfo: {},
         userId,
+        confirmNew: !!confirmNew,
       }),
     });
     const data = await res.json();
+
+    // Dec 22, 2026: a near-miss spelling or a teammate's project at this address — ask first.
+    if (data.similarFound) { showSimilarAddressCard(address, data.suggestions || []); return; }
 
     // Sep 24, 2026: Listing Package account with no free slot for this address.
     if (data.packageRequired) { showPackageRequiredCard(address); return; }
@@ -7330,7 +7364,7 @@ async function _generateHeroShotFinalInner(roomId, shotId, qualityChoice, room, 
     if (!shot.complianceCtx && !SESSION.projectId && SESSION.projectAddress && SESSION.projectStatus === 'pending-create') {
       showToast('Creating compliance project...', '');
       try {
-        await createNewProject(SESSION.projectAddress);
+        await createNewProject(SESSION.projectAddress, true);
         showToast('✓ Compliance project created.', 'success');
       } catch (projErr) {
         console.warn('Project creation failed (non-blocking):', projErr.message);
@@ -8199,7 +8233,7 @@ async function generateFinal(roomId,enhId){
     if (!SESSION.projectId && SESSION.projectAddress && SESSION.projectStatus === 'pending-create') {
       showToast('Creating compliance project...', '');
       try {
-        await createNewProject(SESSION.projectAddress);
+        await createNewProject(SESSION.projectAddress, true);
         showToast('✓ Compliance project created.', 'success');
       } catch (projErr) {
         console.warn('Project creation failed (non-blocking):', projErr.message);

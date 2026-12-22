@@ -248,6 +248,45 @@ async function findSimilarProject(store, userId, address) {
   return null;
 }
 
+// Dec 22, 2026 — "did you mean" candidates for the subscriber to confirm before a new project is
+// created: the account's own projects at a near-miss address (misspelled city or street name) and
+// projects of the same team or brokerage at the same or a near address. The search is limited to
+// listings owned by this subscriber, their team and their brokerage. Own projects must be
+// openable; team projects are listed by address only (each agent keeps their own project).
+async function findSuggestions(store, userId, userContext, address) {
+  if (!userId || !process.env.SUPABASE_URL) return [];
+  const want = addressMatch.parseAddress(address);
+  if (!want.num) return [];
+  const scope = [`user_id.eq.${userId}`];
+  if (userContext?.team_id) scope.push(`team_id.eq.${userContext.team_id}`);
+  if (userContext?.brokerage_id) scope.push(`brokerage_id.eq.${userContext.brokerage_id}`);
+  let rows = [];
+  try {
+    const r = await supabase("GET", "listings", null,
+      `?or=(${scope.join(",")})&status=eq.active&address=ilike.${encodeURIComponent(want.num + " ")}*` +
+      `&select=id,address,user_id,created_at&order=created_at.asc&limit=100`);
+    rows = Array.isArray(r.data) ? r.data : [];
+  } catch (e) {
+    console.error("findSuggestions: listing query failed (non-fatal):", e.message);
+    return [];
+  }
+  const out = [], seen = new Set();
+  for (const row of rows) {
+    const kind = addressMatch.compare(want, row.address);
+    if (!kind) continue;
+    const own = row.user_id === userId;
+    const k = (own ? "o:" : "t:") + addressMatch.parseAddress(row.address).street + "|" + addressMatch.parseAddress(row.address).city;
+    if (seen.has(k)) continue;
+    if (own) {
+      try { if (!(await store.get(await addrKeyFor(store, userId, row.address)))) continue; } catch (e) { continue; }
+    }
+    seen.add(k);
+    out.push({ address: row.address, own, reason: kind === "exact" ? "same_address" : "similar_spelling" });
+    if (out.length >= 5) break;
+  }
+  return out;
+}
+
 function addressHash(address) {
   // FIX (Sep 10, 2026 — real bug: same physical property got 3 separate
   // listing rows in one evening, none of them duplicates of each other by
@@ -503,7 +542,7 @@ async function lookupProject(address, userId, env) {
 
 // ── ACTION: CREATE ───────────────────────────────────────────────────────────
 
-async function createProject(address, agentInfo, siteUrl, userId, env) {
+async function createProject(address, agentInfo, siteUrl, userId, env, confirmNew) {
   address = cleanAddress(address);
   const store   = getProjectStore(env);
   // Scoped by userId — see matching fix + comment in lookupProject above.
@@ -584,6 +623,12 @@ async function createProject(address, agentInfo, siteUrl, userId, env) {
     if (blockedExisting) return blockedExisting;
     return { created: false, existing: true, projectId: proj.projectId, complianceUrl: proj.complianceUrl, listingId, slug,
       ...(matchedSimilar ? { matchedAddress: proj.address || matchedSimilar } : {}) };
+  }
+
+  // Near-miss or teammate address: ask the subscriber before a new project is created.
+  if (!confirmNew) {
+    const suggestions = await findSuggestions(store, userId, userContext, address);
+    if (suggestions.length) return { created: false, similarFound: true, address, suggestions };
   }
 
   // Listing Package account with no unclaimed slot: never create a project.
@@ -932,7 +977,7 @@ exports.handler = async (event) => {
     if (action === "create") {
       const { address, agentInfo, siteUrl, userId } = body;
       if (!address) return { statusCode: 400, headers, body: JSON.stringify({ error: "Missing address" }) };
-      const result = await createProject(address, agentInfo || {}, siteUrl, userId || null, process.env);
+      const result = await createProject(address, agentInfo || {}, siteUrl, userId || null, process.env, !!body.confirmNew);
       return { statusCode: 200, headers, body: JSON.stringify(result) };
     }
 

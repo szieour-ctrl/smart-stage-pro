@@ -66,7 +66,13 @@ function parseAddress(address) {
     }
   }
   const t = normalizeStreetTokens(streetTok);
-  return { num: /^\d+$/.test(t[0] || "") ? t[0] : "", street: t.join(" "), city };
+  const u = t.indexOf("unit");
+  const baseTok = u > 0 ? t.slice(0, u) : t;
+  const unit = u > 0 ? t.slice(u + 1).join(" ") : "";
+  const last = baseTok[baseTok.length - 1];
+  const hasSuffix = baseTok.length > 2 && Object.values(STREET_SUFFIX).includes(last);
+  return { num: /^\d+$/.test(t[0] || "") ? t[0] : "", street: t.join(" "), city, unit,
+    name: (hasSuffix ? baseTok.slice(1, -1) : baseTok.slice(1)).join(" "), suffix: hasSuffix ? last : "" };
 }
 
 // Same street and unit, and cities that do not contradict each other.
@@ -79,4 +85,30 @@ function isSimilar(a, b) {
   return true;
 }
 
-module.exports = { parseAddress, normalizeCity, isSimilar };
+// Edit distance counting a swapped pair of neighbouring letters as one edit ("Dmeo" ~ "Demo").
+function editDistance(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+  }
+  return d[a.length][b.length];
+}
+const close = (a, b) => a.length >= 4 && b.length >= 4 && editDistance(a, b) <= (Math.max(a.length, b.length) < 8 ? 1 : 2);
+
+// 'exact' | 'near' | null. 'near' = same house number, suffix and unit, and a city or street
+// name that is a likely misspelling of the other. Callers ask the subscriber before using it.
+function compare(a, b) {
+  const x = typeof a === "string" ? parseAddress(a) : a;
+  const y = typeof b === "string" ? parseAddress(b) : b;
+  if (isSimilar(x, y)) return "exact";
+  if (!x.num || x.num !== y.num || x.unit !== y.unit || x.suffix !== y.suffix) return null;
+  const cityOk = !x.city || !y.city || x.city === y.city;
+  const cityNear = !!x.city && !!y.city && x.city !== y.city && close(x.city, y.city);
+  if (x.name === y.name) return cityNear ? "near" : null;
+  if (close(x.name, y.name) && (cityOk || cityNear)) return "near";
+  return null;
+}
+
+module.exports = { parseAddress, normalizeCity, isSimilar, compare, editDistance };

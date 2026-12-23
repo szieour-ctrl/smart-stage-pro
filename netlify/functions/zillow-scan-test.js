@@ -153,3 +153,12 @@ exports.handler = async (event) => {
     return { statusCode: 200, headers, body: JSON.stringify({ requestedUrl: url, error: "Trigger request failed", errorMessage: err.message }, null, 2) };
   }
 };
+
+// Retired tool: platform administrators only (Dec 22, 2026). Refused before the handler runs.
+const retiredHandler = exports.handler;
+exports.handler = async (event, context) => {
+  if (event.httpMethod !== "OPTIONS" && !(await require("./lib/admin-check").callerIsAdmin(event))) {
+    return { statusCode: 403, headers: { "Access-Control-Allow-Origin": "*", "Content-Type": "application/json" }, body: JSON.stringify({ error: "Administrators only." }) };
+  }
+  return retiredHandler(event, context);
+};

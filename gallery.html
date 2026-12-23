@@ -223,6 +223,7 @@ button{font-family:inherit;}
 <div class="toast" id="toast"></div>
 
 <script src="/ssp-public-config.js"></script>
+<script src="/ssp-api-auth.js"></script>  <!-- keeps the sign-in renewed and sends it with function calls -->
 <script>
 const FN = '/.netlify/functions/media-gallery';
 const LA = '/.netlify/functions/listing-asset';   // GAP-001A: persistent photo library (Camera Ready photos), owner-signed, private
@@ -276,8 +277,14 @@ function readAppSession() {
 
 let _sessionUserId = null;
 
-function initAuth() {
-  const s = readAppSession();
+// A lapsed access token is renewed from the app's own session (ssp-api-auth.js) before anyone is shown a sign-in.
+async function freshSession() {
+  return readAppSession() || (window.sspAuth && await window.sspAuth.renew(60000) ? readAppSession() : null);
+}
+setInterval(() => { if (!document.hidden && window.sspAuth?.stored()) window.sspAuth.renew(10 * 60 * 1000); }, 60 * 1000);
+
+async function initAuth() {
+  const s = await freshSession();
   if (s) { _sessionUserId = s.user.id; showApp(s); } else showLogin();
   // The app writes its session to localStorage; other tabs get a
   // "storage" event for every change — sign-in, sign-out, token refresh.
@@ -285,8 +292,8 @@ function initAuth() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') recheckSession(); });
 }
 
-function recheckSession() {
-  const s = readAppSession();
+async function recheckSession() {
+  const s = await freshSession();
   if (!s) { _sessionUserId = null; showLogin(); return; }
   if (s.user.id !== _sessionUserId || appEl.style.display === 'none') {
     _sessionUserId = s.user.id;
@@ -309,7 +316,7 @@ function showApp(session) {
 }
 
 async function authedFetch(url) {
-  const s = readAppSession();
+  const s = await freshSession();
   if (!s) { showLogin(); throw new Error('Signed out — sign in to Smart Stage PRO.'); }
   if (s.user.id !== _sessionUserId) { recheckSession(); throw new Error('Account changed — reloading.'); }
   return fetch(url, { headers: { 'Authorization': `Bearer ${s.access_token}` } });

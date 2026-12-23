@@ -819,43 +819,11 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
   // Oct 28, 2026: the access token lasts about an hour and this page only ever READ it, so working here (the main tab sleeps in the background)
   // signed the agent out at 45-60 minutes. The page now renews it itself, from the same stored session, so both tabs keep sharing one login.
   var SSP_CFG = window.sspPublicConfig(), SB_URL = SSP_CFG.supabaseUrl, SB_ANON = SSP_CFG.supabaseAnonKey;   // Nov 5, 2026: per-deployment config (ssp-public-config.js)
-  function liveSession() {
-    try {
-      for (var i = 0; i < localStorage.length; i++) {
-        var k = localStorage.key(i);
-        if (k !== "sb-" + SSP_CFG.projectRef + "-auth-token" && (SSP_CFG.env !== "production" || !/^sb-.+-auth-token/.test(k))) continue;   // outside production: only this project's session
-        var p = JSON.parse(localStorage.getItem(k) || "null");
-        if (p && p.access_token) return { key: k, p: p };
-      }
-    } catch (e) { /* storage blocked */ }
-    return null;
-  }
+  function liveSession() { var x = window.sspAuth.stored(); return x ? { key: x.key, p: x.s } : null; }
   function validFor(s, ms) { return !!(s && s.p.expires_at && s.p.expires_at * 1000 > Date.now() + ms); }
   function token() { var s = liveSession(); return validFor(s, 15000) ? s.p.access_token : null; }
-  var refreshing = null;
-  // Renew the session when it has less than margin ms left. Re-reads storage first (the main tab may have just renewed it) and writes the new
-  // session back to the same key, so the main tab's own client picks it up instead of reusing an old refresh token.
-  function renewSession(margin) {
-    if (refreshing) return refreshing;
-    refreshing = (async function () {
-      try {
-        var run = async function () {
-          var s = liveSession();
-          if (!s || validFor(s, margin) || !s.p.refresh_token) return;
-          var res = await fetch(SB_URL + "/auth/v1/token?grant_type=refresh_token", { method: "POST", headers: { apikey: SB_ANON, "Content-Type": "application/json" }, body: JSON.stringify({ refresh_token: s.p.refresh_token }) });
-          if (!res.ok) return;
-          var j = await res.json();
-          if (!j || !j.access_token) return;
-          var next = Object.assign({}, s.p, { access_token: j.access_token, refresh_token: j.refresh_token || s.p.refresh_token, expires_in: j.expires_in, token_type: j.token_type || s.p.token_type, expires_at: j.expires_at || Math.floor(Date.now() / 1000) + (j.expires_in || 3600) });
-          if (j.user) next.user = j.user;
-          localStorage.setItem(s.key, JSON.stringify(next));
-        };
-        if (navigator.locks && navigator.locks.request) await navigator.locks.request("ssp-session-renew", run); else await run();
-      } catch (e) { /* offline or blocked: the next call tries again */ }
-      refreshing = null;
-    })();
-    return refreshing;
-  }
+  // Renew the session when it has less than margin ms left. The shared renewal (ssp-api-auth.js) binds it to this page's account.
+  function renewSession(margin) { return window.sspAuth.renew(margin); }
   setInterval(function () { renewSession(10 * 60 * 1000); }, 60 * 1000);
   document.addEventListener("visibilitychange", function () { if (!document.hidden) renewSession(10 * 60 * 1000); });
   var MEDIA = "/.netlify/functions/agent-marketing-media";

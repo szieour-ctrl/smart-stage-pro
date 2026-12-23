@@ -72,7 +72,7 @@ test("every class the new stylesheet introduces is prefixed, and existing elemen
 test("New Address under Videos & Reels reuses the existing property search, then opens the existing builder with Reels available", () => {
   assert.match(js, /function startVideoAddress\(\) \{\s*if \(!startNew\(''\)\) return;/);
   assert.match(js, /build-video-demo\.html\?/);
-  assert.match(js, /if \(reelBeta\) q\.set\('reels', '1'\)/);
+  assert.match(js, /q\.set\('reels', '1'\)/);
   assert.match(read("build-video-demo.html"), /urlParams\.get\("start"\) === "reel"\) enterReelMode\(\)/);
 });
 
@@ -98,12 +98,11 @@ test("the listing response only gains Camera Ready properties when the new inter
   assert.doesNotMatch(html, /include=media/);
 });
 
-test("Spotlight Reel buttons and counters appear only for an account an administrator marked as beta", () => {
-  assert.match(js, /reelBeta = u\.app_metadata\.reel_beta === true;/);
-  assert.match(js, /if \(reelBeta\) loadReels/);
-  assert.match(js, /reelBeta \? getJson\('\/\.netlify\/functions\/reel-quota'/);
-  assert.match(js, /\$\{reelBeta \? usageStat\('reel', 'Spotlight Reels \(beta\)'\) : ''\}/);
-  assert.match(js, /if \(ready && !reelBeta\)/);
+test("Listing Reels are open to every subscriber; nothing is offered as Spotlight Reel", () => {
+  assert.doesNotMatch(js, /reelBeta|reel_beta|Spotlight/);
+  assert.match(js, /data-act="intent-reel">Create Listing Reel</);
+  assert.match(js, /getJson\('\/\.netlify\/functions\/reel-quota', token\)/);
+  assert.match(js, /usageStat\('reel', 'Listing Reel allotment'\)/);
 });
 
 test("switching accounts in one tab clears the previous account's screen before anything else", () => {

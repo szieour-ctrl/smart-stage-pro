@@ -79,6 +79,25 @@ async function assertVideoJob(userId, jobId) {
   throw notYours();
 }
 
+// Staged photos have a private unbadged "clean copy". A photo URL is public (compliance pages), so naming one must not be
+// enough to use it: every staged URL in a request must belong to at least one listing the caller can use. Other URLs pass.
+async function assertStagedUrls(userId, urls) {
+  const wanted = [...new Set(urls.filter(Boolean).map((u) => String(u).replace(/"/g, "")))];
+  if (!wanted.length) return;
+  const found = await rows("staged_images", `?cloudinary_staged_url=in.(${enc(wanted.map((u) => `"${u}"`).join(","))})&select=cloudinary_staged_url,listing_id`);
+  const allowed = new Map();
+  for (const r of found) {
+    if (allowed.get(r.cloudinary_staged_url)) continue;
+    let ok = false;
+    if (r.listing_id) {
+      const [l] = await rows("listings", `?id=eq.${enc(r.listing_id)}&${LISTING}`);
+      ok = await mayUseListing(userId, l);
+    }
+    allowed.set(r.cloudinary_staged_url, ok);
+  }
+  if ([...allowed.values()].includes(false)) throw notYours();
+}
+
 // protect(handler, options)
 //   internalOnly: only our own functions may call
 //   adminOnly:    only a platform administrator
@@ -109,4 +128,4 @@ function protect(handler, options = {}) {
   };
 }
 
-module.exports = { protect, Refused, notYours, isInternal, assertListingId, assertProjectId, assertSlug, assertVideoJob };
+module.exports = { protect, Refused, notYours, isInternal, assertListingId, assertProjectId, assertSlug, assertVideoJob, assertStagedUrls };

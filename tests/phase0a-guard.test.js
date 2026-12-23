@@ -26,6 +26,8 @@ https.request = (opts, cb) => {
       data = eq("id") === "list-1" || eq("project_id") === "proj-1" || eq("slug") === "slug-1" ? [listing] : [];
     } else if (path.startsWith("/rest/v1/prospects")) {
       data = eq("project_id") === "pros-1" ? [{ user_id: "owner-1" }] : [];
+    } else if (path.startsWith("/rest/v1/staged_images")) {
+      data = decodeURIComponent(path).includes("/slug-1/") ? [{ cloudinary_staged_url: "https://bkt.s3.us-west-1.amazonaws.com/listings/slug-1/a.jpg", listing_id: "list-1" }] : [];
     } else if (path.startsWith("/rest/v1/video_jobs")) {
       data = eq("id") === "job-1" ? [{ user_id: "owner-1", listing_id: "list-1" }] : [];
     } else if (path.startsWith("/rest/v1/users")) {
@@ -62,7 +64,7 @@ const PROTECTED = ["project-manage", "marketing-manage", "upload-original", "upl
   "extract-staging-dna", "stage-vacant-prompt", "stage-replicate", "stage-image-start", "stage-image", "remove-objects",
   "generate-staging-prompt", "exterior-enhancement-prompt", "validate-hero-shot", "detect-hero-shots", "group-spatial-read",
   "smart-correct-batch-dispatch", "generate-sbs", "ab723-composite", "crop-and-upscale-image", "property-search",
-  "haiku-planner-test", "zillow-scan-test"];
+  "haiku-planner-test", "zillow-scan-test", "upload-clean-copy", "save-staged-image", "backfill-listings"];
 const INTERNAL = ["autoSelect-background", "declutter-prompt-background", "group-spatial-read-background", "reel-plan-background"];
 
 test("no token, or a bad token, is refused everywhere with no side effects", async () => {
@@ -108,6 +110,26 @@ test("another subscriber's project, listing, slug and video job are refused", as
   await refused("video-job", ev({ token: "t-other", query: { action: "balance", userId: "other-1", listingId: "list-1" } }), 403);
 });
 
+test("another subscriber's staged photo can't be used, relinked or reached by naming your own listing", async () => {
+  const theirs = "https://bkt.s3.us-west-1.amazonaws.com/listings/slug-1/a.jpg";
+  const b = (extra) => ({ token: "t-other", body: { userId: "other-1", ...extra } });
+  for (const action of ["create", "regenerate"]) await refused("video-job", ev({ ...b({ frames: [{ imageUrl: theirs }] }), query: { action } }), 403);
+  await refused("upload-clean-copy", ev(b({ action: "link", stagedUrl: theirs, cleanKey: "x", badgeType: "none" })), 403);
+  await refused("upload-clean-copy", ev(b({ action: "presign", projectId: "proj-1" })), 403);
+  for (const up of ["/../", "/%2e%2e/", "/.%2E/"]) {
+    await refused("generate-thumbnail", ev(b({ sourceUrl: "https://bkt.s3.us-west-1.amazonaws.com/smart-stage" + up + "listings/x/a.jpg" })), 403);
+  }
+  calls.length = 0;
+  await guard.assertStagedUrls("owner-1", [theirs, "https://elsewhere.test/own-upload.jpg"]);
+  // A request body naming a listing you own must not cover for another listing in the address.
+  const q = await fn("video-job")(ev({ token: "t-owner", body: { listingId: "list-1" }, query: { action: "frames", listingId: "not-mine" } }), {});
+  assert.strictEqual(q.statusCode, 403);
+});
+
+test("retired write tools are closed to ordinary subscribers", async () => {
+  for (const n of ["save-staged-image", "backfill-listings"]) await refused(n, ev({ token: "t-owner", body: { creditsUsed: -100 } }), 403);
+});
+
 test("video actions that need a subscriber id refuse a request without one", async () => {
   for (const action of ["create", "regenerate", "download", "quote"]) await refused("video-job", ev({ token: "t-other", query: { action } }), 403);
   for (const action of ["balance", "pending"]) await refused("video-job", ev({ token: "t-other", query: { action } }), 403);
@@ -139,7 +161,7 @@ test("a failed ownership lookup refuses the request", async () => {
 test("every protected endpoint lets the owner (or the admin, for admin tools) past the gate", async () => {
   const body = { userId: "owner-1", projectId: "proj-1", listingId: "list-1" };
   for (const n of PROTECTED) {
-    const admin = ["haiku-planner-test", "zillow-scan-test"].includes(n);
+    const admin = ["haiku-planner-test", "zillow-scan-test", "save-staged-image", "backfill-listings"].includes(n);
     const r = await fn(n)(ev({ token: admin ? "t-admin" : "t-owner", body: admin ? {} : body }), {});
     const code = (() => { try { return JSON.parse(r.body).code; } catch { return null; } })();
     assert.ok(![401, 503].includes(r.statusCode) && code !== "FORBIDDEN", `${n} -> ${r.statusCode} ${r.body}`);

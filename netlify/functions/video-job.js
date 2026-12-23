@@ -2826,8 +2826,11 @@ exports.handler = require("./lib/guard").protect(exports.handler, {
     const action = query.action;
     if (["balance", "pending"].includes(action) && query.userId !== userId) throw g.notYours();
     if (["create", "regenerate", "download", "quote"].includes(action) && body.userId !== userId) throw g.notYours();
-    const listingId = body.listingId || query.listingId;
-    if (listingId) await g.assertListingId(userId, listingId);
+    // Check both places a listing id can arrive, so one can't stand in for the other.
+    for (const listingId of [body.listingId, query.listingId]) if (listingId) await g.assertListingId(userId, listingId);
+    if (["create", "regenerate"].includes(action) && Array.isArray(body.frames)) {
+      await g.assertStagedUrls(userId, body.frames.map((f) => f && f.imageUrl));
+    }
     if (body.projectId) await g.assertProjectId(userId, body.projectId);
     const jobId = action === "status" ? query.jobId : ["regenerate", "download", "quote"].includes(action) ? body.jobId : null;
     if (jobId) await g.assertVideoJob(userId, jobId);

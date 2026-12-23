@@ -135,3 +135,13 @@ exports.handler = async (event) => {
     return { statusCode: 500, headers, body: JSON.stringify({ error: err.message }) };
   }
 };
+
+// Phase 0a (Dec 22, 2026): sign-in and ownership are checked before the handler runs. See lib/guard.js.
+exports.handler = require("./lib/guard").protect(exports.handler, {
+  check: async ({ userId, body }) => {
+    const g = require("./lib/guard");
+    const projectId = String(body.projectId || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 80);
+    if (projectId) await g.assertProjectId(userId, projectId);
+    if (body.action === "link") await g.assertStagedUrls(userId, [body.stagedUrl]);
+  },
+});

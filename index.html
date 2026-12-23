@@ -10152,6 +10152,7 @@ function getSupabase() {
     _clientInstanceCount++;
     const authConfig = {
       lock: noOpLock,
+      storage: window.sspAuth.storage, // a late refresh can never restore a signed-out or replaced sign-in
       // TEMP DIAGNOSTIC (Sep 8, 2026): logs every internal step of
       // Supabase's own auth code to console — gated behind ?authdebug=1
       // so it never runs for real users. This is to find exactly where
@@ -10290,6 +10291,7 @@ function dropIdleLapsedSession() {
   try {
     const x = window.sspAuth.stored(), seen = Number(localStorage.getItem(_SHARED_ACTIVITY_KEY));
     if (x && x.s.expires_at * 1000 < Date.now() && seen > 0 && Date.now() - seen > IDLE_LIMIT_MS) {
+      window.sspAuth.endStored();
       Object.keys(localStorage).filter(k => k.startsWith('sb-')).forEach(k => localStorage.removeItem(k));
     }
   } catch (e) {}
@@ -10326,6 +10328,7 @@ function showAuthResetBanner() {
   bar.innerHTML = `Trouble loading your session. <button id="auth-reset-btn" style="margin-left:10px;background:#fff;color:#a03030;border:none;border-radius:3px;padding:6px 14px;font-size:0.85rem;font-weight:600;cursor:pointer;">Reset & Reload</button>`;
   document.body.appendChild(bar);
   document.getElementById('auth-reset-btn').addEventListener('click', () => {
+    window.sspAuth.endStored();
     Object.keys(localStorage).filter(k => k.startsWith('sb-')).forEach(k => localStorage.removeItem(k));
     window.location.reload();
   });
@@ -10436,6 +10439,12 @@ let session = readStoredSessionDirect();
 }
 
 async function handleAuthEvent(event, session) {
+    // A delayed event for a sign-in that is over is ignored; a different account in this page starts it clean.
+    if ((event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') && session) {
+      if (window.sspAuth.isEnded(session)) return;
+      const owner = window.sspAuth.owner();
+      if (owner && session.user?.id && session.user.id !== owner) { window.location.reload(); return; }
+    }
     if ((event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') && session?.user) hideSessionBanner();
     if (event === 'SIGNED_IN' && session?.user) {
       // The library repeats SIGNED_IN every time the tab comes back into view. With the app already open for this
@@ -10466,7 +10475,7 @@ async function handleAuthEvent(event, session) {
       if (_currentUser && why === 'idle') { signOut({ keepWork: true }); return; }
       _currentUser = null;
       _userRecord = null;
-      if (why === 'user') { _heldWork = null; resetSession(); } // signed out on purpose (possibly in another tab)
+      if (why === 'user') { window.sspAuth.release(); _heldWork = null; resetSession(); } // signed out on purpose (possibly in another tab)
       stopIdleTimer();
       hideAllAuthModals();
       hideLandingPage();
@@ -10551,7 +10560,8 @@ function hideCheckoutRedirectScreen() { document.getElementById('checkout-redire
 
 let _checkoutRedirectInFlight = false;
 async function handleAuthenticatedUser(user) {
-  if (_heldWork && _heldWork.userId !== user.id) { window.location.reload(); return; } // someone else: start clean
+  const boundTo = window.sspAuth.owner() || _heldWork?.userId;
+  if (boundTo && boundTo !== user.id) { window.location.reload(); return; } // someone else: start clean
   // A confirmed buyer is already on their way to Stripe: a second sign-in event must not flash the app or plans page.
   if (_checkoutRedirectInFlight) return;
   hideAllAuthModals();
@@ -10878,6 +10888,9 @@ async function signOut(opts) {
     _heldWork = { userId: _currentUser.id, step: step || 'step-property' };
   } else { _heldWork = null; }
   try { localStorage.setItem('ssp_signout', (keepWork ? 'idle' : 'user') + ':' + Date.now()); } catch (e) {}
+  // Stop outstanding requests and mark this sign-in as over, so no late refresh can bring it back.
+  if (keepWork) window.sspAuth.cancel(); else window.sspAuth.release();
+  window.sspAuth.endStored();
   // Grab the current client and immediately detach it from _supabase —
   // the lock this call may get stuck on is wedged from the instant
   // signOut() is invoked, not just once the 5s timeout below elapses, so
@@ -10901,6 +10914,7 @@ async function signOut(opts) {
   withAuthTimeout(staleClient.auth.signOut({ scope: 'local' }), 5000, 'signOut()').catch(e => {
     console.warn('signOut() itself stalled (known library issue) — cleared locally anyway, and next sign-in already gets a fresh client:', e.message);
   });
+  window.sspAuth.endStored();
   Object.keys(localStorage).filter(k => k.startsWith('sb-')).forEach(k => localStorage.removeItem(k));
   // Sep 24, 2026: gallery.html keeps its own session under a separate key
   // (see its storageKey comment). Clear it too, so signing out of the app
@@ -11166,6 +11180,7 @@ async function submitPasswordRecovery() {
     // so the next load starts signed out, then reload into the normal
     // sign-in flow with the email pre-filled.
     try {
+      window.sspAuth.endStored();
       Object.keys(localStorage).filter(k => k.startsWith('sb-')).forEach(k => localStorage.removeItem(k));
     } catch {}
     try { sessionStorage.setItem('ssp_pw_reset_done', rec.email || '1'); } catch {}

@@ -22,7 +22,9 @@ test("planner says 'the area', not 'neighborhood'; image brief shows home fronts
 
 test("the page renews its own Supabase session before it expires", () => {
   const html = read("agent-marketing.html");
-  assert.match(html, /grant_type=refresh_token/);
+  // Dec 22, 2026: the refresh itself now lives in the shared helper, which binds it to the signed-in account.
+  assert.match(html, /window\.sspAuth\.renew\(margin\)/);
+  assert.match(read("ssp-api-auth.js"), /grant_type=refresh_token/);
   assert.match(html, /await renewSession\(/);
 });
 

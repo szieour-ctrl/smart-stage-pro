@@ -210,6 +210,7 @@ exports.handler = async (event) => {
 
       return {
         id:             listing.id,
+        own:            listing.user_id === authUser.id,
         address:        listing.address,
         projectId:      listing.project_id,
         complianceUrl:  listing.compliance_page_url,

@@ -405,6 +405,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--cream);color:var(--ink);m
 .faq-modal-close{background:none;border:none;font-size:1.3rem;color:var(--muted);cursor:pointer;line-height:1;}
 .faq-modal-close:hover{color:var(--ink);}
 </style>
+<link rel="stylesheet" href="/ssp-ux.css">  <!-- UX-001 frame and design system (ux- classes) -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.90.0/dist/umd/supabase.min.js"></script>
 <script src="/ssp-public-config.js"></script>  <!-- Supabase config per deployment (Nov 5, 2026) -->
 <script src="/ssp-api-auth.js"></script>  <!-- keeps the sign-in renewed and sends it with function calls -->
@@ -10461,7 +10462,7 @@ async function handleAuthEvent(event, session) {
     if (event === 'SIGNED_IN' && session?.user) {
       // The library repeats SIGNED_IN every time the tab comes back into view. With the app already open for this
       // account, leave the subscriber exactly where they are (handleAuthenticatedUser would return them to step 1).
-      if (_currentUser?.id === session.user.id && !document.getElementById('app-container').classList.contains('hidden')) return;
+      if (_currentUser?.id === session.user.id && (!document.getElementById('app-container').classList.contains('hidden') || document.getElementById('ux-page'))) return;
       // FIX (Sep 2026): previously guarded with
       // `if (!_currentUser || _currentUser.id !== session.user.id)`, which
       // skipped handleAuthenticatedUser() — and therefore the header
@@ -10819,12 +10820,13 @@ async function showMainApp(user, userRec) {
   showStep(held ? held.step : 'step-property');
   restoreHeldDialogs();
   if (!held) scrubAutofilledAddress();
+  window.sspUX?.enter(user); // UX-001: does nothing unless this account has the switch on
   if (typeof HeroSub !== 'undefined') HeroSub.recover({ quiet: true }).catch(() => {}); // Hero Shot drafts from an earlier visit
 }
 
 // Dec 22, 2026: nothing that belongs to a subscriber stays on the public landing page. Notices and account pages are
 // removed. Open dialogs are removed on Sign Out; after an idle sign-out they are only hidden, and come back for the same account.
-const SUBSCRIBER_NOTICES = '#hs-recovered, #pending-video-banner, #session-expired-banner, #dashboard-page, #pricing-page, #billing-modal, #branding-modal, #account-closed-page';
+const SUBSCRIBER_NOTICES = '#hs-recovered, #pending-video-banner, #session-expired-banner, #dashboard-page, #ux-page, #ux-context, #ux-tool-notices, #pricing-page, #billing-modal, #branding-modal, #account-closed-page';
 const SUBSCRIBER_DIALOGS = '.hs-overlay, .hr-overlay, [data-ssp-dialog], #overage-modal, #smart-correct-modal, #use-as-is-modal, #hero-style-preview, #hero-busy-overlay, #listing-images-modal, #status-modal';
 function clearSubscriberUI(keepWork) {
   if (typeof HeroSub !== 'undefined') HeroSub.clear(keepWork);
@@ -10843,6 +10845,7 @@ function restoreHeldDialogs() {
 }
 
 function hideAppUI() {
+  window.sspUX?.leave();
   document.getElementById('app-container').classList.add('hidden');
   const lb = document.getElementById('header-listings-btn');
   if (lb) lb.classList.add('hidden');
@@ -17185,6 +17188,7 @@ if (window.__pwRecovery) {
   });
 }
 </script>
+<script src="/ssp-ux.js"></script>  <!-- UX-001: Dashboard, My Listings, Listing Workspace (switch-gated) -->
 <!-- ============================================================
      SMART STAGE PRO™ — HELP AGENT WIDGET
      Inject before closing </body> tag in index.html

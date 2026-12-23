@@ -12523,6 +12523,7 @@ const CD_TAB_URLS = {
   }
   function closePpReel(){
     const m = document.getElementById('pp-reels-modal'), v = document.getElementById('pp-reels-video');
+    if (!m || !v) return; // the landing page that holds this preview is removed after sign-in
     m.classList.remove('open'); try { v.pause(); } catch(e){} v.removeAttribute('src'); v.load();
   }
   document.addEventListener('keydown', function(e){ if (e.key === 'Escape') closePpReel(); });

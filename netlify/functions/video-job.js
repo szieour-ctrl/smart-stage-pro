@@ -470,7 +470,7 @@ const TRIAL_LENGTH_MS = 30 * 24 * 60 * 60 * 1000;
 // checks below. packageCount/firstPackageAt only matter for 'package'.
 async function getPlanContext(userId) {
   const userRes = await supabase("GET", "users", null,
-    `?id=eq.${userId}&select=role,subscription_status,created_at,package_access_expires_at`);
+    `?id=eq.${userId}&select=role,subscription_status,created_at,package_access_expires_at,team_id,brokerage_id`);
   const u = userRes.data?.[0] || {};
   const status = u.subscription_status || null;
   const isTrial = status === "trial";
@@ -492,7 +492,23 @@ async function getPlanContext(userId) {
   else if (isPackage) accessOk = !!u.package_access_expires_at && new Date(u.package_access_expires_at).getTime() > Date.now();
   else accessOk = false;
 
-  return { role: u.role, status, isTrial, isPackage, packageCount, firstPackageAt, accessOk };
+  // Dec 23, 2026: a team's or brokerage's Video and AI Motion allotments are shared, counted on the pool owner's
+  // rows (team lead / brokerage admin), the same way Reels already are (lib/reel-quota-lib.js).
+  let poolKind = "user", poolUserId = userId;
+  if (!isTrial && !isPackage) {
+    if (u.brokerage_id) {
+      const b = await supabase("GET", "brokerages", null, `?id=eq.${u.brokerage_id}&select=admin_user_id`);
+      const adminId = b.data?.[0]?.admin_user_id;
+      if (adminId) { poolKind = "brokerage"; poolUserId = adminId; }
+    } else if (u.team_id) {
+      const t = await supabase("GET", "teams", null, `?id=eq.${u.team_id}&select=team_lead_id`);
+      const leadId = t.data?.[0]?.team_lead_id;
+      if (leadId) { poolKind = "team"; poolUserId = leadId; }
+    }
+  }
+  const poolRole = poolKind === "brokerage" ? "broker_admin" : poolKind === "team" ? "team_member" : u.role;
+
+  return { role: u.role, status, isTrial, isPackage, packageCount, firstPackageAt, accessOk, poolKind, poolUserId, poolRole };
 }
 
 // Which period row a pool/quota reads and writes for this plan.
@@ -558,11 +574,11 @@ async function getKlingPoolStatus(userId, ctxIn = null) {
   // sync with the Sep 11, 2026 10/24/80 update above.
   const limit = ctx.isTrial   ? TRIAL_KLING_ALLOTMENT
               : ctx.isPackage ? ctx.packageCount * PACKAGE_KLING_PER_PACKAGE
-              : (MONTHLY_KLING_ALLOTMENT[ctx.role] ?? 10);
+              : (MONTHLY_KLING_ALLOTMENT[ctx.poolRole] ?? 10);
 
   const periodStart = poolPeriodFor(ctx);
   const usageRes = await supabase("GET", "kling_motion_usage", null,
-    `?user_id=eq.${userId}&period_start=eq.${periodStart}&select=frames_used`
+    `?user_id=eq.${ctx.poolUserId || userId}&period_start=eq.${periodStart}&select=frames_used`
   );
   const used = usageRes.data?.[0]?.frames_used || 0;
 
@@ -576,9 +592,11 @@ async function getKlingPoolStatus(userId, ctxIn = null) {
 // consumeVideoQuotaSlot.
 async function consumeKlingPoolFrames(userId, framesToConsume) {
   if (!framesToConsume || framesToConsume <= 0) return;
-  const periodStart = poolPeriodFor(await getPlanContext(userId));
+  const ctx = await getPlanContext(userId);
+  const periodStart = poolPeriodFor(ctx);
+  const ownerId = ctx.poolUserId || userId;
   const existingRes = await supabase("GET", "kling_motion_usage", null,
-    `?user_id=eq.${userId}&period_start=eq.${periodStart}&select=id,frames_used`
+    `?user_id=eq.${ownerId}&period_start=eq.${periodStart}&select=id,frames_used`
   );
   const existing = existingRes.data?.[0];
 
@@ -589,7 +607,7 @@ async function consumeKlingPoolFrames(userId, framesToConsume) {
     );
   } else {
     await supabase("POST", "kling_motion_usage", {
-      user_id:      userId,
+      user_id:      ownerId,
       period_start: periodStart,
       frames_used:  framesToConsume,
     });
@@ -603,9 +621,11 @@ async function consumeKlingPoolFrames(userId, framesToConsume) {
 // for free from callDebitCredit's isRefund path.
 async function refundKlingPoolFrames(userId, framesToRefund) {
   if (!framesToRefund || framesToRefund <= 0) return;
-  const periodStart = poolPeriodFor(await getPlanContext(userId));
+  const ctx = await getPlanContext(userId);
+  const periodStart = poolPeriodFor(ctx);
+  const ownerId = ctx.poolUserId || userId;
   const existingRes = await supabase("GET", "kling_motion_usage", null,
-    `?user_id=eq.${userId}&period_start=eq.${periodStart}&select=id,frames_used`
+    `?user_id=eq.${ownerId}&period_start=eq.${periodStart}&select=id,frames_used`
   );
   const existing = existingRes.data?.[0];
   if (!existing) return; // nothing to refund against — shouldn't happen, but don't create a negative row
@@ -1373,12 +1393,11 @@ async function createVideoJob({ listingId, projectId, userId, frames, formats, m
     // had failed, neither counter gets touched for a video that was never
     // created.
     // The place in the month is claimed atomically, and the download price is fixed from it now. Download still charges.
-    const videoNumber = await consumeVideoQuotaSlot(userId);
-    downloadCost = calculateDownloadCost(frames, isFreeTrialVideo, videoBasePrice(planCtx, videoNumber, quotaBefore.limit, isFreeTrialVideo));
-    if (downloadCost !== job.credits_used) {
-      const priced = await supabase("PATCH", "video_jobs", { credits_used: downloadCost }, `?id=eq.${job.id}`);
-      if (priced.status >= 300) throw new Error(`Failed to record the video price (status ${priced.status})`);
-    }
+    const slot = await consumeVideoQuotaSlot(userId);
+    downloadCost = calculateDownloadCost(frames, isFreeTrialVideo, videoBasePrice(planCtx, slot.videoNumber, quotaBefore.limit, isFreeTrialVideo));
+    const priced = await supabase("PATCH", "video_jobs",
+      { credits_used: downloadCost, quota_pool_user_id: slot.ownerId, quota_period: slot.period }, `?id=eq.${job.id}`);
+    if (priced.status >= 300) throw new Error(`Failed to record the video price (status ${priced.status})`);
     await consumeKlingPoolFrames(userId, klingCharge.framesFromPool);
     poolConsumed = true;
 
@@ -1682,6 +1701,7 @@ async function createVideoJob({ listingId, projectId, userId, frames, formats, m
         { status: "failed", error_message: err.message },
         `?id=eq.${job.id}`
       );
+      await releaseVideoSlot(job.id);
       return { error: "dispatch_failed", jobId: job.id };
     }
     throw err; // no job row exists at all — outer handler returns a clean 500
@@ -1718,7 +1738,7 @@ async function regenerateVideoJob({ jobId, userId, frames, formats, musicStyle, 
   }
 
   const existingRes = await supabase("GET", "video_jobs", null,
-    `?id=eq.${jobId}&select=id,user_id,listing_id,project_id,generation_count,kling_images_charged,narration_free_used,trial_video_free,credits_used`
+    `?id=eq.${jobId}&select=id,user_id,listing_id,project_id,generation_count,kling_images_charged,narration_free_used,trial_video_free,credits_used,quota_released_at`
   );
   const existing = existingRes.data?.[0];
   if (!existing) return { error: "job_not_found" };
@@ -1729,7 +1749,8 @@ async function regenerateVideoJob({ jobId, userId, frames, formats, musicStyle, 
   await validateFormatChoiceForAiMotion(frames, formats, existing.listing_id);
 
   // Sep 24, 2026: same plan gate as createVideoJob.
-  const regenGateErr = planGateError(await getPlanContext(userId), frames);
+  const planCtx = await getPlanContext(userId);
+  const regenGateErr = planGateError(planCtx, frames);
   if (regenGateErr) return regenGateErr;
 
   const nextGenerationCount = (existing.generation_count || 1) + 1;
@@ -1815,6 +1836,17 @@ async function regenerateVideoJob({ jobId, userId, frames, formats, musicStyle, 
     // iteration drew down. Same "only after the write actually succeeded"
     // ordering as createVideoJob.
     await consumeKlingPoolFrames(userId, klingCharge.framesFromPool);
+
+    // This Video's first render failed and was given back, so this redo takes a place in the month again.
+    if (existing.quota_released_at) {
+      const quota = await checkVideoQuota(userId, planCtx);
+      const slot = await consumeVideoQuotaSlot(userId);
+      const again = await supabase("PATCH", "video_jobs", {
+        credits_used: calculateDownloadCost(frames, !!existing.trial_video_free, videoBasePrice(planCtx, slot.videoNumber, quota.limit, !!existing.trial_video_free)),
+        quota_pool_user_id: slot.ownerId, quota_period: slot.period, quota_released_at: null,
+      }, `?id=eq.${jobId}`);
+      if (again.status >= 300) throw new Error(`Failed to record the video price (status ${again.status})`);
+    }
 
     // Replace frame rows entirely — old sequence may not match new one.
     await supabase("DELETE", "video_job_frames", null, `?job_id=eq.${jobId}`);
@@ -2054,6 +2086,7 @@ async function regenerateVideoJob({ jobId, userId, frames, formats, musicStyle, 
       { status: "failed", error_message: err.message },
       `?id=eq.${jobId}`
     );
+    await releaseVideoSlot(jobId);
     return { error: "dispatch_failed", jobId };
   }
 }
@@ -2102,11 +2135,11 @@ async function checkVideoQuota(userId, ctxIn = null) {
   const ctx = ctxIn || await getPlanContext(userId);
   const limit = ctx.isTrial   ? TRIAL_VIDEO_LIMIT
               : ctx.isPackage ? ctx.packageCount * PACKAGE_VIDEOS_PER_PACKAGE
-              : (MONTHLY_VIDEO_LIMIT[ctx.role] ?? 5);
+              : (MONTHLY_VIDEO_LIMIT[ctx.poolRole] ?? 5);
 
   const periodStart = poolPeriodFor(ctx);
   const usageRes = await supabase("GET", "video_quota_usage", null,
-    `?user_id=eq.${userId}&period_start=eq.${periodStart}&select=videos_downloaded`
+    `?user_id=eq.${ctx.poolUserId || userId}&period_start=eq.${periodStart}&select=videos_downloaded`
   );
   const used = usageRes.data?.[0]?.videos_downloaded || 0;
 
@@ -2119,13 +2152,22 @@ async function checkVideoQuota(userId, ctxIn = null) {
 // this month. Called only after every other download condition (status
 // complete, not already charged, Image debit succeeded) has passed.
 async function consumeVideoQuotaSlot(userId) {
-  const periodStart = poolPeriodFor(await getPlanContext(userId));
-  const res = await supabase("POST", "rpc/video_claim_slot", { p_user_id: userId, p_period: periodStart });
+  const ctx = await getPlanContext(userId);
+  const period = poolPeriodFor(ctx);
+  const ownerId = ctx.poolUserId || userId;
+  const res = await supabase("POST", "rpc/video_claim_slot", { p_user_id: ownerId, p_period: period });
   const videoNumber = Number(res.data);
   if (res.status >= 300 || !Number.isInteger(videoNumber) || videoNumber < 1) {
     throw new Error(`Could not count this video against the month (status ${res.status})`);
   }
-  return videoNumber;
+  return { videoNumber, ownerId, period };
+}
+
+// A failed first render gives the month's Video back. The database function does it once and only for a job that
+// never produced a file and was never charged.
+async function releaseVideoSlot(jobId) {
+  const res = await supabase("POST", "rpc/video_release_slot", { p_job_id: jobId });
+  if (res.status >= 300) console.error("video slot release failed:", jobId, res.status, JSON.stringify(res.data).slice(0, 200));
 }
 
 // ── ACTION: DOWNLOAD ─────────────────────────────────────────────────────
@@ -2257,11 +2299,21 @@ async function downloadVideoJob({ jobId, userId }) {
   // didn't, so a trial user's free download would have hard-failed
   // instead of succeeding for free. Skipping the call entirely when
   // there's nothing to charge — same pattern, applied here too.
+  // Dec 23, 2026: claim the charge first, so two downloads at the same moment cannot both be charged. A claim left
+  // by a crashed request expires after 10 minutes.
+  const staleBefore = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  const claim = await supabase("PATCH", "video_jobs", { charge_claimed_at: new Date().toISOString() },
+    `?id=eq.${jobId}&credits_charged_at=is.null&or=(charge_claimed_at.is.null,charge_claimed_at.lt.${staleBefore})`);
+  if (claim.status >= 300) throw new Error(`Could not start the download charge (status ${claim.status})`);
+  if (!claim.data?.length) return { error: "charge_in_progress" };
+  const releaseClaim = () => supabase("PATCH", "video_jobs", { charge_claimed_at: null }, `?id=eq.${jobId}`);
+
   let debitResult = { status: 200, data: { balance: null } };
   if (job.credits_used > 0) {
     debitResult = await callDebitCredit(userId, job.credits_used, "video_download");
   }
 
+  if (debitResult.status !== 200) await releaseClaim();
   if (debitResult.status === 402) {
     return {
       error:    debitResult.data?.code === "NO_SUB" ? "no_active_subscription" : "insufficient_credits",
@@ -2334,14 +2386,14 @@ async function quoteGeneration({ jobId, userId, frames, wantsNarration }) {
   let existingPrice = null;
   if (jobId) {
     const existingRes = await supabase("GET", "video_jobs", null,
-      `?id=eq.${jobId}&select=user_id,generation_count,narration_free_used,credits_used,credits_charged_at`
+      `?id=eq.${jobId}&select=user_id,generation_count,narration_free_used,credits_used,credits_charged_at,quota_released_at`
     );
     const existing = existingRes.data?.[0];
     if (!existing) return { error: "job_not_found" };
     if (existing.user_id !== userId) return { error: "forbidden" };
     generationCount = (existing.generation_count || 1) + 1;
     narrationFreeUsed = !!existing.narration_free_used;
-    existingPrice = existing.credits_charged_at ? 0 : (existing.credits_used || 0);
+    existingPrice = existing.credits_charged_at ? 0 : existing.quota_released_at ? null : (existing.credits_used || 0);
   }
 
   // What the first download will cost: fixed already for a redo, otherwise set by this video's place in the month.
@@ -2532,6 +2584,8 @@ exports.handler = async (event) => {
           aiMotionAllowed: !planCtx.isTrial,
           videoQuotaUsed:  quota.used,
           videoQuotaLimit: quota.limit,
+          videoQuotaShared: planCtx.poolKind !== "user",
+          nextVideoImages: videoBasePrice(planCtx, quota.used + 1, quota.limit, await isIncludedFreeVideo(userId, planCtx, quota)),
           klingPoolUsed:   klingPool.used,
           klingPoolLimit:  klingPool.limit,
         }),
@@ -2795,6 +2849,7 @@ exports.handler = async (event) => {
         not_ready:                409, // job exists but isn't complete yet
         insufficient_credits:     402,
         no_active_subscription:  402,
+        charge_in_progress:      409,
         video_quota_exceeded:    403, // distinct from payment errors — this
                                        // is a plan-limit block, not a
                                        // balance problem; frontend should

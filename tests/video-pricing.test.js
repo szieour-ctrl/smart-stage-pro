@@ -61,7 +61,7 @@ test("the month's place is claimed in one database statement, before the price i
   const create = piece(/async function createVideoJob[\s\S]*?async function regenerateVideoJob/);
   assert.ok(create.indexOf('supabase("POST", "video_jobs"') < create.indexOf("await consumeVideoQuotaSlot(userId)"));
   assert.ok(create.indexOf("await consumeVideoQuotaSlot(userId)") < create.indexOf("await dispatchToRailway("));
-  const sql = read("supabase/migrations/20261223_video_slot_claim.sql");
+  const sql = read("supabase/migrations/20261223_video_reel_pricing.sql");
   assert.match(sql, /on conflict \(user_id, period_start\)\s+do update set videos_downloaded = u\.videos_downloaded \+ 1/);
   assert.match(sql, /revoke all on function public\.video_claim_slot\(uuid, date\) from public, anon, authenticated;/);
 });
@@ -75,5 +75,38 @@ test("the quote and the builder show the whole price before anything is created"
 test("public text states 1 Image within the allotment and 2 beyond", () => {
   const html = read("index.html");
   assert.doesNotMatch(html, /Videos<\/strong> per month included|flat 1 Image/);
-  assert.strictEqual((html.match(/Videos<\/strong> per month at 1 Image each, then 2 Images/g) || []).length, 3);
+  assert.strictEqual((html.match(/Videos<\/strong> per month(, shared pool,)? at 1 Image each, then 2 Images/g) || []).length, 3);
+});
+
+test("team and brokerage Video and AI Motion allotments are counted on the pool owner", () => {
+  assert.match(src, /MONTHLY_VIDEO_LIMIT\[ctx\.poolRole\]/);
+  assert.match(src, /MONTHLY_KLING_ALLOTMENT\[ctx\.poolRole\]/);
+  assert.match(src, /p_user_id: ownerId, p_period: period/);
+  for (const q of src.match(/`\?user_id=eq\.\$\{[^`]*&period_start=eq[^`]*`/g)) assert.match(q, /ownerId|ctx\.poolUserId/);
+});
+
+test("a failed first render gives the Video back, from every place a render fails", () => {
+  assert.strictEqual((src.match(/await releaseVideoSlot\(/g) || []).length, 2);
+  assert.match(read("netlify/functions/video-notify.js"), /status === "failed"\) \{\s*const released = await supabase\("POST", "rpc\/video_release_slot"/);
+  assert.match(read("supabase/migrations/20261223_video_reel_pricing.sql"), /quota_released_at is null and quota_period is not null and credits_charged_at is null\s+and output_16x9_url is null and output_9x16_url is null/);
+});
+
+test("a Video download is claimed before it is charged", () => {
+  const dl = piece(/async function downloadVideoJob[\s\S]*?\/\/ ── ACTION: QUOTE/);
+  assert.match(dl, /credits_charged_at=is\.null&or=\(charge_claimed_at\.is\.null/);
+  assert.ok(dl.indexOf("charge_in_progress") < dl.indexOf('callDebitCredit(userId, job.credits_used'));
+});
+
+test("Listing Reel prices: subscription 1 then 2; Trial and Listing Package unchanged", () => {
+  const { reelPrices, MONTHLY_REEL_LIMIT } = require("../netlify/functions/lib/reel-quota-lib");
+  assert.deepStrictEqual(reelPrices({}), { included: 1, extra: 2 });
+  assert.deepStrictEqual(reelPrices({ isTrial: true }), { included: 0, extra: 1 });
+  assert.deepStrictEqual(reelPrices({ isPackage: true }), { included: 0, extra: 1 });
+  assert.deepStrictEqual([MONTHLY_REEL_LIMIT.individual_agent, MONTHLY_REEL_LIMIT.team_member, MONTHLY_REEL_LIMIT.broker_admin], [4, 10, 35]);
+});
+
+test("Listing Reels are offered to subscribers without a special address", () => {
+  const b = read("build-video-demo.html");
+  assert.doesNotMatch(b, /get\("reels"\) === "1"\) document/);
+  assert.match(b, /onclick="enterReelMode\(\)">Listing Reel</);
 });

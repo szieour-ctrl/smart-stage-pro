@@ -1,6 +1,6 @@
 // reel-download.js — POST { jobId, userId } -> { downloadReady, branded, unbranded, charge:{via,images}, quota }
 // The charge point for Reels. Branded + Unbranded (MLS) are one Reel and one charge.
-// Charged once per Reel (idempotent): against the plan's Reel allotment first, then 1 Image per Reel beyond it.
+// Charged once per Reel (idempotent). Prices are in lib/reel-quota-lib.js.
 // Any download resets the user's not-downloaded render counter to 0 (see lib/reel-quota-lib.js).
 const { S3Client, GetObjectCommand, CopyObjectCommand } = require("@aws-sdk/client-s3");
 const { getSignedUrl } = require("@aws-sdk/s3-request-presigner");
@@ -48,7 +48,7 @@ async function persistFinals(jobId, keys) {
     console.error("reel persistFinals error (non-fatal):", e.message);
   }
 }
-const STATUS = { job_not_found: 404, forbidden: 403, not_ready: 409, insufficient_credits: 402, no_active_subscription: 402 };
+const STATUS = { job_not_found: 404, forbidden: 403, not_ready: 409, insufficient_credits: 402, no_active_subscription: 402, charge_in_progress: 409 };
 
 exports.handler = async (event) => {
   if (event.httpMethod === "OPTIONS") return { statusCode: 204, headers: { ...headers, "Access-Control-Allow-Headers": "Content-Type, Authorization", "Access-Control-Allow-Methods": "POST, OPTIONS" }, body: "" };

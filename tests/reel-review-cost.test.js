@@ -20,14 +20,14 @@ function page(quota, balance, checked = true) {
     return { click: reviewOrRenderReel, reset: resetReelCost };`)(document, state, quota, balance);
   return { ...run, state, el: (id) => document.getElementById(id) };
 }
-const q = (x) => ({ plan: "subscription", limit: 4, remaining: 4, undownloaded: 0, owed: 0, threshold: 5, ...x });
+const q = (x) => ({ plan: "subscription", limit: 4, remaining: 4, undownloaded: 0, owed: 0, threshold: 5, includedPrice: 1, extraPrice: 2, ...x });
 
 test("first click shows the cost and renders nothing; accepting renders once", async () => {
   const p = page(q(), 694);
   await p.click();
   assert.strictEqual(p.state.renders, 0);
   assert.strictEqual(p.el("reelRenderBtn").textContent, "Accept and Render");
-  assert.match(p.el("reelCostBox").innerHTML, /Included \(4 of 4 left this month\)/);
+  assert.match(p.el("reelCostBox").innerHTML, /1 Image \(4 of 4 left this month\)/);
   assert.match(p.el("reelCostBox").innerHTML, /Charged now<\/span><span class="val">0</);
   await p.click();
   assert.strictEqual(p.state.renders, 1);
@@ -37,7 +37,7 @@ test("allotment used up, fifth undownloaded render and an unpaid fee are all sho
   const p = page(q({ remaining: 0, undownloaded: 4, owed: 1 }), 10);
   await p.click();
   const html = p.el("reelCostBox").innerHTML;
-  assert.match(html, /when you download it<\/span><span class="after">1 Image/);
+  assert.match(html, /when you download it<\/span><span class="after">2 Images/);
   assert.match(html, /5th render without a download/);
   assert.match(html, /Unpaid fee/);
   assert.match(html, /Charged now<\/span><span class="val">2</);

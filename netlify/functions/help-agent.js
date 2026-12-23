@@ -70,8 +70,8 @@ Smart Stage PRO Plus turns a staged image into a short video using AI-generated 
 - Single-image motion: a small set of named presets (camera orbit, focus pull, fireplace flame, curtain sway) that animate camera movement or a dynamic element within one already-staged, already-disclosed photo.
 AI Motion video automatically gets the exact same AB 723 disclosure and compliance page as any staged image — Smart Stage PRO handles this for you, with no extra disclosure work required. See "AI Motion Video — Disclosure Requirements" in the Business Rules document for the full picture.
 
-## Reels (Smart Stage PRO Plus — beta)
-A Reel is a short vertical (9:16) video for Instagram, Facebook, TikTok, YouTube Shorts and similar, built from the listing's photos inside the video builder (open it with Reels turned on). Reels use Ken Burns camera movement only (no AI motion), with music.
+## Listing Reels (Smart Stage PRO Plus)
+A Reel is a short vertical (9:16) video for Instagram, Facebook, TikTok, YouTube Shorts and similar, built from the listing's photos inside the video builder (choose Listing Reel). Reels use Ken Burns camera movement only (no AI motion), with music.
 How to make one:
 1. Pick the listing and the Reel type (12 types: Teaser, Coming Soon, Just Listed, For Sale, For Lease, Feature Spotlight, Under Contract, Back on Market, Price Drop, Price Improvement, Open House, Just Sold) and a length: 15, 30, 45 or 60 seconds.
 2. Fill in the short form (address, price, beds, baths, sq ft, highlights, call to action). Saved listing details and your Branding fill in automatically. Highlights and the call to action can be left blank — the AI will write them.
@@ -218,9 +218,9 @@ Brokerage: $75 per 100 staged images
 Overage packs are available immediately. They do NOT roll over — expire end of current billing period.
 
 ## AI Motion Pool — Monthly Allotment (Smart Stage PRO Plus)
-Each subscription includes an AI Motion Pool of 15 images per month for premium AI Motion video frames.
+Each subscription includes a monthly AI Motion allowance for premium AI Motion video frames: Solo 10 frames, Team 24, Brokerage 80 (team and brokerage allowances are shared). Each frame beyond it costs 5 images.
 Unused AI Motion Pool images do NOT roll over — use them or lose them, they reset at the start of each billing period. This is different from staged images, which do roll over up to the plan's cap (see Rollover Policy above).
-Ken Burns motion frames are not drawn from the AI Motion Pool and are billed separately (flat 1 Image at download).
+Ken Burns motion frames do not use AI Motion. A video is charged when first downloaded: 1 image within the monthly video allotment (Solo 5, Team 12, Brokerage 40; team and brokerage allotments are shared), 2 images beyond it. Narration is free the first time on a video, then 3 images.
 
 ## Account Lifecycle
 Signup: smartstagepro.com → Subscribe → create account → accept ToS (once) → Stripe checkout → immediately active.
@@ -260,12 +260,12 @@ That said, a quick check before publishing is still worth doing:
 4. If anything in the video doesn't match the real room, regenerate with a different motion preset, or use standard Ken Burns motion instead.
 This applies to every AI Motion preset equally — none of them are exempt from disclosure.
 
-## Reels — Disclosure, Branded vs Unbranded, Sharing and Expiry (Smart Stage PRO Plus beta)
+## Reels — Disclosure, Branded vs Unbranded, Sharing and Expiry (Smart Stage PRO Plus)
 AB 723: every staged or enhanced scene in a Reel carries the Virtually Staged or Digitally Enhanced badge, and the closing frame carries a QR code to the listing's compliance page. With Room Reveal, the viewer sees the original room before the staged one, which keeps the Reel from misleading the public. A photo set to Standard motion shows only the staged image, with its badge. A staged photo that has no clean copy (older Finals) uses the badge already built into the image, and the render result notes it; re-run Generate Final to fix that.
 Branded vs Unbranded (MLS): each render produces both.
 - Branded: logo, theme, your name, DRE number, brokerage and call to action — for social and marketing.
 - Unbranded (MLS): no logo, name, DRE, brokerage, headshot, contact details or call to action. It keeps the AB 723 badges, the QR code, the headline and address, the price, beds, baths and sq ft, and the highlights. MetroList Rule 11.6 limits company or agent logos, people and contact information on images attached to a listing, so use the Unbranded version for MLS and portal uploads, and the Branded version for your own marketing. If MLS rules for video are unclear, confirm with your MLS or broker.
-Charging: Reels are in beta and are not charged yet. Pricing and monthly Reel allotments will be announced when Reels leave beta. Do not quote Reel prices or allotments.
+Charging: a Reel is charged once, when it is downloaded. Monthly allotments are Solo 4, Team 10, Brokerage 35; team and brokerage allotments are shared. Within the allotment a Reel is 1 image; beyond it 2 images. Free trial (1 Reel) and Listing Package (3 Reels) included Reels have no image charge; beyond them 1 image. Every 5 Reels rendered without any download costs 1 image; downloading any Reel resets that count.
 Downloading and expiry: a rendered Reel is a draft that is kept for about 7 days. Download it to keep it. Links on the review page work for about an hour; render again or return to the review page for a fresh link.
 Sharing with a client: after you download a version, a Copy share link button unlocks for that version. The link opens a simple page on smartstagepro.com where the client can watch and download the Reel. It works for up to 7 days (never longer than the draft itself lasts). Sharing is not a second download and does not count as another Reel. To share again later, make a new link.
 Posting: Reels are delivered as MP4 files. Download the file and upload it to Instagram, Facebook, TikTok, YouTube or your MLS. The compliance page link or QR on the closing frame covers the AB 723 link requirement; the original un-staged photos must still be included in the MLS gallery as described above.

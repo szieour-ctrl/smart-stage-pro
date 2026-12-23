@@ -168,6 +168,13 @@ exports.handler = async (event) => {
 
     await supabase("PATCH", "video_jobs", updateFields, `?id=eq.${jobId}`);
 
+    // Dec 23, 2026: a failed first render gives the month's Video back. Safe to repeat: the database function
+    // releases a job once, and never one that has produced a file or been charged.
+    if (status === "failed") {
+      const released = await supabase("POST", "rpc/video_release_slot", { p_job_id: jobId });
+      if (released.status >= 300) console.error(`Video job ${jobId}: slot release failed (status ${released.status})`);
+    }
+
     // CHANGE (July 2026 — signed-delivery security fix): the Pabbly video
     // delivery email used to fire right here, on render-complete —
     // meaning an email with a working video link went out the moment

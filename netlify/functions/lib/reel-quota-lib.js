@@ -5,8 +5,9 @@
 //   Team and Brokerage allotments are SHARED POOLS (Sam, Oct 19): everyone on the team / brokerage draws from
 //   the same 10 / 35, tracked on the pool owner's quota row (team lead / brokerage admin).
 //   Free Trial: 1 Reel total. Listing Package: 3 Reels per package purchased (lifetime).
-//   A Reel is charged once, at DOWNLOAD (Branded + Unbranded together = one charge): against the
-//   allotment first, then 1 Image per Reel beyond it.
+//   A Reel is charged once, at DOWNLOAD (Branded + Unbranded together = one charge).
+//   Dec 23, 2026: on a subscription 1 Image within the allotment, 2 Images beyond it. Trial and Listing
+//   Package included Reels stay free, 1 Image beyond.
 //   Waste fee: each user has one counter of Reels rendered but not downloaded. A completed render
 //   adds 1. Any download resets it to 0. The 5th undownloaded render charges 1 Image and resets to 0.
 //   Failed renders do not count. Re-renders are ordinary renders and do count.
@@ -20,6 +21,8 @@ const MONTHLY_REEL_LIMIT = { individual_agent: 4, team_member: 10, team_lead: 10
 const TRIAL_REEL_LIMIT = 1;
 const PACKAGE_REELS_PER_PACKAGE = 3;
 const WASTE_RENDER_THRESHOLD = 5;
+const REEL_PRICE = { included: 1, extra: 2 };
+function reelPrices(ctx) { return (ctx.isTrial || ctx.isPackage) ? { included: 0, extra: 1 } : REEL_PRICE; }
 const LIFETIME_PERIOD = "1970-01-01";
 const TRIAL_LENGTH_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -140,6 +143,7 @@ async function getQuotaSummary(userId) {
   return {
     plan: ctx.isTrial ? "trial" : ctx.isPackage ? "package" : "subscription", shared: ctx.poolKind !== "user",
     limit, used, remaining: Math.max(0, limit - used),
+    includedPrice: reelPrices(ctx).included, extraPrice: reelPrices(ctx).extra,
     undownloaded: c.undownloaded, owed: c.owed, threshold: WASTE_RENDER_THRESHOLD, accessOk: ctx.accessOk,
   };
 }
@@ -148,7 +152,9 @@ async function getQuotaSummary(userId) {
 async function chargeDownload(jobId, userId) {
   const ctx = await getPlanContext(userId);
   if (!ctx.accessOk) return { error: "no_active_subscription" };
-  const res = await rpc("reel_consume_download", { p_job_id: jobId, p_user_id: userId, p_pool_user_id: ctx.poolUserId || userId, p_period: periodFor(ctx), p_limit: limitFor(ctx) });
+  const prices = reelPrices(ctx), poolUserId = ctx.poolUserId || userId, period = periodFor(ctx);
+  const res = await rpc("reel_consume_download_v2", { p_job_id: jobId, p_user_id: userId, p_pool_user_id: poolUserId, p_period: period,
+    p_limit: limitFor(ctx), p_included_price: prices.included, p_extra_price: prices.extra });
   if (res.error) return { error: res.error };
   const keys = { branded: res.branded_key || null, unbranded: res.unbranded_key || null };
   if (res.already) return { already: true, via: null, images: 0, keys };
@@ -157,15 +163,17 @@ async function chargeDownload(jobId, userId) {
     try { d = await callDebitCredit(userId, res.images, "reel_download"); }
     catch (e) { d = { status: 500, data: { error: e.message } }; }
     if (d.status !== 200) {
-      await rpc("reel_revert_download", { p_job_id: jobId, p_user_id: userId, p_prev: res.prev_undownloaded || 0 }).catch((e) => console.error("reel revert failed:", e.message));
+      await rpc("reel_revert_download_v2", { p_job_id: jobId, p_user_id: userId, p_prev: res.prev_undownloaded || 0, p_pool_user_id: poolUserId, p_period: period }).catch((e) => console.error("reel revert failed:", e.message));
       if (d.status === 402) return { error: d.data && d.data.code === "NO_SUB" ? "no_active_subscription" : "insufficient_credits", required: res.images, balance: d.data && d.data.balance };
       throw new Error(`Credit debit failed (status ${d.status})`);
     }
+    const settled = await supabase("PATCH", "reel_jobs", { charge_pending_since: null }, `?id=eq.${encodeURIComponent(jobId)}`);
+    if (settled.status >= 300) console.error("reel charge settle failed:", jobId, settled.status);
   }
   return { via: res.via, images: res.images, keys };
 }
 
 module.exports = {
-  MONTHLY_REEL_LIMIT, TRIAL_REEL_LIMIT, PACKAGE_REELS_PER_PACKAGE, WASTE_RENDER_THRESHOLD,
+  MONTHLY_REEL_LIMIT, REEL_PRICE, reelPrices, TRIAL_REEL_LIMIT, PACKAGE_REELS_PER_PACKAGE, WASTE_RENDER_THRESHOLD,
   getPlanContext, limitFor, periodFor, rpc, callDebitCredit, getCounter, countCompletion, settleOwed, getQuotaSummary, chargeDownload,
 };

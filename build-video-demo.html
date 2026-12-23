@@ -135,7 +135,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--cream);color:var(--ink);m
 .result-body{font-size:0.85rem;color:var(--muted);line-height:1.6;}
 
 .hidden{display:none;}
-/* ── Reel intake (beta, ?reels=1) ── */
+/* ── Listing Reel intake ── */
 .ri-modebar{display:flex;gap:8px;margin:0 0 14px;}
 .ri-modebar .motion-btn.on{outline:2px solid var(--gold);}
 .ri-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin-bottom:18px;}
@@ -284,7 +284,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--cream);color:var(--ink);m
     </div>
   </div>
 
-  <!-- Reel mode (beta) — only shown with ?reels=1 until the whole Reel flow ships. -->
+  <!-- Listing Reel mode. -->
   <div class="ri-modebar hidden" id="reelModeBar">
     <button class="motion-btn kenburns on" id="modeVideoBtn" onclick="exitReelMode()">Video</button>
     <button class="motion-btn kenburns" id="modeReelBtn" onclick="enterReelMode()">Listing Reel</button>
@@ -3541,6 +3541,7 @@ async function handleDownload() {
         not_ready: "This job isn't finished rendering yet — wait a moment and try again.",
         insufficient_credits: `Not enough Images to download this video (needs ${data.required ?? "?"}, balance is ${data.balance ?? "?"}).`,
         no_active_subscription: "This account doesn't have an active subscription.",
+        charge_in_progress: "This download is already being processed. Wait a moment and try again.",
       };
       throw new Error(MESSAGES[data.error] || data.error || "Download failed");
     }
@@ -3660,7 +3661,7 @@ uploadZone.addEventListener("drop", (e) => {
 });
 
 renderUpload();
-// ── REEL MODE (beta, ?reels=1) — intake step only. The photo/storyboard/render steps ship next. ──
+// ── LISTING REEL MODE ──
 let reelListingDetails = null, reelListingAddress = "", reelBrandingSummary = null;
 const REEL_STATE_KEY = "reelIntake_" + (REAL_LISTING_ID || "none");
 const reelIntakeState = (() => {
@@ -4176,7 +4177,7 @@ function reelBackToMotion() {
   document.getElementById("stepReelMotion").classList.remove("hidden");
 }
 // ── Reel allotments + not-downloaded counter (Oct 19, 2026) ───────────────
-// Reels are charged at download (server: reel-download). Included Reels per plan first, then 1 Image each.
+// Reels are charged at download (server: reel-download). Prices come from reel-quota (includedPrice / extraPrice).
 // 5 Reels rendered but not downloaded = 1 Image; any download resets that count to 0.
 // The user, not Smart Stage PRO, is the advertiser: every Reel render needs this confirmation (Oct 19, 2026).
 function reelAdConfirmChanged() {
@@ -4205,9 +4206,10 @@ async function reviewOrRenderReel() {
   if (!q || typeof q.limit !== "number") { b.textContent = "Review Cost"; err.textContent = "Could not load the cost. Please try again."; return; }
   const images = (n) => n + (n === 1 ? " Image" : " Images");
   const fee = q.undownloaded + 1 >= q.threshold ? 1 : 0, owed = q.owed || 0, now = fee + owed;
+  const left = q.remaining + " of " + q.limit + " left" + (q.plan === "subscription" ? " this month" : "");
   const atDownload = q.remaining > 0
-    ? "Included (" + q.remaining + " of " + q.limit + " left" + (q.plan === "subscription" ? " this month" : "") + ")"
-    : "1 Image";
+    ? (q.includedPrice ? images(q.includedPrice) + " (" + left + ")" : "Included (" + left + ")")
+    : images(q.extraPrice);
   const line = (label, value) => '<div class="balance-line"><span>' + label + '</span><span class="after">' + value + "</span></div>";
   box.innerHTML = line("This Reel, charged when you download it", atDownload) +
     (owed ? line("Unpaid fee from earlier renders", images(owed)) : "") +
@@ -4233,9 +4235,11 @@ function renderReelQuota() {
   const q = reelQuota;
   if (!q || typeof q.limit !== "number") { box.classList.add("hidden"); return; }
   const when = q.plan === "subscription" ? (q.shared ? " this month (shared with your team)" : " this month") : "";
+  const each = (n) => "<b>" + n + (n === 1 ? " Image" : " Images") + "</b>";
   const inc = q.remaining > 0
-    ? "<b>" + q.remaining + " of " + q.limit + "</b> included Reel" + (q.limit === 1 ? "" : "s") + " left" + when + "."
-    : "Your included Reels are used up" + when + " &mdash; each more Reel costs <b>1 Image</b> when you download it.";
+    ? "<b>" + q.remaining + " of " + q.limit + "</b> Reel" + (q.limit === 1 ? "" : "s") + " in your allotment left" + when +
+      (q.includedPrice ? ", " + each(q.includedPrice) + " each when you download it. After that " + each(q.extraPrice) + " each." : ", at no Image charge.")
+    : "Your Reel allotment is used up" + when + " &mdash; each more Reel costs " + each(q.extraPrice) + " when you download it.";
   const next = q.undownloaded + 1;
   const waste = next >= q.threshold
     ? "<b>Your next render is the " + q.threshold + "th without a download and will use 1 Image.</b> Download a Reel first to reset the count."
@@ -4254,14 +4258,14 @@ async function downloadReel(ev) {
       body: JSON.stringify({ jobId: reelRenderJobId }),
     });
     const d = await r.json();
-    if (r.status === 402) throw new Error(d.error === "no_active_subscription" ? "Your plan doesn\u2019t include Reel downloads right now." : "Not enough Images to download this Reel (1 Image needed). Add Images and try again.");
+    if (r.status === 402) throw new Error(d.error === "no_active_subscription" ? "Your plan doesn\u2019t include Reel downloads right now." : "Not enough Images to download this Reel" + (d.required ? " (" + d.required + " needed)" : "") + ". Add Images and try again.");
     if (!r.ok) throw new Error(d.error || "Could not prepare the download");
     const url = d[reelCurVariant];
     if (!url) throw new Error("This version is not available.");
     reelDownloaded = { branded: true, unbranded: true }; // one charge covers both versions
     updateReelShareUi();
     if (d.quota) { reelQuota = d.quota; renderReelQuota(); }
-    if (d.charge && !d.charge.already) note.textContent = (d.charge.via === "image" ? "1 Image was used for this Reel (your included Reels are used up). " : "Counted against your included Reels. ") + "Share this Reel with a client: the link works for 7 days.";
+    if (d.charge && !d.charge.already) note.textContent = (d.charge.images > 0 ? d.charge.images + (d.charge.images === 1 ? " Image was" : " Images were") + " used for this Reel. " : "Counted against your included Reels. ") + "Share this Reel with a client: the link works for 7 days.";
     const tmp = document.createElement("a"); tmp.href = url; tmp.rel = "noopener"; document.body.appendChild(tmp); tmp.click(); tmp.remove();
   } catch (e) { err.textContent = e.message || "Could not download"; }
   finally { a.textContent = label; delete a.dataset.busy; }
@@ -4361,7 +4365,7 @@ function showRecentReelsModal() {
   m.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;";
   m.innerHTML = '<div style="background:var(--cream,#f6f2ec);border-radius:10px;max-width:560px;width:100%;max-height:85vh;display:flex;flex-direction:column;">' +
     '<div style="padding:18px 18px 4px;"><div class="panel-title" style="margin:0 0 6px;">Reels waiting to download</div>' + meter +
-    '<div class="ri-help">Reels are kept for 7 days after they\u2019re made, then removed. Downloaded Reels are not listed here. Downloading a Reel uses 1 of your included Reels (or 1 Image).</div></div>' +
+    '<div class="ri-help">Reels are kept for 7 days after they\u2019re made, then removed. Downloaded Reels are not listed here. The Image charge for a Reel is taken when you download it.</div></div>' +
     '<div style="padding:8px 18px;overflow:auto;">' + body + '<div id="reelRecentErr" class="ri-errors"></div></div>' +
     '<div style="padding:10px 18px 16px;text-align:right;"><button type="button" class="btn btn-ghost" id="reelRecentClose">Close</button></div></div>';
   document.body.appendChild(m);
@@ -4479,7 +4483,8 @@ function saveReelMotion() {
   const btn = document.getElementById("reelSaveBtn"); if (btn) btn.textContent = "Saved \u2713";
   box.scrollIntoView({ behavior: "smooth", block: "center" });
 }
-if (urlParams.get("reels") === "1") document.getElementById("reelModeBar").classList.remove("hidden");
+// Dec 23, 2026 (Sam): Listing Reels are available to subscribers.
+document.getElementById("reelModeBar").classList.remove("hidden");
 
 loadGallery();
 refreshBalanceDisplay();

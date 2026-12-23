@@ -17715,8 +17715,11 @@ async function refreshPendingVideoBanner() {
     const jobs = (await res.json()).jobs || [];
     if (readStoredSessionDirect()?.user?.id !== user.id) return; // signed out while this was loading
     if (!jobs.length) { old?.remove(); return; }
-    const job = jobs[0];
-    const rendering = jobs.some(j => j.status !== 'complete');
+    // Name the job the message is about: a finished video is never announced as the one rendering.
+    const active = jobs.filter(j => j.status !== 'complete');
+    const rendering = active.length > 0;
+    const group = rendering ? active : jobs;
+    const job = group[0];
     const addr = (job.address || 'a listing').replace(/[<>&"]/g, '');
     const msg = rendering
       ? 'Your video for ' + addr + ' is rendering'
@@ -17728,7 +17731,7 @@ async function refreshPendingVideoBanner() {
       el.style.cssText = 'position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:9000;background:#1a1a1a;color:#fff;padding:12px 18px;border-radius:6px;font-family:DM Sans,sans-serif;font-size:0.85rem;box-shadow:0 4px 20px rgba(0,0,0,0.3);display:flex;gap:14px;align-items:center;max-width:92vw;';
       document.body.appendChild(el);
     }
-    el.innerHTML = '<span>' + msg + (jobs.length > 1 ? ' (+' + (jobs.length - 1) + ' more)' : '') + '</span>' +
+    el.innerHTML = '<span>' + msg + (group.length > 1 ? ' (+' + (group.length - 1) + ' more)' : '') + '</span>' +
       '<button style="background:#c9a84c;color:#1a1a1a;border:none;padding:7px 14px;border-radius:3px;font-weight:600;cursor:pointer;white-space:nowrap;">' + (rendering ? 'View' : 'Review & Download') + '</button>';
     el.querySelector('button').onclick = () => openVideoBuilderFor(job.listing_id, '');
   } catch (e) { /* convenience only */ }

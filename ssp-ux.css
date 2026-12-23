@@ -78,7 +78,7 @@ body.ux-on .header .header-right .ux-navlink[aria-current="page"]{border-bottom-
 .ux-do h2{font-family:var(--ux-serif);font-size:1.4rem;font-weight:600;line-height:1.15;margin:0;}
 .ux-do p{font-size:.82rem;color:var(--ux-muted);margin:2px 0 0;}
 .ux-do-go{grid-column:1/-1;display:flex;gap:var(--ux-s4);align-items:center;flex-wrap:wrap;}
-.ux-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:0;}
+.ux-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin:0;}
 .ux-stats>div{padding:var(--ux-s2) var(--ux-s4);border-left:1px solid var(--ux-line);min-width:0;}
 .ux-stats>div:first-child{border-left:0;}
 .ux-stats-two{grid-template-columns:2fr 1fr 1fr;border-top:1px solid var(--ux-line);}
@@ -90,13 +90,17 @@ body.ux-on .header .header-right .ux-navlink[aria-current="page"]{border-bottom-
 .ux-chiplink:hover{border-color:var(--ux-strong);background:var(--ux-tint);}
 .ux-chiplink:active{transform:translateY(1px);}
 .ux-resume{display:flex;justify-content:space-between;align-items:center;gap:var(--ux-s4);flex-wrap:wrap;padding:var(--ux-s2) var(--ux-s4);margin-bottom:var(--ux-s3);border-left:4px solid var(--ux-accent);font-size:.9rem;}
-.ux-waiting{margin-bottom:var(--ux-s3);}
-.ux-waiting .ux-notices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(520px,100%),1fr));gap:var(--ux-s2);}
-.ux-waiting .ux-notices>*{margin:0 !important;font-size:.84rem !important;padding:8px 14px !important;justify-content:space-between;flex-wrap:nowrap;}
-/* The notices sit in "Waiting for you" on the Dashboard; on My Listings and the Workspace they would cover the page. */
-body.ux-on:has(#ux-page)>#pending-video-banner, body.ux-on:has(#ux-page)>#hs-recovered{display:none !important;}
+.ux-waiting{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(520px,100%),1fr));gap:var(--ux-s2);margin-bottom:var(--ux-s3);}
+.ux-group{min-width:0;}
+.ux-group>h2{margin:0 0 4px;font:700 .78rem var(--ux-sans);color:var(--ux-muted);}
+.ux-waiting .ux-notices>*{margin:0 0 4px !important;font-size:.84rem !important;padding:6px 12px !important;justify-content:space-between;flex-wrap:nowrap;}
+.ux-note-row>div{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.ux-note-act{display:flex;gap:var(--ux-s2);align-items:center;flex:none;}
+.ux-waiting .ux-group:not(:has(.ux-notices>*)){display:none;}
 .ux-waiting:not(:has(.ux-notices>*)){display:none;}
-.ux-waiting .ux-h2{margin-top:0;}
+/* The lines above replace the older floating video notice wherever they are on screen */
+body.ux-on:has(.ux-waiting,.ux-prods,.ux-work) #pending-video-banner{display:none !important;}
+
 .ux-tool-notices:empty{display:none;}
 .ux-tool-notices{margin:0 28px var(--ux-s3);}
 .ux-notices>*{position:static !important;transform:none !important;max-width:none !important;width:auto !important;margin:0 0 var(--ux-s2) !important;box-shadow:none !important;flex-wrap:wrap;}
@@ -145,7 +149,14 @@ body.ux-on:has(#ux-page)>#pending-video-banner, body.ux-on:has(#ux-page)>#hs-rec
 .ux-prod-what b{display:block;font-size:.88rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .ux-prod-act{display:flex;gap:var(--ux-s2);flex-wrap:wrap;justify-content:flex-end;}
 .ux-intent>div:first-child{display:flex;flex-direction:column;gap:2px;}
-body.ux-on.ux-intent-ready #property-continue-btn{display:none !important;}
+/* Property saved: only the choice of what to create is shown */
+body.ux-on.ux-intent-ready #app-container>:not(#ux-intent){display:none !important;}
+.ux-intent.ux-chosen{max-width:720px;margin:48px auto 0;padding:36px 28px;text-align:center;border-top:3px solid var(--ux-accent);}
+.ux-chosen .ux-saved{margin:0;font-weight:700;color:#2f6b45;}
+.ux-chosen .ux-title{margin:var(--ux-s2) 0;}
+.ux-chosen .ux-starts{justify-content:center;margin-top:var(--ux-s4);}
+.ux-chosen .ux-starts .ux-btn{min-height:48px;padding:10px 22px;}
+.ux-chosen .ux-starts small{margin-left:6px;opacity:.7;}
 body.ux-on.ux-intent-video label:has(>#prospecting-toggle){display:none !important;}
 
 /* ── My Listings ───────────────────────────────────────── */
@@ -258,7 +269,6 @@ body.ux-on .db-action-btn.primary{background:var(--ux-ink);border-color:var(--ux
   .ux-title{font-size:1.45rem;}
   .ux-head{margin-bottom:8px;}
   .ux-tile-img{aspect-ratio:7/2;}
-  .ux-waiting .ux-h2{display:none;}
   .ux-stats>div{padding-top:5px;padding-bottom:5px;}
   .ux-dos{margin-bottom:8px;}
   .ux-waiting{margin-bottom:8px;}
@@ -284,12 +294,14 @@ body.ux-on .db-action-btn.primary{background:var(--ux-ink);border-color:var(--ux
   .ux-brandline{display:flex;gap:var(--ux-s2);align-items:center;font-size:.82rem;color:var(--ux-muted);margin:calc(-1 * var(--ux-s2)) 0 var(--ux-s3);}
   .ux-shot small{display:none;}
   .ux-waiting .ux-notices>*{flex-wrap:wrap;}
+  .ux-note-row>div{white-space:normal;}
   .ux-do h2{font-size:1.25rem;}
   .ux-do-go .ux-btn-primary{flex:1;min-height:42px;}
   .ux-stats,.ux-stats-two{grid-template-columns:1fr 1fr;}
   .ux-stats>div{border-left:0;border-top:1px solid var(--ux-line);padding:var(--ux-s2) var(--ux-s3);}
   .ux-stats:first-child>div:nth-child(-n+2){border-top:0;}
   .ux-stats-two>div{grid-column:1/-1;}
+  .ux-stats:first-child>div:last-child:nth-child(odd){grid-column:1/-1;}
   .ux-btn,.ux-btn-small,.ux-chiplink,.ux-chip{min-height:44px;}
   .ux-starts,.ux-do-go{width:100%;gap:var(--ux-s2);}
   .ux-starts .ux-btn,.ux-do-go .ux-btn{flex:1;}
@@ -337,4 +349,5 @@ body.ux-on .db-action-btn.primary{background:var(--ux-ink);border-color:var(--ux
 .ux-intent{margin:var(--ux-s3) 28px 0;}
 body.ux-on #project-card-content a{display:inline-flex;align-items:center;min-height:32px;padding:4px 12px;border:1px solid var(--ux-edge);border-radius:var(--ux-r-control);background:#fff;color:var(--ux-ink) !important;font:600 .78rem var(--ux-sans) !important;text-decoration:none;}
 body.ux-on #project-card-content a:hover{border-color:var(--ux-strong);background:var(--ux-tint);}
+@media (max-width:860px){ .ux-intent.ux-chosen{margin:16px 14px 0;padding:24px 16px;} .ux-chosen .ux-starts .ux-btn{flex:1 1 100%;} }
 @media (max-width:860px){ .ux-intent{margin:var(--ux-s2) 14px 0;} body.ux-on #project-card-content a{min-height:44px;} }

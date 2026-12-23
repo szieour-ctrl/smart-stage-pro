@@ -72,7 +72,7 @@ test("every class the new stylesheet introduces is prefixed, and existing elemen
 test("New Address under Videos & Reels reuses the existing property search, then opens the existing builder with Reels available", () => {
   assert.match(js, /function startVideoAddress\(\) \{\s*if \(!startNew\(''\)\) return;/);
   assert.match(js, /build-video-demo\.html\?/);
-  assert.match(js, /reels: '1'/);
+  assert.match(js, /if \(reelBeta\) q\.set\('reels', '1'\)/);
   assert.match(read("build-video-demo.html"), /urlParams\.get\("start"\) === "reel"\) enterReelMode\(\)/);
 });
 
@@ -96,4 +96,73 @@ test("the listing response only gains Camera Ready properties when the new inter
   assert.match(src, /include === "media"/);
   assert.match(js, /get-user-listings\?include=media/);
   assert.doesNotMatch(html, /include=media/);
+});
+
+test("Spotlight Reel buttons and counters appear only for an account an administrator marked as beta", () => {
+  assert.match(js, /reelBeta = u\.app_metadata\.reel_beta === true;/);
+  assert.match(js, /if \(reelBeta\) loadReels/);
+  assert.match(js, /reelBeta \? getJson\('\/\.netlify\/functions\/reel-quota'/);
+  assert.match(js, /\$\{reelBeta \? usageStat\('reel', 'Spotlight Reels \(beta\)'\) : ''\}/);
+  assert.match(js, /if \(ready && !reelBeta\)/);
+});
+
+test("switching accounts in one tab clears the previous account's screen before anything else", () => {
+  assert.match(js, /async function enter\(user\) \{\s*if \(forUser && forUser !== user\.id\) leave\(\);/);
+});
+
+test("the feature switches live in app_metadata, which no site function writes", () => {
+  const dir = path.join(__dirname, "..", "netlify", "functions");
+  for (const f of fs.readdirSync(dir, { recursive: true }).filter((x) => String(x).endsWith(".js"))) {
+    assert.doesNotMatch(fs.readFileSync(path.join(dir, String(f)), "utf8"), /app_metadata|updateUserById|auth\/v1\/admin\/users\/[^"'`]*["'`],?\s*["'](PUT|PATCH)/, String(f));
+  }
+});
+
+test("the floating video notice names a rendering job when one is rendering", () => {
+  const src = html.match(/async function refreshPendingVideoBanner\(\) \{[\s\S]*?\n\}/)[0];
+  const el = { style: {}, innerHTML: "", querySelector: () => ({}) };
+  const ctx = {
+    readStoredSessionDirect: () => ({ user: { id: "u1" } }),
+    fetch: async () => ({ ok: true, json: async () => ({ jobs: [{ status: "complete", address: "1 Done St" }, { status: "processing", address: "2 Busy Ave" }] }) }),
+    document: { getElementById: () => null, createElement: () => el, body: { appendChild: () => {} } },
+  };
+  vm.createContext(ctx);
+  return vm.runInContext(src + "\nrefreshPendingVideoBanner();", ctx).then(() => {
+    assert.match(el.innerHTML, /Your video for 2 Busy Ave is rendering/);
+    assert.doesNotMatch(el.innerHTML, /1 Done St|more/);
+  });
+});
+
+test("the completed list refuses a caller with no sign-in and ignores any user id in the request", async () => {
+  const https = require("https");
+  const { EventEmitter } = require("events");
+  const real = https.request, seen = [];
+  const env = { ...process.env };
+  Object.assign(process.env, { SUPABASE_URL: "https://db.example.test", SUPABASE_SERVICE_ROLE_KEY: "k", SUPABASE_ANON_KEY: "a" });
+  https.request = (opts, cb) => {
+    const url = typeof opts === "string" ? opts : String(opts.path || opts);
+    seen.push(url);
+    const req = new EventEmitter();
+    req.write = () => {}; req.setTimeout = () => {}; req.destroy = () => {};
+    req.end = () => setImmediate(() => {
+      const res = new EventEmitter(); res.setEncoding = () => {};
+      const auth = url.includes("/auth/v1/user");
+      res.statusCode = 200; cb(res);
+      res.emit("data", JSON.stringify(auth ? { id: "11111111-1111-4111-8111-111111111111" } : [])); res.emit("end");
+    });
+    return req;
+  };
+  try {
+    delete require.cache[require.resolve("../netlify/functions/production-list")];
+    const { handler } = require("../netlify/functions/production-list");
+    const none = await handler({ httpMethod: "GET", headers: {}, queryStringParameters: {} });
+    assert.strictEqual(none.statusCode, 401);
+    assert.deepStrictEqual(seen.filter((u) => u.includes("/rest/")), []);
+    const other = "22222222-2222-4222-8222-222222222222";
+    const ok = await handler({ httpMethod: "GET", headers: { authorization: "Bearer t" }, queryStringParameters: { userId: other, user_id: other } });
+    assert.strictEqual(ok.statusCode, 200);
+    const queries = seen.filter((u) => u.includes("_jobs"));
+    assert.strictEqual(queries.length, 3);
+    for (const q of queries) assert.match(q, /user_id=eq\.11111111-/);
+    assert.ok(!seen.some((u) => u.includes(other)));
+  } finally { https.request = real; process.env = env; }
 });

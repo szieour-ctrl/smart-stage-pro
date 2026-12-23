@@ -165,3 +165,11 @@ test("the completed list refuses a caller with no sign-in and ignores any user i
     assert.ok(!seen.some((u) => u.includes(other)));
   } finally { https.request = real; process.env = env; }
 });
+
+test("Agent Marketing link and panel appear only when its own server check allows the account", () => {
+  assert.match(js, /agent-marketing-project\?schema=1/);
+  assert.match(js, /marketing = res\.ok;/);
+  assert.match(js, /id="ux-nav-marketing"[^>]* hidden>/);
+  assert.match(js, /\$\{marketing \? card\('market'/);
+  assert.match(js, /marketing \? '' : ' ux-two'/);
+});

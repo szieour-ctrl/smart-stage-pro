@@ -1,5 +1,5 @@
 // production-list.js — GET ?[listingId=] → { rendering: [...], completed: [...] }  (UX-001, Dec 23, 2026)
-// Read-only list of the signed-in subscriber's own finished videos and Spotlight Reels, and Reels still rendering,
+// Read-only list of the signed-in subscriber's own finished videos and Listing Reels, and Reels still rendering,
 // from the existing video_jobs and reel_jobs rows. Metadata only: no file links, no charges, no writes.
 const { supabase } = require("./lib/marketing-profile-lib");
 const { requireUser, UUID_RE } = require("./lib/reel-auth-lib");

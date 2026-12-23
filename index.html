@@ -10197,6 +10197,9 @@ function getSupabase() {
       ? (findLiveAuthStorageKey() || AUTH_STORAGE_KEY)
       : `${AUTH_STORAGE_KEY}-r${_clientInstanceCount}`;
     _supabase = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: authConfig });
+    // Dec 23, 2026: a replacement client (built after a sign-out) needs the same auth listener as the first one, which
+    // initAuth() registers itself.
+    if (_clientInstanceCount > 1) listenToAuth(_supabase);
   }
   return _supabase;
 }
@@ -10440,7 +10443,11 @@ let session = readStoredSessionDirect();
   // ROOT CAUSE FIX (Dec 22, 2026): the library calls this listener while holding its auth lock and waits for it. Awaiting a
   // database read here (which needs the same lock) deadlocked the client, and no token was renewed afterwards. So the listener
   // returns at once and the work runs on the next tick.
-  sb.auth.onAuthStateChange((event, session) => { setTimeout(() => handleAuthEvent(event, session), 0); });
+  listenToAuth(sb);
+}
+
+function listenToAuth(client) {
+  client.auth.onAuthStateChange((event, session) => { setTimeout(() => handleAuthEvent(event, session), 0); });
 }
 
 async function handleAuthEvent(event, session) {
@@ -11075,6 +11082,7 @@ async function submitAuth(mode) {
       // which may not fire if a session already exists or fires before modal teardown
       if (data?.user) {
         _currentUser = data.user;
+        startIdleTimer(); // Dec 23, 2026: a fresh sign-in is activity; without this a sign-in after an idle sign-out never renewed
         await handleAuthenticatedUser(data.user);
       }
     } else {
@@ -11109,6 +11117,7 @@ async function submitAuth(mode) {
       // Signup with immediate session (email confirm OFF) — proceed directly
       if (data?.user && data.session) {
         _currentUser = data.user;
+        startIdleTimer(); // Dec 23, 2026: a fresh sign-in is activity; without this a sign-in after an idle sign-out never renewed
         await handleAuthenticatedUser(data.user);
       }
     }

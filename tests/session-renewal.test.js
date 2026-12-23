@@ -15,3 +15,8 @@ test('a lapsed token never signs the subscriber out or clears work', () => {
 test('every signed-in page loads the shared renewal', () => {
   for (const f of ['index.html', 'gallery.html', 'build-video-demo.html', 'agent-marketing.html']) assert.match(read(f), /<script src="\/ssp-api-auth\.js"><\/script>/, f);
 });
+
+test('a sign-in after a sign-out in the same tab restarts the activity clock and is listened to', () => {
+  assert.match(html, /_currentUser = data\.user;\s*startIdleTimer\(\);[^\n]*\n\s*await handleAuthenticatedUser\(data\.user\);/);
+  assert.match(html, /if \(_clientInstanceCount > 1\) listenToAuth\(_supabase\);/);
+});

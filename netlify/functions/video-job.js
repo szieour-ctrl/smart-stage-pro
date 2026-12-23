@@ -376,6 +376,17 @@ function callDebitCredit(userId, cost, reason, isRefund = false) {
 // Kling clips, 9:16 renders those rooms as native Ken Burns — see
 // validateFormatChoiceForAiMotion below for the eligibility rule.
 const BASE_VIDEO_COST = 1;
+// Dec 23, 2026 (Sam's approved pricing): a subscription's monthly Video allotment is preferred pricing, not free
+// production. Within it a Video is 1 Image; every Video after it is 2 Images. AI Motion and narration charges are
+// separate and unchanged. Trial and Listing Package pricing is unchanged.
+const OVER_ALLOTMENT_VIDEO_COST = 2;
+
+// The base Image price of a Video that is number `videoNumber` this month.
+function videoBasePrice(ctx, videoNumber, limit, includedFree) {
+  if (includedFree) return 0;
+  if (ctx.isTrial || ctx.isPackage) return BASE_VIDEO_COST;
+  return videoNumber > limit ? OVER_ALLOTMENT_VIDEO_COST : BASE_VIDEO_COST;
+}
 
 // Max images/frames per video job. Bounded by render time (Railway processes
 // frames sequentially, not in parallel — see renderPipeline.js's for loop)
@@ -794,9 +805,9 @@ async function isTrialUser(userId) {
 // flat assembly fee). Ken Burns frames currently cost 0 each per
 // PER_FRAME_COST — the entire Ken Burns contribution to this video is the
 // flat BASE_VIDEO_COST, per the locked "Ken Burns video = 1 Image" rule.
-function calculateDownloadCost(frames, isTrial = false) {
+function calculateDownloadCost(frames, isTrial = false, basePrice = BASE_VIDEO_COST) {
   if (isTrial) return 0; // trial/demo account's 1 free video — see isTrialUser's header comment
-  let cost = BASE_VIDEO_COST;
+  let cost = basePrice;
   for (const frame of frames) {
     // FIX (July 18, 2026) — same reasoning as above: an LTX frame isn't a
     // Ken Burns frame, so it must not get the flat ken_burns per-frame
@@ -1311,7 +1322,7 @@ async function createVideoJob({ listingId, projectId, userId, frames, formats, m
   // changed their mind, etc.). The only refund case is a genuine platform
   // failure between the debit above and a successful Railway dispatch
   // below — see the catch block, which refunds ONLY in that narrow window.
-  let job;
+  let job, downloadCost, poolConsumed = false;
   try {
     // Create the job row. generation_count starts at 1 — this IS
     // generation #1. kling_images_charged tracks the running total spent
@@ -1361,8 +1372,15 @@ async function createVideoJob({ listingId, projectId, userId, frames, formats, m
     // else has actually succeeded" ordering as before: if the INSERT above
     // had failed, neither counter gets touched for a video that was never
     // created.
-    await consumeVideoQuotaSlot(userId);
+    // The place in the month is claimed atomically, and the download price is fixed from it now. Download still charges.
+    const videoNumber = await consumeVideoQuotaSlot(userId);
+    downloadCost = calculateDownloadCost(frames, isFreeTrialVideo, videoBasePrice(planCtx, videoNumber, quotaBefore.limit, isFreeTrialVideo));
+    if (downloadCost !== job.credits_used) {
+      const priced = await supabase("PATCH", "video_jobs", { credits_used: downloadCost }, `?id=eq.${job.id}`);
+      if (priced.status >= 300) throw new Error(`Failed to record the video price (status ${priced.status})`);
+    }
     await consumeKlingPoolFrames(userId, klingCharge.framesFromPool);
+    poolConsumed = true;
 
     // Create frame rows, preserving sequence order
     const klingBilledFlags = computeKlingBilledFlags(frames, klingCharge.framesFromPool);
@@ -1590,7 +1608,7 @@ async function createVideoJob({ listingId, projectId, userId, frames, formats, m
       klingImagesCharged: totalAiMotionCost,
       bookendSurchargeCharged: bookendCharge.bookendImageCost,
       klingFramesFromPool: klingCharge.framesFromPool,
-      quotedDownloadCost: job.credits_used,
+      quotedDownloadCost: downloadCost,
       // Reporting only — does not gate anything. Lets the frontend show
       // "video #N of {limit} included this month" once this create call
       // pushes used past limit.
@@ -1633,7 +1651,7 @@ async function createVideoJob({ listingId, projectId, userId, frames, formats, m
     // consumeKlingPoolFrames already ran (i.e. we got past job creation)
     // before this failure, credit those frames back to the pool too —
     // same "genuine platform failure, not a user decision" reasoning.
-    if (job?.id && klingCharge.framesFromPool > 0) {
+    if (poolConsumed && klingCharge.framesFromPool > 0) {
       try {
         await refundKlingPoolFrames(userId, klingCharge.framesFromPool);
       } catch (refundErr) {
@@ -1699,7 +1717,7 @@ async function regenerateVideoJob({ jobId, userId, frames, formats, musicStyle, 
   }
 
   const existingRes = await supabase("GET", "video_jobs", null,
-    `?id=eq.${jobId}&select=id,user_id,listing_id,project_id,generation_count,kling_images_charged,narration_free_used,trial_video_free`
+    `?id=eq.${jobId}&select=id,user_id,listing_id,project_id,generation_count,kling_images_charged,narration_free_used,trial_video_free,credits_used`
   );
   const existing = existingRes.data?.[0];
   if (!existing) return { error: "job_not_found" };
@@ -1776,7 +1794,8 @@ async function regenerateVideoJob({ jobId, userId, frames, formats, musicStyle, 
       music_style:          musicStyle || null,
       generation_count:     nextGenerationCount,
       kling_images_charged: (existing.kling_images_charged || 0) + totalAiMotionCost,
-      credits_used:         calculateDownloadCost(frames, !!existing.trial_video_free),
+      // A redo of the same video keeps the price it was created with, whatever the month's count is now.
+      credits_used:         calculateDownloadCost(frames, !!existing.trial_video_free, existing.credits_used || BASE_VIDEO_COST),
       narration_audio_url:      null,
       narration_script:         null,
       narration_free_used:      narrationResult.narrationFreeUsedAfter,
@@ -2100,23 +2119,12 @@ async function checkVideoQuota(userId, ctxIn = null) {
 // complete, not already charged, Image debit succeeded) has passed.
 async function consumeVideoQuotaSlot(userId) {
   const periodStart = poolPeriodFor(await getPlanContext(userId));
-  const existingRes = await supabase("GET", "video_quota_usage", null,
-    `?user_id=eq.${userId}&period_start=eq.${periodStart}&select=id,videos_downloaded`
-  );
-  const existing = existingRes.data?.[0];
-
-  if (existing) {
-    await supabase("PATCH", "video_quota_usage",
-      { videos_downloaded: existing.videos_downloaded + 1 },
-      `?id=eq.${existing.id}`
-    );
-  } else {
-    await supabase("POST", "video_quota_usage", {
-      user_id:           userId,
-      period_start:      periodStart,
-      videos_downloaded: 1,
-    });
+  const res = await supabase("POST", "rpc/video_claim_slot", { p_user_id: userId, p_period: periodStart });
+  const videoNumber = Number(res.data);
+  if (res.status >= 300 || !Number.isInteger(videoNumber) || videoNumber < 1) {
+    throw new Error(`Could not count this video against the month (status ${res.status})`);
   }
+  return videoNumber;
 }
 
 // ── ACTION: DOWNLOAD ─────────────────────────────────────────────────────
@@ -2322,16 +2330,24 @@ async function quoteGeneration({ jobId, userId, frames, wantsNarration }) {
 
   let generationCount = 1;
   let narrationFreeUsed = false;
+  let existingPrice = null;
   if (jobId) {
     const existingRes = await supabase("GET", "video_jobs", null,
-      `?id=eq.${jobId}&select=user_id,generation_count,narration_free_used`
+      `?id=eq.${jobId}&select=user_id,generation_count,narration_free_used,credits_used,credits_charged_at`
     );
     const existing = existingRes.data?.[0];
     if (!existing) return { error: "job_not_found" };
     if (existing.user_id !== userId) return { error: "forbidden" };
     generationCount = (existing.generation_count || 1) + 1;
     narrationFreeUsed = !!existing.narration_free_used;
+    existingPrice = existing.credits_charged_at ? 0 : (existing.credits_used || 0);
   }
+
+  // What the first download will cost: fixed already for a redo, otherwise set by this video's place in the month.
+  const planCtx = await getPlanContext(userId);
+  const quota = await checkVideoQuota(userId, planCtx);
+  const downloadImageCost = existingPrice !== null ? existingPrice
+    : videoBasePrice(planCtx, quota.used + 1, quota.limit, await isIncludedFreeVideo(userId, planCtx, quota));
 
   const klingCharge = await calculateKlingCharge(frames, userId);
   // FIX (July 18, 2026) — same usesAiMotion() fix as calculateKlingCharge
@@ -2382,6 +2398,10 @@ async function quoteGeneration({ jobId, userId, frames, wantsNarration }) {
     bookendImageCost:      bookendCharge.bookendImageCost,
     bookendPositions:      bookendCharge.bookendPositions,
     totalImageCost:       totalCost,
+    downloadImageCost,
+    videoNumber:          existingPrice !== null ? null : quota.used + 1,
+    videoAllotment:       existingPrice !== null ? null : quota.limit,
+    productionImageCost:  totalCost + downloadImageCost,
     currentBalance,
     balanceAfter: currentBalance !== null ? currentBalance - totalCost : null,
     wouldExceedBalance: currentBalance !== null ? totalCost > currentBalance : null,
@@ -2510,6 +2530,7 @@ exports.handler = async (event) => {
           aiMotionAllowed: !planCtx.isTrial,
           videoQuotaUsed:  quota.used,
           videoQuotaLimit: quota.limit,
+          nextVideoImages: videoBasePrice(planCtx, quota.used + 1, quota.limit, await isIncludedFreeVideo(userId, planCtx, quota)),
           klingPoolUsed:   klingPool.used,
           klingPoolLimit:  klingPool.limit,
         }),

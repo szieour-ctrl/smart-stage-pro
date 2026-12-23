@@ -3193,8 +3193,15 @@ async function renderConfirmStep() {
       ? `<div class="cost-line"><span>Narration (already used this video's free one)</span><span class="val">${quote.narrationImageCost} Images</span></div>`
       : `<div class="cost-line muted"><span>Narration (first time on this video)</span><span class="val">Free</span></div>`;
   }
+  // Dec 23, 2026: the whole price of this video is shown before anything is created.
+  const download = quote.downloadImageCost;
+  const downloadNote = quote.videoNumber == null ? (download === 0 ? "Video charge (nothing further due)" : "Video charge at first download")
+    : quote.videoNumber > quote.videoAllotment ? `Video ${quote.videoNumber} this month (past your ${quote.videoAllotment} allotment), charged at first download`
+    : `Video ${quote.videoNumber} of your ${quote.videoAllotment} this month, charged at first download`;
+  if (typeof download === "number") rows += `<div class="cost-line"><span>${downloadNote}</span><span class="val">${download} Image${download === 1 ? "" : "s"}</span></div>`;
   document.getElementById("costTable").innerHTML = rows + `
     <div class="cost-total"><span class="label">Charged now, on ${isIteration ? "Regenerate" : "Generate"}</span><span class="val">${quote.totalImageCost}</span></div>
+    ${typeof quote.productionImageCost === "number" ? `<div class="cost-total"><span class="label">Total for this video, including download</span><span class="val">${quote.productionImageCost}</span></div>` : ""}
     <div class="balance-line"><span>Current balance: ${quote.currentBalance ?? '&mdash;'} Images</span><span class="after ${wouldExceed?'negative':''}">After: ${wouldExceed?'&mdash;':quote.balanceAfter} Images</span></div>
   `;
 
@@ -3278,7 +3285,7 @@ async function handleGenerate() {
       ? `${data.klingImagesCharged} Images charged.<br>`
       : "";
     const quotaLine = (!isIteration && typeof data.videoQuotaUsed === "number")
-      ? `This is video ${data.videoQuotaUsed} of ${data.videoQuotaLimit} included this month${data.videoQuotaUsed > data.videoQuotaLimit ? " (over your included allowance — still fine, just past the bundled count)" : ""}.<br>`
+      ? `This is video ${data.videoQuotaUsed} this month (your allotment is ${data.videoQuotaLimit}).${typeof data.quotedDownloadCost === "number" ? ` Its first download costs ${data.quotedDownloadCost} Image${data.quotedDownloadCost === 1 ? "" : "s"}.` : ""}<br>`
       : "";
     // CHANGE (July 14, 2026 — footage-grounded narration rebuild):
     // narration isn't generated yet at this point at all — Railway does
@@ -3532,7 +3539,7 @@ async function handleDownload() {
       // checked again at Download), which isn't how the backend works.
       const MESSAGES = {
         not_ready: "This job isn't finished rendering yet — wait a moment and try again.",
-        insufficient_credits: "Not enough Images to cover the download fee.",
+        insufficient_credits: `Not enough Images to download this video (needs ${data.required ?? "?"}, balance is ${data.balance ?? "?"}).`,
         no_active_subscription: "This account doesn't have an active subscription.",
       };
       throw new Error(MESSAGES[data.error] || data.error || "Download failed");

@@ -1,7 +1,8 @@
 // lib/asset-scope.js — who may see or change a stored photo when a folder is shared (Phase 0a v3, Dec 22, 2026).
 // Listing folders are named by address slug. Two accounts can hold the same slug, so the folder name alone proves nothing:
-// in a shared folder a file belongs to the caller only if it is attributed to them (media_assets.owner_user_id) or one of
-// their own staged_images rows points at it. Nothing here edits or re-attributes existing records.
+// in a shared folder a file belongs to the caller only if the server recorded them as its owner (media_assets.owner_user_id,
+// set at upload). Image URLs stored in staged_images come from the browser, so they never prove ownership. An unattributed
+// file in a shared folder is shown to administrators only. Nothing here edits or re-attributes existing records.
 "use strict";
 const { isPlatformAdmin } = require("./admin-check");
 const { supabase } = require("./marketing-profile-lib");
@@ -26,22 +27,11 @@ async function slugHolders(userId, slug) {
 
 const urlKey = (url) => { const m = String(url || "").match(/^https?:\/\/[^/]+\.amazonaws\.com\/([^?#]+)/); try { return m ? decodeURIComponent(m[1]) : null; } catch { return null; } };
 
-// Keys referenced by the given listings' own staged photos.
-async function keysReferencedBy(listingIds) {
-  const set = new Set();
-  if (!listingIds.length) return set;
-  const found = await rows("staged_images", `?listing_id=in.(${listingIds.map(enc).join(",")})&select=cloudinary_original_url,cloudinary_staged_url`);
-  for (const r of found) for (const u of [r.cloudinary_original_url, r.cloudinary_staged_url]) { const k = urlKey(u); if (k) set.add(k); }
-  return set;
-}
-
 // Returns the rows of one slug folder the caller may see. Unshared folders are returned unchanged.
 // Each row needs s3_key and owner_user_id (thumbnail_key is not consulted).
 async function visibleSlugRows(userId, slug, assetRows) {
-  const { mine, shared } = await slugHolders(userId, slug);
-  if (!shared) return assetRows;
-  const referenced = await keysReferencedBy(mine);
-  return assetRows.filter((a) => a.owner_user_id === userId || referenced.has(a.s3_key));
+  const { shared } = await slugHolders(userId, slug);
+  return shared ? assetRows.filter((a) => a.owner_user_id === userId) : assetRows;
 }
 
 // May the caller change this stored object (tag it hidden, rewrite its thumbnail)? `key` is an S3 key.
@@ -57,9 +47,7 @@ async function mayActOnKey(userId, key) {
     if (!shared) return true;
     if (!mine.length) return false;
     const [a] = await rows("media_assets", `?or=(s3_key.eq.${enc(`"${key}"`)},thumbnail_key.eq.${enc(`"${key}"`)})&select=s3_key,owner_user_id&limit=1`);
-    if (a && a.owner_user_id) return a.owner_user_id === userId;
-    const referenced = await keysReferencedBy(mine);
-    return referenced.has(key) || (!!a && referenced.has(a.s3_key));
+    return !!a && a.owner_user_id === userId;
   }
   m = key.match(/^staging-prospects\/([^/]+)\//);
   if (m) {

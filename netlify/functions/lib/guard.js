@@ -96,6 +96,12 @@ async function assertStagedUrls(userId, urls) {
     allowed.set(r.cloudinary_staged_url, ok);
   }
   if ([...allowed.values()].includes(false)) throw notYours();
+  // A row naming the URL proves nothing by itself (the browser supplies it): the stored file must also be the caller's.
+  const { mayActOnKey, urlKey } = require("./asset-scope");
+  for (const u of wanted) {
+    const key = urlKey(u);
+    if (key && !(await mayActOnKey(userId, key))) throw notYours();
+  }
 }
 
 // protect(handler, options)

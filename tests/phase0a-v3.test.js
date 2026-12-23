@@ -25,7 +25,7 @@ const db = {
     { id: "s-john2", listing_id: "L-john", cloudinary_staged_url: url("x/same.jpg"), clean_s3_key: "clean/john2.jpg", badge_type: "digitally_enhanced" },
   ],
   media_assets: [
-    { id: "a-john", listing_slug: "eq-loop", s3_key: JOHN, thumbnail_key: null, owner_user_id: null, image_type: "final", room: "Kitchen" },
+    { id: "a-john", listing_slug: "eq-loop", s3_key: JOHN, thumbnail_key: null, owner_user_id: "john", image_type: "final", room: "Kitchen" },
     { id: "a-demo", listing_slug: "eq-loop", s3_key: DEMO, thumbnail_key: null, owner_user_id: "demo", image_type: "final", room: "Kitchen" },
   ],
 };
@@ -138,6 +138,26 @@ test("shared folder: an account cannot hide or rewrite the other's file", async 
   assert.strictEqual(await mayActOnKey("john", "smart-stage-finals/ps/a.jpg"), true);
   assert.strictEqual(await mayActOnKey("demo", "staging-prospects/pro-slug/a.jpg"), false);
   assert.strictEqual(await mayActOnKey("demo", "hero-finals/john/a.jpg"), false);
+});
+
+test("a browser-supplied image reference never grants ownership in a shared folder", async () => {
+  const { mayActOnKey, visibleSlugRows } = require("../netlify/functions/lib/asset-scope");
+  const { assertStagedUrls } = require("../netlify/functions/lib/guard");
+  const OLD = "listings/eq-loop/finals/old-unattributed.jpg";
+  db.media_assets.push({ id: "a-old", listing_slug: "eq-loop", s3_key: OLD, thumbnail_key: null, owner_user_id: null });
+  db.staged_images.push({ id: "s-inject", listing_id: "L-demo", cloudinary_staged_url: url(JOHN), cloudinary_original_url: url(OLD) },
+    { id: "s-old", listing_id: "L-demo", cloudinary_staged_url: url(OLD) });
+  try {
+    assert.strictEqual(await mayActOnKey("demo", JOHN), false);
+    assert.strictEqual(await mayActOnKey("demo", OLD), false);
+    assert.strictEqual(await mayActOnKey("john", OLD), false, "unattributed: nobody but an administrator");
+    assert.strictEqual(await mayActOnKey("admin-1", OLD), true);
+    assert.deepStrictEqual((await visibleSlugRows("demo", "eq-loop", db.media_assets)).map((a) => a.id), ["a-demo"]);
+    await assert.rejects(assertStagedUrls("demo", [url(JOHN)]), /access/);
+    await assertStagedUrls("john", [url(JOHN)]);
+  } finally {
+    db.media_assets.pop(); db.staged_images.splice(-2, 2);
+  }
 });
 
 test("a listing without a slug never takes one another account holds", async () => {

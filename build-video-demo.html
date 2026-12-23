@@ -3285,7 +3285,7 @@ async function handleGenerate() {
       ? `${data.klingImagesCharged} Images charged.<br>`
       : "";
     const quotaLine = (!isIteration && typeof data.videoQuotaUsed === "number")
-      ? `This is video ${data.videoQuotaUsed} this month (your allotment is ${data.videoQuotaLimit}).${typeof data.quotedDownloadCost === "number" ? ` Its first download costs ${data.quotedDownloadCost} Image${data.quotedDownloadCost === 1 ? "" : "s"}.` : ""}<br>`
+      ? `${data.videoQuotaMonthly ? `This is video ${data.videoQuotaUsed} this month (your allotment is ${data.videoQuotaLimit}).` : ""}${typeof data.quotedDownloadCost === "number" ? ` Its first download costs ${data.quotedDownloadCost} Image${data.quotedDownloadCost === 1 ? "" : "s"}.` : ""}<br>`
       : "";
     // CHANGE (July 14, 2026 — footage-grounded narration rebuild):
     // narration isn't generated yet at this point at all — Railway does

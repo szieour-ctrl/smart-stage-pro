@@ -1612,6 +1612,7 @@ async function createVideoJob({ listingId, projectId, userId, frames, formats, m
       // Reporting only — does not gate anything. Lets the frontend show
       // "video #N of {limit} included this month" once this create call
       // pushes used past limit.
+      videoQuotaMonthly: !(planCtx.isTrial || planCtx.isPackage),
       videoQuotaUsed:  quotaBefore.used + 1,
       videoQuotaLimit: quotaBefore.limit,
       narrationRequested: narrationResult.requested,
@@ -2399,8 +2400,9 @@ async function quoteGeneration({ jobId, userId, frames, wantsNarration }) {
     bookendPositions:      bookendCharge.bookendPositions,
     totalImageCost:       totalCost,
     downloadImageCost,
-    videoNumber:          existingPrice !== null ? null : quota.used + 1,
-    videoAllotment:       existingPrice !== null ? null : quota.limit,
+    // A place in the month only means something on a subscription; Trial and Listing Package counts are not monthly.
+    videoNumber:          existingPrice !== null || planCtx.isTrial || planCtx.isPackage ? null : quota.used + 1,
+    videoAllotment:       existingPrice !== null || planCtx.isTrial || planCtx.isPackage ? null : quota.limit,
     productionImageCost:  totalCost + downloadImageCost,
     currentBalance,
     balanceAfter: currentBalance !== null ? currentBalance - totalCost : null,
@@ -2530,7 +2532,6 @@ exports.handler = async (event) => {
           aiMotionAllowed: !planCtx.isTrial,
           videoQuotaUsed:  quota.used,
           videoQuotaLimit: quota.limit,
-          nextVideoImages: videoBasePrice(planCtx, quota.used + 1, quota.limit, await isIncludedFreeVideo(userId, planCtx, quota)),
           klingPoolUsed:   klingPool.used,
           klingPoolLimit:  klingPool.limit,
         }),

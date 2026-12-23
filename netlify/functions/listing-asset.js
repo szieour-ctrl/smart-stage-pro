@@ -183,7 +183,9 @@ exports.handler = async (event) => {
         modules: Array.isArray(x.modules) ? x.modules : [], error: x.state === "failed" ? x.error : null, createdAt: x.created_at, ...s,
         downloadUrl: jpg ? await link(jpg, fileName((src && (src.filename || src.room)) || "photo", extOf(jpg))) : null });
     }
-    return reply(200, { ok: true, active: true, counter: r.data.counter, assets, runs });
+    // which finished images record which photo; the page shows one only while the existing visible list still includes it
+    const versions = (r.data.versions || []).map((v) => ({ sourceAssetId: v.source_asset_id, stagedUrl: v.staged_url }));
+    return reply(200, { ok: true, active: true, counter: r.data.counter, assets, runs, versions });
   }
 
   if (action === "gallery") {

@@ -313,6 +313,8 @@ begin
       from listing_assets la join media_assets a on a.id = la.asset_id
       where la.listing_id = p_listing and not la.hidden and a.owner_user_id = p_user and a.status = 'approved'
         and a.asset_kind in ('source_original','camera_ready')), '[]'::jsonb),
+    'versions', coalesce((select jsonb_agg(jsonb_build_object('source_asset_id',v.source_asset_id,'staged_url',v.cloudinary_staged_url) order by v.created_at, v.id)
+      from staged_images v where v.listing_id = p_listing and v.user_id = p_user and v.lineage_status = 'exact' and v.source_asset_id is not null), '[]'::jsonb),
     'runs', coalesce((select jsonb_agg(jsonb_build_object('run_id',r.id,'source_asset_id',r.source_asset_id,'state',r.state,'unchanged',r.unchanged,
         'result_key',case when r.state in ('ready','approved','kept_original') then r.result_key end,
         'thumbnail_key',case when r.state in ('ready','approved','kept_original') and r.has_thumb then r.thumb_key end,

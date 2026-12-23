@@ -3438,6 +3438,7 @@ function openSmartCorrectPreview(imageId, variant) {
   panel.appendChild(closeBtn);
 
   overlay.appendChild(panel);
+  overlay.dataset.sspDialog = '1'; // subscriber dialog: never stays on the public page after sign-out
   document.body.appendChild(overlay);
 
   // Esc to close, same as clicking the backdrop — one-shot listener so
@@ -6350,6 +6351,7 @@ async function showHeroCompare(sourceClean, size, current, proposed) {
     <div style="font-size:0.72rem;color:#555;margin:4px 0 10px;">Current ${cur.length} shots · Proposed: Vision returned ${proposed.hero_shots.length} — ${plan.recommended.length} recommended, ${plan.available.length} available, ${plan.excluded.length} excluded.</div>
     <div style="font-size:0.72rem;color:#555;margin:0 0 10px;">Detector — current: ${detLine(det.current)} · proposed: ${detLine(det.proposed)}</div>${detWarn ? `<div style="font-size:0.74rem;color:#a03030;font-weight:600;margin:0 0 10px;">${detWarn}</div>` : ''}
     ${htmlRows.join('') || '<div style="font-size:0.8rem;color:#777;">Nothing to compare.</div>'}</div>`;
+  overlay.dataset.sspDialog = '1'; // subscriber dialog: never stays on the public page after sign-out
   document.body.appendChild(overlay);
   overlay.querySelector('#hero-compare-close').onclick = () => document.body.removeChild(overlay);
   // Downloads: the whole sheet as one PNG, and the numbers behind it as JSON. Both are built in the browser from what is
@@ -6476,6 +6478,7 @@ async function showHeroDetectorCompare(sourceClean, size, left, right) {
     <div style="font-size:0.72rem;color:#555;margin:4px 0 4px;">Normalized: ${count(L)}<br>Pixels: ${count(R)}</div>
     <div style="font-size:0.72rem;color:#555;margin:0 0 10px;">Detector — normalized: ${detLine(det.normalized)} · pixels: ${detLine(det.pixels)} · magenta box = Vision's subject box</div>${warn ? `<div style="font-size:0.74rem;color:#a03030;font-weight:600;margin:0 0 10px;">${warn}</div>` : ''}
     ${htmlRows.join('') || '<div style="font-size:0.8rem;color:#777;">Nothing to compare.</div>'}</div>`;
+  overlay.dataset.sspDialog = '1'; // subscriber dialog: never stays on the public page after sign-out
   document.body.appendChild(overlay);
   overlay.querySelector('#hero-compare-close').onclick = () => document.body.removeChild(overlay);
   const bar = document.createElement('div');
@@ -6836,6 +6839,7 @@ function renderHeroShotMapUI(roomId, sourceClean, detection) {
 
   panel.appendChild(right);
   overlay.appendChild(panel);
+  overlay.dataset.sspDialog = '1'; // subscriber dialog: never stays on the public page after sign-out
   document.body.appendChild(overlay);
 
   // BUGFIX (July 2026): now that the overlay is actually in the document,
@@ -7338,6 +7342,7 @@ function openHeroShotPreview(roomId, shotId) {
 
   panel.appendChild(footer);
   overlay.appendChild(panel);
+  overlay.dataset.sspDialog = '1'; // subscriber dialog: never stays on the public page after sign-out
   document.body.appendChild(overlay);
 }
 
@@ -10481,6 +10486,7 @@ async function handleAuthEvent(event, session) {
       hideLandingPage();
       showLandingPage();
       hideAppUI();
+      clearSubscriberUI(why !== 'user' && !!_heldWork);
     }
 }
 
@@ -10804,8 +10810,29 @@ async function showMainApp(user, userRec) {
   await updateHeaderForUser(user, userRec);
   const held = _heldWork; _heldWork = null;
   showStep(held ? held.step : 'step-property');
+  restoreHeldDialogs();
   if (!held) scrubAutofilledAddress();
   if (typeof HeroSub !== 'undefined') HeroSub.recover({ quiet: true }).catch(() => {}); // Hero Shot drafts from an earlier visit
+}
+
+// Dec 22, 2026: nothing that belongs to a subscriber stays on the public landing page. Notices and account pages are
+// removed. Open dialogs are removed on Sign Out; after an idle sign-out they are only hidden, and come back for the same account.
+const SUBSCRIBER_NOTICES = '#hs-recovered, #pending-video-banner, #session-expired-banner, #dashboard-page, #pricing-page, #billing-modal, #branding-modal, #account-closed-page';
+const SUBSCRIBER_DIALOGS = '.hs-overlay, .hr-overlay, [data-ssp-dialog], #overage-modal, #smart-correct-modal, #use-as-is-modal, #hero-style-preview, #hero-busy-overlay, #listing-images-modal, #status-modal';
+function clearSubscriberUI(keepWork) {
+  if (typeof HeroSub !== 'undefined') HeroSub.clear(keepWork);
+  document.querySelectorAll(SUBSCRIBER_NOTICES).forEach(el => el.remove());
+  document.querySelectorAll(SUBSCRIBER_DIALOGS).forEach(el => {
+    if (!keepWork) { if (el._cleanup) el._cleanup(); el.remove(); }
+    else if (!el.hasAttribute('data-ssp-held')) { el.setAttribute('data-ssp-held', el.style.display); el.style.display = 'none'; }
+  });
+  document.getElementById('gs-modal')?.classList.add('hidden');
+  document.getElementById('faq-modal')?.classList.add('hidden');
+  const toast = document.getElementById('toast');
+  if (toast) { toast.textContent = ''; toast.className = ''; }
+}
+function restoreHeldDialogs() {
+  document.querySelectorAll('[data-ssp-held]').forEach(el => { el.style.display = el.getAttribute('data-ssp-held'); el.removeAttribute('data-ssp-held'); });
 }
 
 function hideAppUI() {
@@ -10933,6 +10960,7 @@ async function signOut(opts) {
   stopIdleTimer();
   hideAllAuthModals();
   hideAppUI();
+  clearSubscriberUI(keepWork);
   hideLandingPage();
   showLandingPage();
 }
@@ -17671,6 +17699,7 @@ async function refreshPendingVideoBanner() {
     const res = await fetch('/.netlify/functions/video-job?action=pending&userId=' + encodeURIComponent(user.id));
     if (!res.ok) return;
     const jobs = (await res.json()).jobs || [];
+    if (readStoredSessionDirect()?.user?.id !== user.id) return; // signed out while this was loading
     if (!jobs.length) { old?.remove(); return; }
     const job = jobs[0];
     const rendering = jobs.some(j => j.status !== 'complete');

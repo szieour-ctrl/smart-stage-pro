@@ -452,11 +452,19 @@
 
   // ═══ Persistent recovery: drafts and purchased finals come back after a refresh, a closed browser or a later sign-in ═══
   const fmtDate = (iso) => { try { return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }); } catch (e) { return ''; } };
-  let recovering = null;
+  let recovering = null, recoverEpoch = 0;
+  // Sign-out: a recovery still loading must not put its notice back, and on Sign Out the recovered drafts are dropped.
+  function clear(keepWork) {
+    recoverEpoch++; recovering = null;
+    document.getElementById('hs-recovered')?.remove();
+    if (!keepWork) { recoveredRoom.heroGroups = {}; recoveredRoom.heroDetailShots = {}; }
+  }
   function recover(opts) {
     if (recovering) return recovering;
-    recovering = (async () => {
+    const epoch = recoverEpoch;
+    const mine = recovering = (async () => {
       const r = await post('recover', {}).catch(() => null);
+      if (epoch !== recoverEpoch) return [];
       if (!r || !r.ok) { if (!(opts && opts.quiet)) root.showToast('Your Hero Shots could not be loaded right now. Nothing is lost; try again in a moment.', 'error'); return []; }
       const live = new Set(); SESSION.rooms.forEach(rm => Object.values(rm.heroGroups || {}).forEach(g => live.add(g.cropId)));
       recoveredRoom.heroGroups = {}; recoveredRoom.heroDetailShots = {};
@@ -485,8 +493,8 @@
       showRecoveredBanner();
       return Object.values(recoveredRoom.heroGroups);
     })();
-    recovering.finally(() => { recovering = null; });
-    return recovering;
+    mine.finally(() => { if (recovering === mine) recovering = null; });
+    return mine;
   }
   const resumePending = () => recover({ quiet: true });
   async function loadRecovered(g) {
@@ -659,5 +667,5 @@
     document.body.appendChild(o); render(); galleryRefresh = () => { if (!document.querySelector('.hr-overlay') && !document.getElementById('hs-cmp-ov')) { const keep = panel.querySelector('.hs-body') ? panel.querySelector('.hs-body').scrollTop : 0; render(); const b = panel.querySelector('.hs-body'); if (b) b.scrollTop = keep; } };
   }
 
-  root.HeroSub = { refresh, brandingAdvisory, openSelector, openPreview, generate, openGallery, resumePending, recover, roomFor: room, RECOVERED_ROOM, groupsOf, missingText, causeOf, STYLES, PRICING_VERSION, TERMS, post };
+  root.HeroSub = { clear, refresh, brandingAdvisory, openSelector, openPreview, generate, openGallery, resumePending, recover, roomFor: room, RECOVERED_ROOM, groupsOf, missingText, causeOf, STYLES, PRICING_VERSION, TERMS, post };
 })(window);

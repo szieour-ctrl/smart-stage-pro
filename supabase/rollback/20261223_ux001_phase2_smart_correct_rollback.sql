@@ -6,7 +6,7 @@ drop function if exists staged_register_source(uuid, uuid, uuid);
 drop function if exists listing_asset_attach_original(uuid, uuid, text);
 drop function if exists listing_asset_relabel(uuid, uuid, uuid, text, text, text);
 drop function if exists sc_run_decide(uuid, uuid, text);
-drop function if exists sc_run_complete(uuid, boolean, text, text, bigint, integer, integer, jsonb, boolean, boolean, boolean, integer);
+drop function if exists sc_run_complete(uuid, boolean, text, text, bigint, integer, integer, jsonb, boolean, boolean, boolean, boolean, integer);
 drop function if exists sc_run_get(uuid);
 drop function if exists sc_runs_create(uuid, uuid, uuid[], text, boolean, integer);
 drop function if exists sc_quote(uuid, integer);

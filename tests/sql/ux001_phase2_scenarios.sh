@@ -38,7 +38,7 @@ create(){ q "select sc_runs_create('${U:-$UA}','${L:-$LA}','$(arr "$@")'::uuid[]
 runid(){ echo "$1" | j "d['runs'][${2:-0}]['runId']"; }
 newsha(){ cat /proc/sys/kernel/random/uuid | sha256sum | cut -c1-64; }
 complete(){ # run [sha] [ok] [report]
-  q "select sc_run_complete('$1',${3:-true},null,'${2:-$(newsha)}',500,4000,3000,'${4:-{\}}'::jsonb,true,true,${CAN:-true},0)"; }
+  q "select sc_run_complete('$1',${3:-true},null,'${2:-$(newsha)}',500,4000,3000,'${4:-{\}}'::jsonb,true,true,false,${CAN:-true},0)"; }
 bal(){ q "select balance_after from credit_ledger where user_id='$UA' order by created_at desc,id desc limit 1"; }
 tot(){ q "select total_corrections||' '||credits_charged from smart_correct_usage where user_id='$UA'"; }
 rows(){ q "select count(*) from credit_ledger where user_id='$UA' and type='usage'"; }

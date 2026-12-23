@@ -22,7 +22,7 @@ function stagedFramesFrom(rows, cleanReadyIds, opts) {
 }
 // Saved Camera Ready photographs: signed, private, never altered, so no AB 723 overlay and no re-upload. `signedByAsset` maps asset id -> signed urls.
 function inventoryFramesFrom(assets, signedByAsset) {
-  return (Array.isArray(assets) ? assets : []).filter(a => a && (a.kind === "camera_ready" || a.kind === "source_original")).map((a) => {
+  return (Array.isArray(assets) ? assets : []).filter(a => a && a.kind === "camera_ready" && a.role !== "reference").map((a) => {
     const s = (signedByAsset && signedByAsset[a.asset_id]) || {};
     return { id: a.asset_id, source: "inventory", assetId: a.asset_id, nativeVerticalReady: true, imageUrl: s.processingUrl || s.nativeUrl || null,
       thumbUrl: s.thumbUrl || null, roomType: a.room || null, sourceLabel: "Camera Ready", treatment: "camera_ready", classificationVerified: true,

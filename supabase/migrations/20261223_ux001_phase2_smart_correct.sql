@@ -16,6 +16,8 @@ create table if not exists smart_correct_runs (
   result_key      text not null,
   processing_key  text not null,           -- working copy and thumbnail, written only if the engine needed to make one
   thumb_key       text not null,
+  download_key    text not null,           -- full-size JPG, written only when the upload (and so the result) is PNG or WEBP
+  has_download    boolean not null default false,
   has_processing  boolean not null default false,
   has_thumb       boolean not null default false,
   result_sha256   text,
@@ -81,7 +83,7 @@ end $$;
 create or replace function sc_runs_create(p_user uuid, p_listing uuid, p_sources uuid[], p_request_key text,
                                           p_can_spend boolean, p_opening_balance integer)
 returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
-declare v_gate text; v_ids uuid[]; v_new uuid[]; s uuid; q record; v_inflight int; v_bal int; v_owed int; v_run uuid; pfx text;
+declare v_gate text; v_ext text; v_ids uuid[]; v_new uuid[]; s uuid; q record; v_inflight int; v_bal int; v_owed int; v_run uuid; pfx text;
 begin
   -- the same ledger lock the other server-side charge paths take, so balances are read one request at a time
   perform pg_advisory_xact_lock(hashtext('hero:' || p_user::text));
@@ -116,8 +118,10 @@ begin
     pfx := 'private-inventory/' || p_user::text || '/smart-correct/';
     foreach s in array v_new loop
       v_run := gen_random_uuid();
-      insert into smart_correct_runs(id, user_id, listing_id, source_asset_id, request_key, result_key, processing_key, thumb_key)
-      values (v_run, p_user, p_listing, s, p_request_key, pfx || v_run || '/result.jpg', pfx || v_run || '/proc.jpg', pfx || v_run || '/thumb.jpg');
+      -- the engine writes the same format it reads
+      select coalesce(substring(lower(s3_key) from '\.(png|webp)$'), 'jpg') into v_ext from media_assets where id = s;
+      insert into smart_correct_runs(id, user_id, listing_id, source_asset_id, request_key, result_key, processing_key, thumb_key, download_key)
+      values (v_run, p_user, p_listing, s, p_request_key, pfx || v_run || '/result.' || v_ext, pfx || v_run || '/proc.jpg', pfx || v_run || '/thumb.jpg', pfx || v_run || '/download.jpg');
     end loop;
   end if;
 
@@ -125,7 +129,7 @@ begin
     select jsonb_agg(jsonb_build_object('runId',r.id,'sourceAssetId',r.source_asset_id,'state',r.state,
              'dispatch', r.source_asset_id = any(coalesce(v_new,'{}')) and r.state = 'running',
              'sourceKey',a.s3_key,'sourceBytes',a.byte_size,'filename',a.orig_filename,
-             'resultKey',r.result_key,'processingKey',r.processing_key,'thumbKey',r.thumb_key))
+             'resultKey',r.result_key,'processingKey',r.processing_key,'thumbKey',r.thumb_key,'downloadKey',r.download_key))
     from smart_correct_runs r join media_assets a on a.id = r.source_asset_id
     where r.user_id = p_user and r.listing_id = p_listing and r.source_asset_id = any(v_ids)
       and (r.state = 'running' or r.request_key = p_request_key)), '[]'::jsonb));
@@ -134,13 +138,13 @@ end $$;
 create or replace function sc_run_get(p_run uuid) returns jsonb
 language sql stable security definer set search_path = public, pg_temp as $$
   select coalesce((select jsonb_build_object('ok',true,'userId',r.user_id,'listingId',r.listing_id,'state',r.state,
-      'resultKey',r.result_key,'processingKey',r.processing_key,'thumbKey',r.thumb_key,'sourceSha',a.content_sha256)
+      'resultKey',r.result_key,'processingKey',r.processing_key,'thumbKey',r.thumb_key,'downloadKey',r.download_key,'sourceSha',a.content_sha256)
     from smart_correct_runs r join media_assets a on a.id = r.source_asset_id where r.id = p_run), jsonb_build_object('ok',false,'error','NOT_FOUND'));
 $$;
 
 -- ---------------------------------------------------------------- record the outcome: counted exactly once, only for a saved result
 create or replace function sc_run_complete(p_run uuid, p_ok boolean, p_error text, p_sha text, p_bytes bigint, p_width integer, p_height integer,
-    p_report jsonb, p_has_processing boolean, p_has_thumb boolean, p_can_spend boolean, p_opening_balance integer)
+    p_report jsonb, p_has_processing boolean, p_has_thumb boolean, p_has_download boolean, p_can_spend boolean, p_opening_balance integer)
 returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
 declare r smart_correct_runs%rowtype; v_user uuid; v_src_sha text; v_prev timestamptz; inc record; v_short int; v_want int := 0; v_bal int; v_report jsonb;
 begin
@@ -186,7 +190,7 @@ begin
   end if;
 
   update smart_correct_runs set state='ready', completed_at=now(), result_sha256=p_sha, result_bytes=p_bytes, width=p_width, height=p_height,
-    has_processing=coalesce(p_has_processing,false), has_thumb=coalesce(p_has_thumb,false), engine_report=v_report, images_charged=v_want,
+    has_processing=coalesce(p_has_processing,false), has_thumb=coalesce(p_has_thumb,false), has_download=coalesce(p_has_download,false), engine_report=v_report, images_charged=v_want,
     unchanged = (p_sha = v_src_sha) or coalesce(v_report->'modulesApplied' ? 'needs_manual_review', false)
   where id = r.id;
   return jsonb_build_object('ok',true,'duplicate',false,'state','ready','charged',v_want,'total',inc.total_corrections);
@@ -313,6 +317,7 @@ begin
         'result_key',case when r.state in ('ready','approved','kept_original') then r.result_key end,
         'thumbnail_key',case when r.state in ('ready','approved','kept_original') and r.has_thumb then r.thumb_key end,
         'processing_key',case when r.state in ('ready','approved','kept_original') and r.has_processing then r.processing_key end,
+        'download_key',case when r.state in ('ready','approved','kept_original') and r.has_download then r.download_key end,
         'result_asset_id',r.result_asset_id,'modules',r.engine_report->'modulesApplied','error',r.error,'images_charged',r.images_charged,
         'created_at',r.created_at) order by r.created_at, r.id)
       from smart_correct_runs r where r.user_id = p_user and r.listing_id = p_listing), '[]'::jsonb));

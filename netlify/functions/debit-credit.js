@@ -285,3 +285,5 @@ exports.handler = async (event) => {
   }
 };
 exports.spendAccess = spendAccess;
+// The balance of an account that has no ledger row yet (only a legacy active subscriber can be in that state).
+exports.openingBalance = (u) => (u && u.subscription_status === 'active' ? (TIER_ALLOCATION[u.role] ?? 50) : 0);

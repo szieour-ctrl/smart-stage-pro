@@ -988,6 +988,11 @@ async function addImage(projectId, imageData, userId, ab723Prompt, env) {
         const stagedImageId = imgResult.data?.[0]?.id || null;
         // GAP-001: record which saved Camera Ready photo this Hero Shot came from. By id when the save has finished, otherwise by file hash
         // (kept as 'pending' and completed the moment that photo is registered). The database verifies owner, Hero row and listing. Never blocks the save.
+        // UX-001 Phase 2: a staged or enhanced final made from a picked library photo records that photo (verified server-side; only ever fills an empty value).
+        if (stagedImageId && !imageData.isHeroShot && imageData.sourceAssetId) {
+          try { await supabase("POST", "rpc/staged_register_source", { p_user: userId, p_staged: stagedImageId, p_asset: imageData.sourceAssetId }); }
+          catch (e) { console.warn("staged source not recorded:", e.message); }
+        }
         if (stagedImageId && imageData.isHeroShot && (imageData.sourceAssetId || imageData.sourceSha256)) {
           try {
             let hr = imageData.sourceAssetId ? await supabase("POST", "rpc/hero_register_source", { p_user: userId, p_staged: stagedImageId, p_asset: imageData.sourceAssetId }) : null;

@@ -348,3 +348,10 @@
 
 [functions."validate-hero-shot"]
   timeout = 30
+
+# UX-001 Phase 2: the engine's report is verified by reading the saved result, which needs more than the default for large photographs.
+[functions."smart-correct-report"]
+  timeout = 26
+
+[functions."smart-correct-run"]
+  timeout = 26

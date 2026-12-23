@@ -5813,6 +5813,7 @@ async function attachFinalToProject(finalBase64, room, orig, enhId) {
             stagedUrl: sig.publicUrl,
             thumbnailUrl,
             fileName: orig?.name || '',
+            sourceAssetId: orig?.savedAssetId || null,   // UX-001 Phase 2: verified server-side
           }
         })
       });

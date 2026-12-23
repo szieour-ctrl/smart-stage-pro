@@ -64,7 +64,8 @@ const PROTECTED = ["project-manage", "marketing-manage", "upload-original", "upl
   "extract-staging-dna", "stage-vacant-prompt", "stage-replicate", "stage-image-start", "stage-image", "remove-objects",
   "generate-staging-prompt", "exterior-enhancement-prompt", "validate-hero-shot", "detect-hero-shots", "group-spatial-read",
   "smart-correct-batch-dispatch", "generate-sbs", "ab723-composite", "crop-and-upscale-image", "property-search",
-  "haiku-planner-test", "zillow-scan-test", "upload-clean-copy", "save-staged-image", "backfill-listings"];
+  "upload-clean-copy"];
+const RETIRED = ["haiku-planner-test", "zillow-scan-test", "save-staged-image", "backfill-listings"];   // released separately: 403 for everyone but administrators
 const INTERNAL = ["autoSelect-background", "declutter-prompt-background", "group-spatial-read-background", "reel-plan-background"];
 
 test("no token, or a bad token, is refused everywhere with no side effects", async () => {
@@ -74,6 +75,13 @@ test("no token, or a bad token, is refused everywhere with no side effects", asy
     const r = await fn(n)(ev({ token: "nonsense" }), {});
     assert.strictEqual(r.statusCode, 401, n);
     assert.ok(calls.every((c) => c.method === "GET"), n);
+  }
+});
+
+test("retired tools refuse callers without an administrator token, with no side effects", async () => {
+  for (const n of RETIRED) {
+    await refused(n, ev({ body: { userId: "owner-1" }, query: { action: "create" } }), 403);
+    assert.strictEqual((await fn(n)(ev({ token: "nonsense" }), {})).statusCode, 403, n);
   }
 });
 

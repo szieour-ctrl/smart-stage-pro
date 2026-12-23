@@ -135,3 +135,13 @@ test("a failed ownership lookup refuses the request", async () => {
   const wrapped = guard.protect(async () => ({ statusCode: 200 }), { check: async () => { throw new Error("db down"); } });
   assert.strictEqual((await wrapped(ev({ token: "t-owner" }), {})).statusCode, 503);
 });
+
+test("every protected endpoint lets the owner (or the admin, for admin tools) past the gate", async () => {
+  const body = { userId: "owner-1", projectId: "proj-1", listingId: "list-1" };
+  for (const n of PROTECTED) {
+    const admin = ["haiku-planner-test", "zillow-scan-test"].includes(n);
+    const r = await fn(n)(ev({ token: admin ? "t-admin" : "t-owner", body: admin ? {} : body }), {});
+    const code = (() => { try { return JSON.parse(r.body).code; } catch { return null; } })();
+    assert.ok(![401, 503].includes(r.statusCode) && code !== "FORBIDDEN", `${n} -> ${r.statusCode} ${r.body}`);
+  }
+});

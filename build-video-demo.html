@@ -4487,6 +4487,7 @@ if (narrationCostYesEl) narrationCostYesEl.textContent = `Free the first time, $
 setNarrationPreference(true);
 goToStep(1);
 resumePendingVideo();
+if (urlParams.get("reels") === "1" && urlParams.get("start") === "reel") enterReelMode(); // UX-001: "Create a Spotlight Reel"
 
 if (!REAL_LISTING_ID || !REAL_USER_ID) {
   document.querySelector(".stage").insertAdjacentHTML("afterbegin",

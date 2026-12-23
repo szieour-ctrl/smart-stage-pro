@@ -7,6 +7,7 @@
   'use strict';
   let barText = '';
   let marketing = false, reels = [], category = 'all', brandWatch = null, badgeWatch = null;
+  let usage = {}, waiting = [], made = { rendering: [], completed: [] }, intent = null, intentWatch = null;
   const extras = {}; // listing id -> saved photos and video work, read once per visit
   let sizeWatch = null, toolWatch = null, tool = null;
   const images = {}; // listing id -> published images, read once per visit
@@ -21,9 +22,11 @@
   const statusOf = l => LISTING_STATUS_META[l.status] ? l.status : 'active';
   const pill = l => `${l.hidden ? '<span class="ux-pill ux-s-archived">Archived</span> ' : ''}<span class="ux-pill ux-s-${statusOf(l)}">${LISTING_STATUS_META[statusOf(l)].label}</span>`;
   const byUpdated = (a, b) => new Date(b.lastStaged || b.createdAt || 0) - new Date(a.lastStaged || a.createdAt || 0);
+  const photosOf = l => { const s = (l.thumbnails || []).filter(x => x.stagedUrl); return s.length ? s : (l.cameraPhotos || []); };
+  const imageLine = l => !l.imageCount && l.cameraCount ? count(l.cameraCount, 'Camera Ready photo') : count(l.imageCount, 'staged image set');
   const thumb = l => {
-    const t = (l.thumbnails || []).find(x => x.stagedUrl);
-    return t ? `<img src="${esc(t.thumbnailUrl || t.stagedUrl)}" alt="" loading="lazy">` : '<span class="ux-empty-photo">No staged images yet</span>';
+    const t = photosOf(l)[0];
+    return t ? `<img src="${esc(t.thumbnailUrl || t.stagedUrl)}" alt="" loading="lazy">` : '<span class="ux-empty-photo">No photos yet</span>';
   };
   const icon = d => `<svg class="ux-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
   const ICON = {
@@ -107,6 +110,7 @@
     if (brandWatch) { brandWatch.disconnect(); brandWatch = null; }
     if (badgeWatch) { badgeWatch.disconnect(); badgeWatch = null; }
     Object.keys(extras).forEach(k => delete extras[k]); marketing = false; reels = []; category = 'all';
+    usage = {}; waiting = []; made = { rendering: [], completed: [] }; endIntent();
     document.body.style.removeProperty('--ux-strong'); document.body.style.removeProperty('--ux-accent');
     Object.keys(images).forEach(k => delete images[k]);
     ['ux-nav', 'ux-account', 'ux-page', 'ux-context', 'ux-tool-notices'].forEach(id => $(id)?.remove());
@@ -122,8 +126,9 @@
     nav.id = 'ux-nav'; nav.className = 'ux-nav'; nav.setAttribute('aria-label', 'Main');
     nav.innerHTML = `
       <button type="button" class="ux-navlink btn-ghost" data-go="dashboard">Dashboard</button>
-      <button type="button" class="ux-navlink btn-ghost" data-go="listings">My Listings</button>
-      <a id="ux-nav-marketing" class="ux-navlink btn-ghost" href="/agent-marketing.html" target="_blank" rel="noopener" hidden>Agent Marketing</a>
+      <button type="button" class="ux-navlink btn-ghost" data-go="listings"><span class="ux-wordy">My </span>Listings</button>
+      <button type="button" class="ux-navlink btn-ghost" data-go="studio">Videos &amp; Reels</button>
+      <a id="ux-nav-marketing" class="ux-navlink btn-ghost" href="/agent-marketing.html" target="_blank" rel="noopener" hidden><span class="ux-wordy">Agent </span>Marketing</a>
       <a class="ux-navlink btn-ghost" href="/gallery.html" target="_blank" rel="noopener">Gallery</a>`;
     const acct = document.createElement('details');
     acct.id = 'ux-account'; acct.className = 'ux-menu ux-account';
@@ -186,7 +191,7 @@
     $('ux-tool-notices')?.remove();
     if (next !== 'workspace' || currentId !== id) category = 'all';
     view = next; currentId = id || null; tool = null;
-    stopToolWatch(); closeLightbox(); closePicker();
+    stopToolWatch(); closeLightbox(); closePicker(); endIntent();
     $('app-container').classList.add('hidden');
     $('ux-context')?.remove();
     $('dashboard-page')?.remove();
@@ -201,14 +206,14 @@
     try {
       const token = readStoredSessionDirect()?.access_token;
       if (!token) throw new Error('Your session expired. Please sign in again.');
-      const res = await fetch('/.netlify/functions/get-user-listings', { headers: { 'Authorization': 'Bearer ' + token } });
+      const res = await fetch('/.netlify/functions/get-user-listings?include=media', { headers: { 'Authorization': 'Bearer ' + token } });
       if (!res.ok) throw new Error('Your listings could not be loaded.');
       const data = await res.json();
       if (owner !== forUser) return; // signed out or switched account while loading
       _dashboardData = data; loadError = '';
       Object.keys(images).forEach(k => delete images[k]);
       Object.keys(extras).forEach(k => delete extras[k]);
-      loadReels(token, owner);
+      loadReels(token, owner); loadUsage(token, owner); loadWork(token, owner);
     } catch (e) {
       if (owner === forUser) loadError = e.message || 'Your listings could not be loaded.';
     } finally { loading = false; }
@@ -228,6 +233,7 @@
     }
     if (view === 'listings') renderListings(el);
     else if (view === 'workspace') renderWorkspace(el);
+    else if (view === 'studio') renderStudio(el);
     else renderDashboardView(el);
     adoptNotices();
     if (focused) $('ux-compliance')?.focus({ preventScroll: true });
@@ -244,6 +250,138 @@
       if ($('ux-page')) render();
     } catch (e) { /* a reminder only */ }
   }
+  // Plan usage, read from the same records the video builder and Reel step use. Nothing is counted here.
+  async function getJson(url, token) {
+    try { const res = await fetch(url, { headers: { 'Authorization': 'Bearer ' + token } }); return res.ok ? await res.json() : null; }
+    catch (e) { return null; }
+  }
+  async function loadUsage(token, owner) {
+    const [video, reel] = await Promise.all([
+      getJson('/.netlify/functions/video-job?action=balance&userId=' + encodeURIComponent(owner), token),
+      getJson('/.netlify/functions/reel-quota', token),
+    ]);
+    if (owner !== forUser) return;
+    usage = { video, reel };
+    if ($('ux-page')) render();
+  }
+  async function loadWork(token, owner) {
+    const [pending, list] = await Promise.all([
+      getJson('/.netlify/functions/video-job?action=pending&userId=' + encodeURIComponent(owner), token),
+      getJson('/.netlify/functions/production-list', token),
+    ]);
+    if (owner !== forUser) return;
+    waiting = (pending && pending.jobs) || [];
+    made = { rendering: (list && list.rendering) || [], completed: (list && list.completed) || [] };
+    if ($('ux-page')) render();
+  }
+
+  // What is left of the included Videos and Reels, and what a Video costs, as the server applies it today.
+  function allowance(kind) {
+    const u = usage[kind];
+    if (!u) return null;
+    const used = kind === 'video' ? u.videoQuotaUsed : u.used, limit = kind === 'video' ? u.videoQuotaLimit : u.limit;
+    if (typeof used !== 'number' || typeof limit !== 'number') return null;
+    const status = kind === 'video' ? u.planStatus : u.plan;
+    const lifetime = status === 'trial' || status === 'package';
+    const left = Math.max(0, limit - used);
+    const note = kind === 'video'
+      ? (lifetime ? (left ? 'Included video is free to download' : '1 Image each at first download') : '1 Image each at first download')
+      : (left ? (u.shared ? 'Shared by your team, counted at download' : 'Counted at download') : 'Now 1 Image each at download');
+    return { left, limit, used, note, period: lifetime ? '' : ' this month' };
+  }
+  function usageStat(kind, label) {
+    const a = allowance(kind);
+    return `<div><dt>${label}</dt><dd>${a ? `<b>${a.left}</b> <span>of ${a.limit} left${a.period}</span><small>${a.note}</small>` : '—'}</dd></div>`;
+  }
+
+  // ── Videos & Reels workspace: every video and Reel belongs to a property ──
+  const STALE = 2 * 3600 * 1000;
+  function videoJobRow(j) {
+    const stale = j.status !== 'complete' && Date.now() - new Date(j.created_at) > STALE;
+    return { kind: 'Video', listingId: j.listing_id, address: j.address, date: j.created_at,
+      state: j.status === 'complete' ? 'Ready to download' : stale ? 'Did not finish' : 'Rendering' };
+  }
+  function productions(listingId) {
+    const videos = waiting.map(videoJobRow);
+    const all = {
+      progress: videos.filter(v => v.state !== 'Ready to download')
+        .concat(made.rendering.map(r => ({ kind: 'Spotlight Reel', listingId: r.listingId, address: r.address, date: r.date, state: 'Rendering' }))),
+      ready: videos.filter(v => v.state === 'Ready to download')
+        .concat(reels.map(r => ({ kind: 'Spotlight Reel', listingId: r.listingId, address: r.address, date: r.createdAt, state: 'Ready to download' }))),
+      done: made.completed.map(c => ({ kind: c.kind === 'reel' ? 'Spotlight Reel' : 'Video', listingId: c.listingId, address: c.address, date: c.date, state: 'Downloaded', complianceUrl: c.complianceUrl })),
+    };
+    if (listingId) Object.keys(all).forEach(k => { all[k] = all[k].filter(x => x.listingId === listingId); });
+    return all;
+  }
+  function productionRow(p, withAddress) {
+    const l = find(p.listingId), page = p.complianceUrl || (l && l.complianceUrl);
+    const act = p.state === 'Downloaded'
+      ? (page ? `<a class="ux-btn" href="${esc(page)}" target="_blank" rel="noopener">Compliance Page</a>` : '')
+      : (l ? `<button type="button" class="ux-btn ux-btn-primary" data-act="video" data-id="${l.id}">${p.state === 'Ready to download' ? 'Review and download' : 'Open'}</button>` : '');
+    return `<li><span class="ux-prod-img">${l ? thumb(l) : ''}</span>
+      <span class="ux-prod-what"><b>${withAddress ? esc(p.address || (l && l.address) || 'Property') : p.kind}</b><span class="ux-muted">${withAddress ? p.kind + ', ' : ''}${p.state.toLowerCase()}${p.date ? ', ' + fmt(p.date) : ''}</span></span>
+      <span class="ux-prod-act">${l && withAddress ? `<button type="button" class="ux-btn" data-act="open" data-id="${l.id}">Open property</button>` : ''}${act}</span></li>`;
+  }
+  const productionList = (title, items, empty, withAddress = true) => `<section class="ux-prod" aria-label="${title}"><h2 class="ux-h2">${title} <span class="ux-muted">${items.length}</span></h2>
+    ${items.length ? `<ul class="ux-panel">${items.map(p => productionRow(p, withAddress)).join('')}</ul>` : `<p class="ux-panel ux-note">${empty}</p>`}</section>`;
+
+  const videoStarts = () => `<button type="button" class="ux-btn ux-btn-primary" data-act="pick-video">Existing Property</button><button type="button" class="ux-btn" data-act="new-video">New Address</button>`;
+
+  function renderStudio(el) {
+    const p = productions();
+    const line = [['video', 'Videos'], ['reel', 'Spotlight Reels']].map(([k, t]) => { const a = allowance(k); return a ? `<span><b>${t}:</b> ${a.left} of ${a.limit} left${a.period}. ${a.note}.</span>` : ''; }).join('');
+    el.innerHTML = `
+      <div class="ux-head"><h1 class="ux-title">Videos &amp; Reels</h1><div class="ux-starts">${videoStarts()}</div></div>
+      ${line ? `<div class="ux-sub ux-usageline">${line}</div>` : ''}
+      <div class="ux-prods">
+        <div>${productionList('Ready to download', p.ready, 'Nothing is waiting to be downloaded.')}
+          ${productionList('In progress', p.progress, 'No video or Reel is rendering.')}</div>
+        ${productionList('Completed', p.done, 'Downloaded videos and Reels are listed here.')}
+      </div>`;
+  }
+
+  // The video and Reel builder is the existing page; this opens it for one property with both formats available.
+  function openBuilder(l, start) {
+    const user = readStoredSessionDirect()?.user;
+    const q = new URLSearchParams({ listingId: l.id, userId: user?.id || '', projectId: l.projectId || '', reels: '1' });
+    if (start === 'reel') q.set('start', 'reel');
+    window.open('/build-video-demo.html?' + q.toString(), '_blank');
+  }
+
+  // New Address under Videos & Reels: the normal property search and project creation, then straight to the builder.
+  function endIntent() {
+    intent = null;
+    if (intentWatch) { intentWatch.disconnect(); intentWatch = null; }
+    $('ux-intent')?.remove();
+    document.body.classList.remove('ux-intent-video', 'ux-intent-ready');
+  }
+  function drawIntent() {
+    const box = $('ux-intent');
+    if (!box) return;
+    const ready = !!(SESSION.listingId && SESSION.projectAddress);
+    document.body.classList.toggle('ux-intent-ready', ready);
+    const html = ready
+      ? `<div><b>${esc(SESSION.projectAddress)}</b><span class="ux-muted">Property saved. Add your Camera Ready photos in the next screen. No staging needed.</span></div>
+         <div class="ux-starts"><button type="button" class="ux-btn ux-btn-primary" data-act="intent-video">Create a Video</button><button type="button" class="ux-btn" data-act="intent-reel">Create a Spotlight Reel</button></div>`
+      : `<div><b>New address for Videos &amp; Reels</b><span class="ux-muted">Search for the property. You will add photos and create the video next.</span></div>
+         <div class="ux-starts"><button type="button" class="ux-btn" data-act="intent-cancel">Cancel</button></div>`;
+    if (box.dataset.state !== html) { box.dataset.state = html; box.innerHTML = html; }
+  }
+  function startVideoAddress() {
+    if (!startNew('')) return;
+    intent = 'video';
+    document.body.classList.add('ux-intent-video');
+    const toggle = $('prospecting-toggle');
+    if (toggle && toggle.checked) toggle.click(); // prospecting has no listing to attach a video to
+    const box = document.createElement('div');
+    box.id = 'ux-intent'; box.className = 'ux-panel ux-resume ux-intent';
+    box.addEventListener('click', onClick);
+    $('app-container').prepend(box);
+    drawIntent();
+    intentWatch = new MutationObserver(drawIntent);
+    intentWatch.observe($('project-card-content'), { childList: true, subtree: true });
+  }
+
   const reelNotice = r => `<div class="ux-panel ux-resume"><div>Your Spotlight Reel for ${esc(r.address || 'a listing')} is ready and not downloaded yet</div>
     <button type="button" class="ux-btn" data-act="video" data-id="${r.listingId}">Open Videos &amp; Reels</button></div>`;
   const resumeStrip = () => hasWork() ? `<div class="ux-panel ux-resume"><div><b>Work open in this tab</b> <span class="ux-muted">${esc(SESSION.projectAddress || 'Photos not yet tied to a property')}</span></div>
@@ -270,23 +408,29 @@
       ${brandLine()}
       ${resumeStrip()}
       <div class="ux-dos${marketing ? '' : ' ux-two'}">
-        ${card('stage', 'Stage a property', 'Pick up a property, or start a new address.', `<div class="ux-do-go"><button type="button" class="ux-btn ux-btn-primary" data-act="pick-stage">Continue Staging</button><button type="button" class="ux-btn ux-btn-link" data-act="new">New address</button></div>`)}
-        ${card('video', 'Videos &amp; Reels', 'Made from one property’s photos.', `<div class="ux-do-go"><button type="button" class="ux-btn ux-btn-primary" data-act="pick-video">Choose a property</button></div>`)}
+        ${card('stage', 'Stage a Property', 'Pick up a property, or start a new one.', `<div class="ux-do-go"><button type="button" class="ux-btn ux-btn-primary" data-act="pick-stage">Continue Staging</button><button type="button" class="ux-btn" data-act="new">New Address</button></div>`)}
+        ${card('video', 'Videos &amp; Reels', 'From staged or Camera Ready photos.', `<div class="ux-do-go">${videoStarts()}</div>`)}
         ${marketing ? card('market', 'Agent Marketing', 'Your own brand content, not tied to a listing.', `<div class="ux-do-go"><a class="ux-btn ux-btn-primary" href="/agent-marketing.html" target="_blank" rel="noopener">Open Agent Marketing</a></div>`) : ''}
       </div>
       <section class="ux-waiting" aria-label="Waiting for you"><h2 class="ux-h2">Waiting for you</h2><div id="ux-notices" class="ux-notices">${reels.map(reelNotice).join('')}</div></section>
-      <dl class="ux-panel ux-stats">
-        <div><dt>Images available</dt><dd><b>${esc(s.creditsRemaining ?? '—')}</b></dd></div>
-        <div class="ux-wide"><dt>Listings</dt><dd><b>${s.totalListings || 0}</b> ${byStatus.map(([k, n]) => `<button type="button" class="ux-chiplink" data-act="status" data-status="${k}">${n} ${LISTING_STATUS_META[k].label.toLowerCase()}</button>`).join('')}</dd></div>
-        <div><dt>Staged image sets</dt><dd><b>${s.totalImageSets || 0}</b></dd></div>
-        <div><dt>Smart Correct</dt><dd id="ux-smart">${esc(smartText() || '—')}</dd></div>
-        <div><dt>${['package', 'trial'].includes(sub) ? 'Plan' : 'Subscription'}</dt><dd>${esc(plan)} ${subscriptionStatusChip()} <button type="button" class="ux-chiplink" data-act="billing">Manage billing</button></dd></div>
-      </dl>
-      <h2 class="ux-h2">Recently updated <button type="button" class="ux-btn ux-btn-link" data-act="all">All listings</button></h2>
+      <section class="ux-panel ux-usage" aria-label="Your plan and usage">
+        <dl class="ux-stats">
+          <div><dt>Available Images</dt><dd><b>${esc(s.creditsRemaining ?? '—')}</b></dd></div>
+          <div><dt>Smart Correct</dt><dd id="ux-smart">${esc(smartText() || '—')}</dd></div>
+          ${usageStat('video', 'Included Videos')}
+          ${usageStat('reel', 'Included Spotlight Reels')}
+        </dl>
+        <dl class="ux-stats ux-stats-two">
+          <div class="ux-wide"><dt>Listings</dt><dd><b>${live.length}</b> ${byStatus.map(([k, n]) => `<button type="button" class="ux-chiplink" data-act="status" data-status="${k}">${n} ${LISTING_STATUS_META[k].label.toLowerCase()}</button>`).join('')}</dd></div>
+          <div><dt>Staged image sets</dt><dd><b>${s.totalImageSets || 0}</b></dd></div>
+          <div class="ux-sub-stat"><dt>${['package', 'trial'].includes(sub) ? 'Plan' : 'Subscription'}</dt><dd>${esc(plan)} ${subscriptionStatusChip()} <button type="button" class="ux-chiplink" data-act="billing">Manage billing</button></dd></div>
+        </dl>
+      </section>
+      <h2 class="ux-h2">Recently updated <button type="button" class="ux-btn ux-btn-small" data-act="all">All listings</button></h2>
       ${recent.length ? `<div class="ux-tiles">${recent.map(l => `
         <button type="button" class="ux-tile" data-act="open" data-id="${l.id}"><span class="ux-tile-img">${thumb(l)}</span>
-          <span class="ux-tile-body"><b title="${esc(l.address)}">${esc(l.address)}</b><span>${pill(l)} ${count(l.imageCount, 'image set')}</span></span></button>`).join('')}</div>`
-        : '<div class="ux-panel ux-note">No listings yet. Choose New address to search for your first property.</div>'}`;
+          <span class="ux-tile-body"><b title="${esc(l.address)}">${esc(l.address)}</b><span>${pill(l)} ${l.imageCount || !l.cameraCount ? count(l.imageCount, 'image set') : count(l.cameraCount, 'photo')}</span></span></button>`).join('')}</div>`
+        : '<div class="ux-panel ux-note">No listings yet. Choose New Address to search for your first property.</div>'}`;
   }
 
   // ── Property picker: one step from the Dashboard into a property's staging or video work ──
@@ -301,14 +445,14 @@
       <div class="ux-picker-head"><h2>${esc(title)}</h2><button type="button" class="ux-btn" data-pick="close">Close</button></div>
       <input class="ux-field" type="search" placeholder="Type an address" aria-label="Search your properties" autocomplete="off">
       <div class="ux-picker-list"></div>
-      <div class="ux-picker-foot">${mode === 'video' ? '<span class="ux-muted">A property appears here once it has photos.</span>'
+      <div class="ux-picker-foot">${mode === 'video' ? '<span class="ux-muted">A property appears here once it has photos or a video.</span>'
         : '<button type="button" class="ux-btn" data-pick="new">Search a new address</button>'}</div></div>`;
     const input = box.querySelector('input'), list = box.querySelector('.ux-picker-list');
     const draw = () => {
       const q = input.value.trim().toLowerCase();
       const rows = listings().filter(l => !l.hidden && l.address.toLowerCase().includes(q)).sort(byUpdated);
       list.innerHTML = rows.length ? rows.map(l => `<button type="button" class="ux-pick" data-pick="${l.id}"><span class="ux-pick-img">${thumb(l)}</span>
-        <span><b>${esc(l.address)}</b><span class="ux-muted">${count(l.imageCount, 'image set')} · ${fmt(l.lastStaged || l.createdAt)}</span></span>${pill(l)}</button>`).join('')
+        <span><b>${esc(l.address)}</b><span class="ux-muted">${imageLine(l)} · ${fmt(l.lastStaged || l.createdAt)}</span></span>${pill(l)}</button>`).join('')
         : '<p class="ux-note">None of your properties match.</p>';
     };
     const close = () => { box.remove(); if (back && back.focus) back.focus(); };
@@ -321,7 +465,7 @@
       box.remove();
       if (what === 'new') return startNew(typed);
       const l = find(what);
-      if (mode === 'video') openVideoBuilderFor(l.id, l.projectId || ''); else openProject(l, 'auto', 'staging');
+      if (mode === 'video') openBuilder(l); else openProject(l, 'auto', 'staging');
     });
     box.addEventListener('keydown', e => {
       if (e.key === 'Escape') { e.stopPropagation(); close(); }
@@ -338,12 +482,13 @@
   }
 
   function startNew(typed) {
-    if (!replaceWork()) return;
-    resetSession(); resetBar(); showTool('step-property');
+    if (!replaceWork()) return false;
+    endIntent(); resetSession(); resetBar(); showTool('step-property');
     const field = $('addr-input');
-    if (!field) return;
+    if (!field) return true;
     if (typed) { field.value = typed; field.dispatchEvent(new Event('input', { bubbles: true })); }
     field.focus();
+    return true;
   }
 
   // ── My Listings: same search, status, tier, archive and sort rules as before ──
@@ -366,7 +511,7 @@
     const focus = document.activeElement?.id === 'ux-search';
     const hasTiers = listings().some(l => l.tier === 'team' || l.tier === 'brokerage');
     el.innerHTML = `
-      <div class="ux-head"><h1 class="ux-title">My Listings</h1><button type="button" class="ux-btn ux-btn-gold" data-act="new">New listing</button></div>
+      <div class="ux-head"><h1 class="ux-title">My Listings</h1><button type="button" class="ux-btn ux-btn-primary" data-act="new">New Address</button></div>
       ${resumeStrip()}
       <div class="ux-filterbar"><div class="ux-toolbar">
         <input id="ux-search" class="ux-field ux-search" type="search" placeholder="Search by address" aria-label="Search by address" value="${esc(_dbSearch)}" autocomplete="off">
@@ -384,9 +529,9 @@
 
   const hasDetails = l => l.beds != null || l.baths != null || l.sqft != null || l.yearBuilt != null;
   function strip(l) {
-    const shots = (l.thumbnails || []).filter(t => t.stagedUrl).slice(0, 5);
-    if (!shots.length) return `<button type="button" class="ux-strip ux-strip-empty" data-act="staging" data-id="${l.id}">No staged images to show yet. Continue staging</button>`;
-    const more = Math.max(0, l.imageCount - shots.length);
+    const shots = photosOf(l).slice(0, 5);
+    if (!shots.length) return `<button type="button" class="ux-strip ux-strip-empty" data-act="staging" data-id="${l.id}">No photos to show yet. Continue Staging</button>`;
+    const more = Math.max(0, (l.imageCount || l.cameraCount || 0) - shots.length);
     return `<div class="ux-strip">${shots.map((t, i) => `<button type="button" data-act="view" data-id="${l.id}" data-index="${i}" aria-label="View ${esc(t.roomName || 'image')}">
       <img src="${esc(t.thumbnailUrl || t.stagedUrl)}" alt="" loading="lazy">${more && i === shots.length - 1 ? `<span class="ux-more">+${more}</span>` : ''}</button>`).join('')}</div>`;
   }
@@ -414,7 +559,7 @@
         <div class="ux-card-head"><button type="button" class="ux-card-addr" data-act="open" data-id="${l.id}">${esc(l.address)}</button>
           <span>${l.tier && l.tier !== 'solo' ? `<span class="ux-muted">${esc(l.tier[0].toUpperCase() + l.tier.slice(1))}</span> ` : ''}${pill(l)}</span></div>
         <div class="ux-card-line">${hasDetails(l) ? `<span>${listingDetailsLine(l)}</span>` : '<span>Property details not added</span>'}</div>
-        <div class="ux-card-line"><span>${count(l.imageCount, 'staged image set')}</span><span>${l.lastStaged ? 'Staged ' + fmt(l.lastStaged) : 'Created ' + fmt(l.createdAt)}</span>
+        <div class="ux-card-line"><span>${imageLine(l)}</span><span>${l.lastStaged ? 'Staged ' + fmt(l.lastStaged) : 'Created ' + fmt(l.createdAt)}</span>
           ${l.complianceUrl ? '<span class="ux-ok">✓ Compliance page and QR active</span>' : '<span>No compliance page yet</span>'}
           ${l.hiddenCount ? `<button type="button" class="ux-chiplink" data-act="hidden" data-id="${l.id}">Review ${count(l.hiddenCount, 'hidden image')}</button>` : ''}</div>
         ${strip(l)}
@@ -431,7 +576,7 @@
   // ── Step bar: the same place in the Workspace and the staging tool, with the main action at its right end ──
   const STEPS = [['overview', 'Overview'], ['photos', 'Photos'], ['staging', 'Staging'], ['presets', 'Presets'], ['hero', 'Hero Shots'], ['video', 'Videos & Reels'], ['compliance', 'Compliance']];
   function stepBar(l, current, action) {
-    return `<div class="ux-steps-top"><button type="button" class="ux-btn ux-btn-link" data-act="all">My Listings</button>
+    return `<div class="ux-steps-top"><button type="button" class="ux-btn ux-btn-small" data-act="all">My Listings</button>
         <h1 class="ux-steps-title" title="${esc(l.address)}">${esc(l.address)}</h1>${pill(l)}</div>
       <div class="ux-steps-row"><nav class="ux-steplist" aria-label="Property workspace">${STEPS.map(([k, t]) =>
         `<button type="button" class="ux-step" data-act="${k}" data-id="${l.id}" ${k === current ? 'aria-current="step"' : ''}>${t}</button>`).join('')}</nav>
@@ -483,7 +628,7 @@
     const staged = all.filter(t => t.tier !== 'hero_shot');
     const seen = new Set();
     const originals = all.filter(t => t.originalUrl && !seen.has(t.originalUrl) && seen.add(t.originalUrl)).map(t => ({ roomName: t.roomName, stagedUrl: t.originalUrl }));
-    const ready = (extras[l.id] && extras[l.id].ready) || [];
+    const ready = ((extras[l.id] && extras[l.id].ready) || []).concat(l.cameraPhotos || []);
     const tag = (list, kind) => list.map(t => ({ ...t, kind }));
     return { staged: tag(staged, 'Staged or enhanced'), hero: tag(hero, 'Hero Shot'), originals: tag(originals, 'Original'), ready: tag(ready, 'Camera Ready') };
   }
@@ -491,13 +636,13 @@
   const EMPTY = {
     all: ['No images for this property yet.', 'photos', 'Add photos'], staged: ['No staged or enhanced images yet.', 'staging', 'Continue Staging'],
     hero: ['No Hero Shots saved for this property yet.', 'hero', 'Open Hero Shots'], originals: ['Originals appear beside each published image.', 'photos', 'Add photos'],
-    ready: ['No Camera Ready photos saved to this property.', 'photos', 'Add photos'], videos: ['No video or Reel is waiting. Finished videos are on the compliance page after download.', 'video', 'Open Videos & Reels'],
+    ready: ['No Camera Ready photos saved to this property.', 'photos', 'Add photos'], videos: ['No video or Reel for this property yet.', 'video', 'Create a Video or Reel'],
   };
   const shownAssets = l => { const a = assetsOf(l); return category === 'all' ? [...a.staged, ...a.hero, ...a.ready] : (a[category] || []); };
 
   function videoWork(l) {
-    const jobs = ((extras[l.id] && extras[l.id].jobs) || []).map(j => ({ text: j.status === 'complete' ? 'Video ready, not downloaded yet' : 'Video rendering' }));
-    return jobs.concat(reels.filter(r => r.listingId === l.id).map(() => ({ text: 'Spotlight Reel ready, not downloaded yet' })));
+    const p = productions(l.id);
+    return p.ready.concat(p.progress).map(x => ({ text: `${x.kind}: ${x.state.toLowerCase()}` }));
   }
 
   function renderWorkspace(el) {
@@ -506,12 +651,13 @@
     loadImages(l); loadExtras(l);
     const a = assetsOf(l), work = videoWork(l), list = shownAssets(l);
     const open = SESSION.projectId === l.projectId && hasWork();
-    const n = { all: a.staged.length + a.hero.length + a.ready.length, staged: a.staged.length, hero: a.hero.length, originals: a.originals.length, ready: a.ready.length, videos: work.length };
+    const mine = productions(l.id);
+    const n = { all: a.staged.length + a.hero.length + a.ready.length, staged: a.staged.length, hero: a.hero.length, originals: a.originals.length, ready: a.ready.length, videos: mine.ready.length + mine.progress.length + mine.done.length };
     const details = listingDetailsLine(l);
     const empty = EMPTY[category];
     const workRow = (text, act, label) => `<li><span>${text}</span><button type="button" class="ux-btn" data-act="${act}" data-id="${l.id}">${label}</button></li>`;
     const inProgress = (open ? [workRow(`${count(SESSION.rooms.length || SESSION.originals.length, SESSION.rooms.length ? 'room' : 'photo')} open in this tab, not yet all published`, 'staging', 'Return to it')] : [])
-      .concat(work.map(w => workRow(w.text, 'video', 'Review')));
+      .concat(category === 'videos' ? [] : work.map(w => workRow(w.text, 'video', 'Review'))); // that tab lists them itself
     el.innerHTML = `
       <div class="ux-steps">${stepBar(l, 'overview')}</div>
       ${!open ? resumeStrip() : ''}
@@ -520,9 +666,10 @@
         <section aria-label="Property images and videos">
           ${inProgress.length ? `<ul class="ux-panel ux-progress" aria-label="In progress">${inProgress.join('')}</ul>` : ''}
           <div class="ux-cats"><div class="ux-chips" role="group" aria-label="Show">${chips('category', CATEGORIES.map(([k, t]) => [k, `${t} <small>${n[k]}</small>`]), category)}</div>
-            <button type="button" class="ux-btn ux-btn-link" data-act="images" data-id="${l.id}">Manage images</button></div>
+            <button type="button" class="ux-btn ux-btn-small" data-act="images" data-id="${l.id}">Manage images</button></div>
           ${category !== 'videos' && list.length ? `<div class="ux-grid">${list.map((t, i) => `<button type="button" class="ux-shot" data-act="view" data-id="${l.id}" data-index="${i}"><img src="${esc(t.thumbnailUrl || t.stagedUrl)}" alt="" loading="lazy"><span>${esc(t.roomName || 'Room')}${category === 'all' ? `<small>${t.kind}</small>` : ''}</span></button>`).join('')}</div>`
-            : category === 'videos' && work.length ? `<ul class="ux-panel ux-progress">${work.map(w => workRow(w.text, 'video', 'Review')).join('')}</ul>`
+            : category === 'videos' && n.videos ? `<ul class="ux-panel ux-prodlist">${mine.ready.concat(mine.progress, mine.done).map(p => productionRow(p, false)).join('')}</ul>
+              <button type="button" class="ux-btn ux-btn-primary" data-act="video" data-id="${l.id}">Create a Video or Reel</button>`
             : `<div class="ux-panel ux-note">${empty[0]}<br><button type="button" class="ux-btn" data-act="${empty[1]}" data-id="${l.id}">${empty[2]}</button></div>`}
         </section>
         <aside class="ux-side">
@@ -531,7 +678,7 @@
             <p>${details || 'No beds, baths or size added yet.'}${l.mlsNumber ? '<br>MLS ' + esc(l.mlsNumber) : ''}<br>${l.lastStaged ? 'Staged ' + fmt(l.lastStaged) : 'Created ' + fmt(l.createdAt)}</p>
             <div class="ux-pair"><button type="button" class="ux-btn" data-act="details" data-id="${l.id}">${details ? 'Edit Details' : 'Add Details'}</button>
             <button type="button" class="ux-btn" data-act="change-status" data-id="${l.id}">Change Status</button></div>
-            ${l.hidden ? `<button type="button" class="ux-btn" data-act="restore" data-id="${l.id}">Restore</button>` : (ARCHIVABLE_FROM.includes(statusOf(l)) ? `<button type="button" class="ux-btn ux-btn-link" data-act="archive" data-id="${l.id}">Archive listing</button>` : '')}
+            ${l.hidden ? `<button type="button" class="ux-btn" data-act="restore" data-id="${l.id}">Restore</button>` : (ARCHIVABLE_FROM.includes(statusOf(l)) ? `<button type="button" class="ux-btn" data-act="archive" data-id="${l.id}">Archive listing</button>` : '')}
           </section>
           <section class="ux-panel" id="ux-compliance" tabindex="-1" aria-label="Compliance">
             <h2>Compliance</h2>
@@ -629,7 +776,7 @@
     const draw = () => {
       const action = toolAction();
       const html = l ? stepBar(l, currentStep(), action)
-        : `<div class="ux-steps-top"><button type="button" class="ux-btn ux-btn-link" data-act="all">My Listings</button><h1 class="ux-steps-title">${esc(SESSION.projectAddress)}</h1>${action ? `<button type="button" class="ux-btn ux-btn-primary ux-primary" data-act="${action[0]}">${action[1]}</button>` : ''}</div>`;
+        : `<div class="ux-steps-top"><button type="button" class="ux-btn ux-btn-small" data-act="all">My Listings</button><h1 class="ux-steps-title">${esc(SESSION.projectAddress)}</h1>${action ? `<button type="button" class="ux-btn ux-btn-primary ux-primary" data-act="${action[0]}">${action[1]}</button>` : ''}</div>`;
       if (html === last) return;
       last = html; bar.innerHTML = html;
       const at = bar.querySelector('[aria-current="step"]'), row = bar.querySelector('.ux-steplist');
@@ -693,6 +840,10 @@
       case 'new': startNew(''); break;
       case 'pick-stage': openPicker('stage'); break;
       case 'pick-video': openPicker('video'); break;
+      case 'new-video': startVideoAddress(); break;
+      case 'intent-video': openBuilder({ id: SESSION.listingId, projectId: SESSION.projectId }); break;
+      case 'intent-reel': openBuilder({ id: SESSION.listingId, projectId: SESSION.projectId }, 'reel'); break;
+      case 'intent-cancel': go('dashboard'); break;
       case 'category': category = b.dataset.value; render(); break;
       case 'resume': showTool(SESSION.rooms.length ? 'step-staging' : 'step-upload'); break;
       case 'all': go('listings'); break;
@@ -712,7 +863,7 @@
       case 'tool-choose': fileInput.click(); break;
       case 'tool-map': confirmMapping(); break;
       case 'tool-more': continueProject(); break;
-      case 'video': openVideoBuilderFor(l.id, l.projectId || ''); break;
+      case 'video': openBuilder(l); break;
       case 'compliance': if (view !== 'workspace') go('workspace', l.id); $('ux-compliance')?.scrollIntoView({ block: 'nearest' }); $('ux-compliance')?.focus({ preventScroll: true }); break;
       case 'images': openListingImages(l.id, l.projectId); break;
       case 'hidden': openHiddenImages(l.id, l.projectId); break;
@@ -732,6 +883,9 @@
   const oldLoad = root.loadDashboardData, oldShow = root.showDashboard;
   root.loadDashboardData = function () { return on ? load() : oldLoad.apply(this, arguments); };
   root.showDashboard = function () { if (!on) return oldShow.apply(this, arguments); go('listings'); };
+
+  // Coming back from the builder tab: refresh what is waiting.
+  document.addEventListener('visibilitychange', () => { if (on && document.visibilityState === 'visible' && $('ux-page')) load(); });
 
   root.sspUX = { enter, leave, go, isOn: () => on };
   // If sign-in finished before this file loaded, start now.

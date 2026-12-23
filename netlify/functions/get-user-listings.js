@@ -109,6 +109,23 @@ function getProjectStore() {
   });
 }
 
+// Adds Camera Ready photos (external_photos) and a has-video-work flag to each listing already selected for this account.
+async function addMedia(listings) {
+  const ids = listings.map(l => l.id).join(",");
+  const [photos, videos, reels] = await Promise.all([
+    supabase("GET", "external_photos", null, `?listing_id=in.(${ids})&select=listing_id,image_url,room_type,created_at&order=created_at.asc&limit=1000`),
+    supabase("GET", "video_jobs", null, `?listing_id=in.(${ids})&status=in.(queued,processing,complete)&select=listing_id&limit=1000`),
+    supabase("GET", "reel_jobs", null, `?listing_id=in.(${ids})&status=in.(running,complete)&select=listing_id&limit=1000`),
+  ]);
+  const list = r => (Array.isArray(r.data) ? r.data : []);
+  for (const l of listings) {
+    const mine = list(photos).filter(p => p.listing_id === l.id);
+    l.cameraCount = mine.length;
+    l.cameraPhotos = mine.slice(0, 5).map(p => ({ roomName: p.room_type || "Camera Ready photo", stagedUrl: p.image_url }));
+    l.hasMedia = mine.length > 0 || list(videos).some(v => v.listing_id === l.id) || list(reels).some(r => r.listing_id === l.id);
+  }
+}
+
 exports.handler = async (event) => {
   const headers = {
     "Access-Control-Allow-Origin": "*",
@@ -241,7 +258,10 @@ exports.handler = async (event) => {
     // compliance_page_url are untouched by this — Create Video and a
     // repeat Property Search both keep working exactly as before, this
     // only changes what shows up as a card on this page.
-    const displayable = enriched.filter(l => l.imageCount > 0 || l.hiddenCount > 0);
+    // UX-001: ?include=media also lists properties that only have Camera Ready uploads or video work (the Videos & Reels
+    // "New Address" path). Without the parameter the response is exactly as before.
+    if (event.queryStringParameters?.include === "media" && enriched.length) await addMedia(enriched);
+    const displayable = enriched.filter(l => l.imageCount > 0 || l.hiddenCount > 0 || l.hasMedia);
 
     // ── Stats ─────────────────────────────────────────────────────────────
     // Derived from displayable EXCLUDING hidden (archived) listings — a

@@ -50,7 +50,7 @@ test("Escape after sign-in does not fail when the landing page's Reel preview is
 
 test("the interface never creates a project or calls a billing, generation or rendering function", () => {
   const called = [...js.matchAll(/\/\.netlify\/functions\/([a-z0-9-]+)(\?action=[a-z-]+)?/g)].map((m) => m[1] + (m[2] || ""));
-  assert.deepStrictEqual([...new Set(called)].sort(), ["agent-marketing-project", "generate-closing-card", "get-user-listings", "hide-image?action=list-visible", "listing-asset", "project-manage?action=lookup", "reel-recent", "video-job?action=pending"]);
+  assert.deepStrictEqual([...new Set(called)].sort(), ["agent-marketing-project", "generate-closing-card", "get-user-listings", "hide-image?action=list-visible", "listing-asset", "production-list", "project-manage?action=lookup", "reel-quota", "reel-recent", "video-job?action=balance", "video-job?action=pending"]);
   assert.doesNotMatch(js, /createNewProject|debit|stage-image/);
   assert.deepStrictEqual([...js.matchAll(/action: '([a-z_]+)'/g)].map((m) => m[1]), ["list"]); // the one POST to the photo library only reads
 });
@@ -67,4 +67,33 @@ test("every class the new stylesheet introduces is prefixed, and existing elemen
   const selectors = [...css.matchAll(/([^{}@]+)\{/g)].flatMap((m) => m[1].split(",")).map((s) => s.trim()).filter((s) => s && s !== ":root");
   const unscoped = selectors.filter((s) => !s.startsWith(".ux-") && !s.startsWith("body.ux-on"));
   assert.deepStrictEqual(unscoped, []);
+});
+
+test("New Address under Videos & Reels reuses the existing property search, then opens the existing builder with Reels available", () => {
+  assert.match(js, /function startVideoAddress\(\) \{\s*if \(!startNew\(''\)\) return;/);
+  assert.match(js, /build-video-demo\.html\?/);
+  assert.match(js, /reels: '1'/);
+  assert.match(read("build-video-demo.html"), /urlParams\.get\("start"\) === "reel"\) enterReelMode\(\)/);
+});
+
+test("usage figures come from the existing records and are never counted in the browser", () => {
+  assert.match(js, /videoQuotaUsed/);
+  assert.match(js, /u\.videoQuotaLimit : u\.limit/);
+  assert.doesNotMatch(js, /MONTHLY_VIDEO_LIMIT|individual_agent\s*:/);
+});
+
+test("the completed list is signed-in, owner-scoped and read-only, and returns no file links", () => {
+  const src = read("netlify/functions/production-list.js");
+  assert.match(src, /await requireUser\(event\)/);
+  assert.match(src, /const userId = auth\.user\.id;/);
+  assert.match(src, /\?user_id=eq\.\$\{userId\}/);
+  assert.doesNotMatch(src, /supabase\("(POST|PATCH|PUT|DELETE)"|_url,|_key|X-Amz/);
+  assert.deepStrictEqual([...src.matchAll(/supabase\("GET", "([a-z_]+)"/g)].map((m) => m[1]), ["video_jobs", "reel_jobs", "reel_jobs", "listings"]);
+});
+
+test("the listing response only gains Camera Ready properties when the new interface asks for them", () => {
+  const src = read("netlify/functions/get-user-listings.js");
+  assert.match(src, /include === "media"/);
+  assert.match(js, /get-user-listings\?include=media/);
+  assert.doesNotMatch(html, /include=media/);
 });

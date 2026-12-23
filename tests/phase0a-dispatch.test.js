@@ -8,6 +8,7 @@ Object.assign(process.env, { SUPABASE_URL: "https://sb.test", SUPABASE_SERVICE_R
   ANTHROPIC_API_KEY: "fake", PLATFORM_ADMIN_USER_IDS: "admin-1", S3_BUCKET_NAME: "bkt", S3_REGION: "us-west-1",
   URL: "https://smartstagepro.com", STAGE_BG_REQUIRE_KEY: "true" });
 
+console.log = console.warn = console.error = () => {};   // the handlers print emoji logs that corrupt the test runner's result stream
 const sent = [];
 https.request = (opts, cb) => {
   const req = new EventEmitter(); let body = "";

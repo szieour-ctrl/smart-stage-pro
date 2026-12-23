@@ -436,3 +436,12 @@ exports.handler = async (event) => {
     };
   }
 };
+
+// Phase 0a (Dec 22, 2026): sign-in and ownership are checked before the handler runs. See lib/guard.js.
+exports.handler = require("./lib/guard").protect(exports.handler, {
+  check: async ({ userId, body }) => {
+    const g = require("./lib/guard");
+    if (body.projectId) await g.assertProjectId(userId, body.projectId);
+    if (body.listingId) await g.assertListingId(userId, body.listingId);
+  },
+});

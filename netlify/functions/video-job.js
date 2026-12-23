@@ -2663,7 +2663,7 @@ exports.handler = async (event) => {
         // to finish, only for Netlify to accept the dispatch.
         await fetch(`${siteUrl}/.netlify/functions/autoSelect-background`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...(process.env.INTERNAL_API_KEY ? { "x-internal-key": process.env.INTERNAL_API_KEY } : {}) },
           body: JSON.stringify({ jobId, frames, narrationEnabled, hasExteriorEnhancement, poolRemaining }),
         });
       } catch (err) {
@@ -2818,3 +2818,18 @@ exports.handler = async (event) => {
     return { statusCode: 500, headers, body: JSON.stringify({ error: err.message }) };
   }
 };
+
+// Phase 0a (Dec 22, 2026): sign-in and ownership are checked before the handler runs. See lib/guard.js.
+exports.handler = require("./lib/guard").protect(exports.handler, {
+  check: async ({ userId, body, query }) => {
+    const g = require("./lib/guard");
+    const action = query.action;
+    if (["balance", "pending"].includes(action) && query.userId !== userId) throw g.notYours();
+    if (["create", "regenerate", "download", "quote"].includes(action) && body.userId !== userId) throw g.notYours();
+    const listingId = body.listingId || query.listingId;
+    if (listingId) await g.assertListingId(userId, listingId);
+    if (body.projectId) await g.assertProjectId(userId, body.projectId);
+    const jobId = action === "status" ? query.jobId : ["regenerate", "download", "quote"].includes(action) ? body.jobId : null;
+    if (jobId) await g.assertVideoJob(userId, jobId);
+  },
+});

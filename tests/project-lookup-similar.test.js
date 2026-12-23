@@ -57,9 +57,13 @@ process.env.SUPABASE_URL = "https://x";
 process.env.SUPABASE_SERVICE_ROLE_KEY = "k";
 process.env.NETLIFY_SITE_ID = "s"; process.env.NETLIFY_ACCESS_TOKEN = "t";
 
+// Phase 0a: project-manage now requires a signed-in caller. These tests are about address matching, so they call as our own server;
+// sign-in and ownership are covered in phase0a-guard.test.js.
+process.env.INTERNAL_API_KEY = "test-internal-key";
+const INTERNAL = { "x-internal-key": "test-internal-key" };
 const { handler } = require("../netlify/functions/project-manage.js");
 const call = async (action, address, extra = {}) => JSON.parse((await handler({
-  httpMethod: "POST", queryStringParameters: { action },
+  httpMethod: "POST", headers: INTERNAL, queryStringParameters: { action },
   body: JSON.stringify({ address, userId: USER, siteUrl: "https://smartstagepro.com", agentInfo: {}, ...extra }),
 })).body);
 
@@ -95,7 +99,7 @@ test("a street typed with no city reopens the street-only project, as before, an
 });
 
 test("a different agent never matches another agent's project", async () => {
-  const r = await handler({ httpMethod: "POST", queryStringParameters: { action: "lookup" },
+  const r = await handler({ httpMethod: "POST", headers: INTERNAL, queryStringParameters: { action: "lookup" },
     body: JSON.stringify({ address: "2525 Demo St Sacramento, ca", userId: "someone-else" }) });
   assert.strictEqual(JSON.parse(r.body).exists, false);
 });
@@ -146,7 +150,7 @@ test("a stale duplicate record never brings a deleted listing back; the real pro
   const dupId = "szregsolo_2600demostsac_stale";
   blobs.set(key, JSON.stringify({ projectId: dupId, address: "2600 Demo St Sacramento, ca", userId: USER, images: [], complianceUrl: "x" }));
   const n = listings.length;
-  const r = await handler({ httpMethod: "POST", queryStringParameters: { action: "lookup" },
+  const r = await handler({ httpMethod: "POST", headers: INTERNAL, queryStringParameters: { action: "lookup" },
     body: JSON.stringify({ address: "2600 Demo St Sacramento, ca", userId: USER }) });
   const found = JSON.parse(r.body);
   assert.strictEqual(found.projectId, real.projectId);
@@ -177,7 +181,7 @@ test("an incomplete city asks first and creates nothing; a stale record of it op
 
 const googleCity = require("../netlify/functions/lib/google-city");
 const suggest = async (input, userId = USER) => JSON.parse((await handler({
-  httpMethod: "POST", queryStringParameters: { action: "suggest" }, body: JSON.stringify({ input, userId }),
+  httpMethod: "POST", headers: INTERNAL, queryStringParameters: { action: "suggest" }, body: JSON.stringify({ input, userId }),
 })).body).projects;
 
 test("incomplete addresses never create a project, with or without confirmation", async () => {

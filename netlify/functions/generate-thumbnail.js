@@ -196,3 +196,17 @@ exports.handler = async (event) => {
     return { statusCode: 500, headers, body: JSON.stringify({ error: err.message }) };
   }
 };
+
+// Phase 0a (Dec 22, 2026): sign-in and ownership are checked before the handler runs. See lib/guard.js.
+exports.handler = require("./lib/guard").protect(exports.handler, {
+  check: async ({ userId, body }) => {
+    const g = require("./lib/guard");
+    if (body.projectId) await g.assertProjectId(userId, body.projectId);
+    if (!body.sourceUrl) return;
+    // Only this app's own storage may be fetched and written beside.
+    const prefix = `https://${process.env.S3_BUCKET_NAME}.s3.${process.env.S3_REGION}.amazonaws.com/`;
+    if (!String(body.sourceUrl).startsWith(prefix)) throw g.notYours();
+    const m = String(body.sourceUrl).slice(prefix.length).match(/^(?:listings|staging-prospects)\/([^/?#]+)\//);
+    if (m) await g.assertSlug(userId, decodeURIComponent(m[1]));
+  },
+});

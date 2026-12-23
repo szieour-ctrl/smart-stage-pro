@@ -476,3 +476,6 @@ exports.handler = async (event) => {
 exports._pixelsToFractions = pixelsToFractions; // tests
 exports._detectCore = detectCore;
 exports._blobStore = blobStore;
+
+// Phase 0a (Dec 22, 2026): sign-in and ownership are checked before the handler runs. See lib/guard.js.
+exports.handler = require("./lib/guard").protect(exports.handler);

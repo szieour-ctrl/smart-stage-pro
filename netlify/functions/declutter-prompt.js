@@ -66,6 +66,7 @@ function triggerBackground(payload, siteUrl, functionName) {
       headers: {
         "Content-Type": "application/json",
         "Content-Length": body.length,
+        ...(process.env.INTERNAL_API_KEY ? { "x-internal-key": process.env.INTERNAL_API_KEY } : {}),
       }
     }, (res) => {
       const chunks = [];
@@ -146,3 +147,6 @@ exports.handler = async (event) => {
     return { statusCode: 500, headers, body: JSON.stringify({ error: err.message }) };
   }
 };
+
+// Phase 0a (Dec 22, 2026): sign-in and ownership are checked before the handler runs. See lib/guard.js.
+exports.handler = require("./lib/guard").protect(exports.handler);

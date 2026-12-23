@@ -326,4 +326,4 @@ async function handler(event) {
 // session (module.exports reassigned before exports.handler was set,
 // orphaning it). One export statement, one object, no possibility of a
 // second assignment shadowing the first.
-module.exports = { analyzeOpenPlanZones, mergeRoomAssignment, OPEN_PLAN_ZONE_PROMPT, FLEX_ROOM_TYPES, handler };
+module.exports = { analyzeOpenPlanZones, mergeRoomAssignment, OPEN_PLAN_ZONE_PROMPT, FLEX_ROOM_TYPES, handler: require("./lib/guard").protect(handler) }; // Phase 0a: signed-in callers only

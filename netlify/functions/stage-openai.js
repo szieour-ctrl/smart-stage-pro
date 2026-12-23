@@ -34,7 +34,7 @@ const { rpc: heroRpc } = require("./lib/hero-orders-db");
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SERVICE_KEY  = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
-const AUTH_MODE = (process.env.STAGE_AUTH_MODE || "log").toLowerCase(); // "log" | "enforce"
+const AUTH_MODE = (process.env.STAGE_AUTH_MODE || "enforce").toLowerCase(); // "log" | "enforce"
 const QUALITY   = ["low", "medium", "high"].includes(process.env.STAGE_QUALITY) ? process.env.STAGE_QUALITY : "low";
 const LIMIT_PER_IMAGE = parseInt(process.env.STAGE_DRAFT_LIMIT_PER_IMAGE || "0", 10) || 0;
 const LIMIT_PER_MONTH = parseInt(process.env.STAGE_DRAFT_LIMIT_PER_MONTH || "0", 10) || 0;

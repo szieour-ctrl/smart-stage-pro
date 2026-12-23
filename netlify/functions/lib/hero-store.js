@@ -12,7 +12,10 @@ function real() {
   const { getSignedUrl } = require("@aws-sdk/s3-request-presigner");
   const bucket = process.env.S3_BUCKET_NAME;
   if (!bucket || !process.env.S3_REGION) throw new Error("S3 is not configured");
-  const s3 = new S3Client({ region: process.env.S3_REGION, credentials: { accessKeyId: process.env.S3_ACCESS_KEY_ID, secretAccessKey: process.env.S3_SECRET_ACCESS_KEY } });
+  const conf = { region: process.env.S3_REGION, credentials: { accessKeyId: process.env.S3_ACCESS_KEY_ID, secretAccessKey: process.env.S3_SECRET_ACCESS_KEY } };
+  const s3 = new S3Client(conf);
+  // For upload links whose content is not known yet: by default the SDK would sign the checksum of an EMPTY body into the link.
+  const s3Plain = new S3Client({ ...conf, requestChecksumCalculation: "WHEN_REQUIRED" });
   return {
     async put(key, buffer, type) { await s3.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: buffer, ContentType: type || "image/jpeg", ServerSideEncryption: "AES256" })); },
     async exists(key) { try { await s3.send(new HeadObjectCommand({ Bucket: bucket, Key: key })); return true; } catch { return false; } },
@@ -25,7 +28,7 @@ function real() {
       const cmd = { Bucket: bucket, Key: key, ContentType: o.contentType || "image/jpeg" };
       if (o.contentLength) cmd.ContentLength = o.contentLength;
       if (o.sha256hex) cmd.ChecksumSHA256 = Buffer.from(o.sha256hex, "hex").toString("base64");
-      return getSignedUrl(s3, new PutObjectCommand(cmd), { expiresIn: seconds || 900, unhoistableHeaders: new Set(["x-amz-checksum-sha256"]) });
+      return getSignedUrl(o.unknownContent ? s3Plain : s3, new PutObjectCommand(cmd), { expiresIn: seconds || 900, unhoistableHeaders: new Set(["x-amz-checksum-sha256"]) });
     },
     async head(key) {
       try {

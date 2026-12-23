@@ -29,7 +29,7 @@ async function account(userId) {
 }
 
 async function jobFor(run) {
-  const put = async (key, type) => ({ url: await store.signedPut(sc.incoming(key), LINK_SECONDS, { contentType: type }), type });
+  const put = async (key, type) => ({ url: await store.signedPut(sc.incoming(key), LINK_SECONDS, { contentType: type, unknownContent: true }), type });
   const type = mimeOf(run.resultKey);
   return { runId: run.runId, mimeType: mimeOf(run.sourceKey), sourceUrl: await store.signedGet(run.sourceKey, LINK_SECONDS),
     uploads: { result: await put(run.resultKey, type), processing: await put(run.processingKey, "image/jpeg"), thumb: await put(run.thumbKey, "image/jpeg"),

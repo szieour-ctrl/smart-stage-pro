@@ -22,12 +22,13 @@ function finish(args) {
     p_has_download: false, p_can_spend: false, p_opening_balance: 0, p_error: null, ...args });
 }
 // copy one verified upload from its scratch key to the stored key; returns the bytes, or null if it is missing or not what it should be
-async function take(userId, key, type, maxBytes) {
+async function take(userId, key, type, maxBytes, expectSha) {
   const from = sc.incoming(key);
   const h = await store.head(from);
   if (!h || !h.size || h.size > maxBytes) return null;
   const bytes = await store.get(from);
   if (inv.sniff(bytes) !== type || !inv.ownedBy(userId, key)) return null;
+  if (expectSha && crypto.createHash("sha256").update(bytes).digest("hex") !== expectSha) return null;   // checked before anything is stored
   await store.put(key, bytes, type);
   return bytes;
 }
@@ -57,9 +58,8 @@ exports.handler = async (event) => {
 
   let result, flags = { p_has_processing: false, p_has_thumb: false, p_has_download: false };
   try {
-    result = await take(run.userId, run.resultKey, typeOf(run.resultKey), inv.MAX_NATIVE_BYTES);
-    const sha = result && crypto.createHash("sha256").update(result).digest("hex");
-    if (!result || sha !== body.resultSha256) {   // altered, truncated or missing: never recorded, never charged
+    result = inv.SHA.test(body.resultSha256 || "") ? await take(run.userId, run.resultKey, typeOf(run.resultKey), inv.MAX_NATIVE_BYTES, body.resultSha256) : null;
+    if (!result) {   // altered, truncated or missing: never recorded, never charged
       const r = await finish({ p_run: body.runId, p_ok: false, p_error: "RESULT_NOT_VERIFIED" });
       if (!r.ok) return retry();
       await cleanup();

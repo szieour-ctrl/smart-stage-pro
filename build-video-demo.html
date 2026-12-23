@@ -368,6 +368,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--cream);color:var(--ink);m
         <input type="checkbox" id="reelAdConfirm" style="margin-top:3px;flex:none;" onchange="reelAdConfirmChanged()">
         <span>I confirm that the property details, advertised amenities, and marketing claims in this Reel are accurate and comply with applicable advertising requirements.</span>
       </label>
+      <div id="reelCostBox" class="ri-brand hidden" style="margin-top:14px;"></div>
       <div id="reelRenderStatus" class="ri-brand hidden" style="margin-top:14px;"></div>
       <div id="reelResult" class="hidden">
         <div class="ri-group-title">Your Reel</div>
@@ -383,7 +384,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--cream);color:var(--ink);m
     </div>
     <div class="action-row">
       <button class="btn btn-ghost" onclick="reelBackToMotion()">Back</button>
-      <button class="btn btn-primary" id="reelRenderBtn" onclick="startReelRender()" disabled title="Confirm the statement above to render">Render my Reel</button>
+      <button class="btn btn-primary" id="reelRenderBtn" onclick="reviewOrRenderReel()" disabled title="Confirm the statement above to render">Review Cost</button>
     </div>
   </div>
 
@@ -4155,6 +4156,7 @@ function enterReelReview() {
   if (!sel.childElementCount) sel.innerHTML = MUSIC_LIBRARY.map(m => '<option value="' + m.key + '">' + escHtml(m.label) + "</option>").join("");
   document.getElementById("reelRenderErr").textContent = "";
   { const c = document.getElementById("reelAdConfirm"); if (c && !reelRendering && !reelResult) c.checked = false; reelAdConfirmChanged(); }
+  resetReelCost();
   loadReelQuota();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
@@ -4171,6 +4173,41 @@ function reelBackToMotion() {
 function reelAdConfirmChanged() {
   const c = document.getElementById("reelAdConfirm"), b = document.getElementById("reelRenderBtn");
   if (b && !reelRendering) { b.disabled = !(c && c.checked); b.title = b.disabled ? "Confirm the statement above to render" : ""; }
+  if (!(c && c.checked)) resetReelCost();
+}
+// Dec 22, 2026 (Sam): a Reel shows its cost and is accepted before it renders, like a video. First click shows the cost, second click renders.
+let reelCostShown = false;
+function resetReelCost() {
+  reelCostShown = false;
+  const box = document.getElementById("reelCostBox"), b = document.getElementById("reelRenderBtn");
+  if (box) box.classList.add("hidden");
+  if (b && !reelRendering) b.textContent = "Review Cost";
+}
+async function reviewOrRenderReel() {
+  if (reelCostShown) { resetReelCost(); return startReelRender(); }
+  const b = document.getElementById("reelRenderBtn"), err = document.getElementById("reelRenderErr"), box = document.getElementById("reelCostBox");
+  if (!document.getElementById("reelAdConfirm").checked) { err.textContent = "Please confirm the statement above before rendering."; return; }
+  err.textContent = ""; b.disabled = true; b.textContent = "Checking cost\u2026";
+  reelQuota = null;
+  await Promise.all([loadReelQuota(), refreshBalanceDisplay()]);
+  b.disabled = false;
+  if (!document.getElementById("reelAdConfirm").checked) { reelAdConfirmChanged(); return; }
+  const q = reelQuota;
+  if (!q || typeof q.limit !== "number") { b.textContent = "Review Cost"; err.textContent = "Could not load the cost. Please try again."; return; }
+  const images = (n) => n + (n === 1 ? " Image" : " Images");
+  const fee = q.undownloaded + 1 >= q.threshold ? 1 : 0, owed = q.owed || 0, now = fee + owed;
+  const atDownload = q.remaining > 0
+    ? "Included (" + q.remaining + " of " + q.limit + " left" + (q.plan === "subscription" ? " this month" : "") + ")"
+    : "1 Image";
+  const line = (label, value) => '<div class="balance-line"><span>' + label + '</span><span class="after">' + value + "</span></div>";
+  box.innerHTML = line("This Reel, charged when you download it", atDownload) +
+    (owed ? line("Unpaid fee from earlier renders", images(owed)) : "") +
+    (fee ? line(q.threshold + "th render without a download", images(fee)) : "") +
+    '<div class="cost-total"><span class="label">Charged now</span><span class="val">' + now + "</span></div>" +
+    line("Current balance: " + (balance ?? "&mdash;") + " Images", typeof balance === "number" && balance >= now ? "After: " + (balance - now) + " Images" : "&mdash;");
+  box.classList.remove("hidden");
+  reelCostShown = true; b.textContent = "Accept and Render";
+  box.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 let reelQuota = null;
 async function loadReelQuota() {
@@ -4338,6 +4375,7 @@ async function openRecentReel(jobId, btn) {
     document.getElementById("stepReelIntake").classList.add("hidden");
     document.getElementById("stepReelReview").classList.remove("hidden");
     document.getElementById("reelRenderErr").textContent = "";
+    resetReelCost();
     ["reelRenderBtn", "reelAdConfirm"].forEach(id => { const el = document.getElementById(id); if (el) el.closest(id === "reelAdConfirm" ? "label" : "button, .btn").style.display = "none"; });
     showReelResult();
   } catch (e) {
@@ -4377,8 +4415,6 @@ async function startReelRender() {
   const btn = document.getElementById("reelRenderBtn"), err = document.getElementById("reelRenderErr"), st = document.getElementById("reelRenderStatus");
   err.textContent = "";
   if (!document.getElementById("reelAdConfirm").checked) { err.textContent = "Please confirm the statement above before rendering."; return; }
-  if (reelQuota && reelQuota.undownloaded + 1 >= reelQuota.threshold &&
-      !confirm("This is your " + reelQuota.threshold + "th Reel render without a download, so it will use 1 Image.\n\nDownload a Reel first to reset the count, or continue?\n\nOK = render anyway")) return;
   reelResult = null; reelDownloaded = {}; reelCurVariant = null;
   document.getElementById("reelResult").classList.add("hidden");
   reelPlanSync();
@@ -4419,7 +4455,7 @@ async function startReelRender() {
     err.textContent = e.message;
   } finally {
     reelRendering = false;
-    btn.textContent = reelResult ? "Re-render" : "Render my Reel"; reelAdConfirmChanged();
+    resetReelCost(); reelAdConfirmChanged();
   }
 }
 

@@ -140,7 +140,7 @@ async function getQuotaSummary(userId) {
   return {
     plan: ctx.isTrial ? "trial" : ctx.isPackage ? "package" : "subscription", shared: ctx.poolKind !== "user",
     limit, used, remaining: Math.max(0, limit - used),
-    undownloaded: c.undownloaded, threshold: WASTE_RENDER_THRESHOLD, accessOk: ctx.accessOk,
+    undownloaded: c.undownloaded, owed: c.owed, threshold: WASTE_RENDER_THRESHOLD, accessOk: ctx.accessOk,
   };
 }
 

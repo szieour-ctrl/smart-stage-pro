@@ -52,7 +52,7 @@ exports.handler = async (event) => {
   const siteUrl = selfBase(event, process.env.URL || `https://${event.headers.host}`);
   try {
     await fetch(`${siteUrl}/.netlify/functions/reel-plan-background`, {
-      method: "POST", headers: { "Content-Type": "application/json", ...(process.env.INTERNAL_API_KEY ? { "x-internal-key": process.env.INTERNAL_API_KEY } : {}) },
+      method: "POST", redirect: "error", headers: { "Content-Type": "application/json", "x-internal-key": require("./lib/internal-call-lib").internalKey(`${siteUrl}/.netlify/functions/reel-plan-background`) },
       body: JSON.stringify({ jobId, owner: userId, event: body.event, lengthSec: Number(lengthSec), photos: body.photos, intake: body.intake || {} }),
     });
   } catch (e) {

@@ -40,7 +40,7 @@ const runLib = require("../netlify/functions/lib/agent-marketing-research-run-li
 let fetched = [];
 global.fetch = async (url, opts) => { fetched.push({ url, opts }); return { ok: true }; };
 const call = async (method, body, qs) => {
-  const res = await handler({ httpMethod: method, headers: { host: "x.test" }, body: body ? JSON.stringify(body) : null, queryStringParameters: qs || null });
+  const res = await handler({ httpMethod: method, headers: { host: "site.test" }, body: body ? JSON.stringify(body) : null, queryStringParameters: qs || null });
   return { status: res.statusCode, json: JSON.parse(res.body) };
 };
 const mkProject = (over) => { const row = { id: uuid(nextId++), user_id: currentUser, template: "local_market_insider", status: "draft", intake: {}, ...over }; db.agent_marketing_projects.push(row); return row; };

@@ -94,7 +94,7 @@ async function triggerBackground(payload, siteUrl) {
       hostname: url.hostname,
       path: url.pathname,
       method: "POST",
-      headers: { "Content-Type": "application/json", "Content-Length": body.length, ...(process.env.INTERNAL_API_KEY ? { "x-internal-key": process.env.INTERNAL_API_KEY } : {}) }
+      headers: { "Content-Type": "application/json", "Content-Length": body.length, "x-internal-key": require("./lib/internal-call-lib").internalKey(url) }
     }, (res) => {
       const chunks = [];
       res.on("data", c => chunks.push(c));

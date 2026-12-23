@@ -69,7 +69,7 @@ exports.handler = async (event) => {
       if (require("./lib/self-dispatch-lib").pageDispatch(event)) return reply(202, { dispatch: true, assetId: g.assetId });
       const siteUrl = selfBase(event, process.env.URL || `https://${event.headers && event.headers.host}`);
       try {
-        await fetch(`${siteUrl}/.netlify/functions/agent-appearance-background`, { method: "POST", headers: { "Content-Type": "application/json", "x-internal-key": process.env.INTERNAL_API_KEY }, body: JSON.stringify({ owner: userId, assetId: g.assetId }) });
+        await fetch(`${siteUrl}/.netlify/functions/agent-appearance-background`, { method: "POST", redirect: "error", headers: { "Content-Type": "application/json", "x-internal-key": require("./lib/internal-call-lib").internalKey(`${siteUrl}/.netlify/functions/agent-appearance-background`) }, body: JSON.stringify({ owner: userId, assetId: g.assetId }) });
       } catch (e) { console.error("agent-appearance dispatch failed:", e.message); return reply(502, { error: "The enhancement could not be started. Please try again." }); }
       return reply(202, { assetId: g.assetId });
     }
@@ -91,7 +91,7 @@ exports.handler = async (event) => {
       if (require("./lib/self-dispatch-lib").pageDispatch(event)) return reply(202, { dispatch: true, stage: b.stage, note: g.note });
       const siteUrl = selfBase(event, process.env.URL || `https://${event.headers && event.headers.host}`);
       try {
-        await fetch(`${siteUrl}/.netlify/functions/agent-appearance-background`, { method: "POST", headers: { "Content-Type": "application/json", "x-internal-key": process.env.INTERNAL_API_KEY }, body: JSON.stringify({ owner: userId, stage: b.stage, note: g.note }) });
+        await fetch(`${siteUrl}/.netlify/functions/agent-appearance-background`, { method: "POST", redirect: "error", headers: { "Content-Type": "application/json", "x-internal-key": require("./lib/internal-call-lib").internalKey(`${siteUrl}/.netlify/functions/agent-appearance-background`) }, body: JSON.stringify({ owner: userId, stage: b.stage, note: g.note }) });
       } catch (e) { console.error("agent-appearance stage dispatch failed:", e.message); return reply(502, { error: "The image could not be started. Please try again." }); }
       return reply(202, { stage: b.stage });
     }

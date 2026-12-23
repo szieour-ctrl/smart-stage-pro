@@ -227,7 +227,7 @@ async function triggerBackground(payload, siteUrl) {
     "Content-Length": body.length,
   };
   // Shared secret so the background function can tell this call came from here.
-  if (process.env.INTERNAL_API_KEY) headers["x-internal-key"] = process.env.INTERNAL_API_KEY;
+  headers["x-internal-key"] = require("./lib/internal-call-lib").internalKey(url);
   return new Promise((resolve, reject) => {
     const req = https.request({
       hostname: url.hostname,

@@ -412,7 +412,7 @@ function triggerDetectBackground(payload, siteUrl) {
   const body = Buffer.from(JSON.stringify(payload));
   const url = new URL(`${siteUrl}/.netlify/functions/detect-hero-shots-background`);
   const headers = { "Content-Type": "application/json", "Content-Length": body.length };
-  if (process.env.INTERNAL_API_KEY) headers["x-internal-key"] = process.env.INTERNAL_API_KEY;
+  headers["x-internal-key"] = require("./lib/internal-call-lib").internalKey(url);
   return new Promise((resolve, reject) => {
     const req = https.request({ hostname: url.hostname, path: url.pathname, method: "POST", headers }, (res) => {
       res.on("data", () => {}); res.on("end", () => resolve(res.statusCode));

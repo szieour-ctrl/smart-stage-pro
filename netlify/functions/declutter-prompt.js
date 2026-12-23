@@ -66,7 +66,7 @@ function triggerBackground(payload, siteUrl, functionName) {
       headers: {
         "Content-Type": "application/json",
         "Content-Length": body.length,
-        ...(process.env.INTERNAL_API_KEY ? { "x-internal-key": process.env.INTERNAL_API_KEY } : {}),
+        "x-internal-key": require("./lib/internal-call-lib").internalKey(url),
       }
     }, (res) => {
       const chunks = [];

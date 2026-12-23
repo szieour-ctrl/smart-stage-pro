@@ -208,5 +208,8 @@ exports.handler = require("./lib/guard").protect(exports.handler, {
     if (!String(body.sourceUrl).startsWith(prefix) || /(\/|%2f)(\.|%2e){1,2}(\/|%2f|$)|\\/i.test(String(body.sourceUrl))) throw g.notYours();
     const m = String(body.sourceUrl).slice(prefix.length).match(/^(?:listings|staging-prospects)\/([^/?#]+)\//);
     if (m) await g.assertSlug(userId, decodeURIComponent(m[1]));
+    // v3: in a folder two accounts share, only the file's own account may rewrite its thumbnail.
+    let key; try { key = decodeURIComponent(String(body.sourceUrl).slice(prefix.length).split(/[?#]/)[0]); } catch { throw g.notYours(); }
+    if (!(await require("./lib/asset-scope").mayActOnKey(userId, key))) throw g.notYours();
   },
 });

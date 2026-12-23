@@ -291,6 +291,13 @@ exports.handler = async (event) => {
 // Phase 0a (Dec 22, 2026): sign-in and ownership are checked before the handler runs. See lib/guard.js.
 exports.handler = require("./lib/guard").protect(exports.handler, {
   check: async ({ userId, body }) => {
-    if (body.slug) await require("./lib/guard").assertSlug(userId, body.slug);
+    if (!body.slug) return;
+    // v3: this writes under staging-prospects/{slug}/, so a prospect of that slug decides, not a listing that shares the name.
+    const g = require("./lib/guard");
+    const r = await require("./lib/marketing-profile-lib").supabase("GET", "prospects", null, `?slug=eq.${encodeURIComponent(body.slug)}&select=user_id`);
+    if (r.status >= 300) throw new Error("access check failed: prospects " + r.status);
+    const owners = Array.isArray(r.data) ? r.data : [];
+    if (!owners.length) return g.assertSlug(userId, body.slug);
+    if (!owners.some((p) => p.user_id === userId) && !require("./lib/admin-check").isPlatformAdmin(userId)) throw g.notYours();
   },
 });

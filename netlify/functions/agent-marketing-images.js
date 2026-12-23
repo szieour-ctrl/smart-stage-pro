@@ -359,7 +359,7 @@ exports.handler = async (event) => {
     if (require("./lib/self-dispatch-lib").pageDispatch(event)) return reply(202, { assetId: row.id, charged: !!charged, credits: charged ? charged.credits : 0, dispatch: true });
     const siteUrl = selfBase(event, process.env.URL || `https://${event.headers && event.headers.host}`);
     try {
-      await fetch(`${siteUrl}/.netlify/functions/agent-marketing-image-background`, { method: "POST", headers: { "Content-Type": "application/json", "x-internal-key": process.env.INTERNAL_API_KEY }, body: JSON.stringify({ assetId: row.id, owner: userId }) });
+      await fetch(`${siteUrl}/.netlify/functions/agent-marketing-image-background`, { method: "POST", redirect: "error", headers: { "Content-Type": "application/json", "x-internal-key": require("./lib/internal-call-lib").internalKey(`${siteUrl}/.netlify/functions/agent-marketing-image-background`) }, body: JSON.stringify({ assetId: row.id, owner: userId }) });
     } catch (e) {
       console.error("agent-marketing image dispatch failed:", e.message);
       await supabase("PATCH", "agent_marketing_assets", { generation: { ...generation, state: "error", error: "Failed to start" }, status: "rejected" }, `?id=eq.${row.id}&user_id=eq.${userId}`);

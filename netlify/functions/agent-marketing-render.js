@@ -38,7 +38,7 @@ async function patchJob(id, fields) { await supabase("PATCH", "agent_marketing_j
 async function dispatchPrepare(jobId, retry, event, rerender) {
   if (require("./lib/self-dispatch-lib").pageDispatch(event)) return true;
   const siteUrl = selfBase(event, (process.env.SITE_URL || process.env.URL || "https://smartstagepro.com").replace(/\/+$/, ""));
-  await fetch(`${siteUrl}/.netlify/functions/agent-marketing-prepare-background`, { method: "POST", headers: { "Content-Type": "application/json", "x-internal-key": process.env.INTERNAL_API_KEY }, body: JSON.stringify({ jobId, retry: !!retry, ...(rerender ? { rerender: true } : {}) }) });
+  await fetch(`${siteUrl}/.netlify/functions/agent-marketing-prepare-background`, { method: "POST", redirect: "error", headers: { "Content-Type": "application/json", "x-internal-key": require("./lib/internal-call-lib").internalKey(`${siteUrl}/.netlify/functions/agent-marketing-prepare-background`) }, body: JSON.stringify({ jobId, retry: !!retry, ...(rerender ? { rerender: true } : {}) }) });
 }
 
 exports.handler = async (event) => {

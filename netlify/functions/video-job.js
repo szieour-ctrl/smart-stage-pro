@@ -341,7 +341,7 @@ function callDebitCredit(userId, cost, reason, isRefund = false) {
       headers: {
         "Content-Type":   "application/json",
         "Content-Length": Buffer.byteLength(bodyStr),
-        "x-internal-key": process.env.INTERNAL_API_KEY || "",
+        "x-internal-key": require("./lib/internal-call-lib").internalKey(url),
       }
     }, res => {
       let data = "";
@@ -905,22 +905,27 @@ async function resolveNarrationBilling({ userId, existingFreeUsed, wantsNarratio
 // Returns Map<imageUrl, { url, badgeType }>. A staged frame with no clean copy (older
 // Final) is simply absent from the map → Railway sees no badgeType for it → the whole
 // job falls back to the legacy baked-badge / center-crop behaviour. Never throws.
-async function getCleanCopyInfo(rows) {
+// v3: rows are read only from the job's own listing. A photo found only under another listing gets no clean copy (legacy path),
+// and two rows for one URL that disagree are not chosen between.
+async function getCleanCopyInfo(rows, listingId) {
   const info = new Map();
   try {
+    if (!listingId) return info;
     const urls = [...new Set(rows.map(r => r.image_url).filter(Boolean))];
     if (urls.length === 0) return info;
     const inList = urls.map(u => `"${String(u).replace(/"/g, "")}"`).join(",");
     const res = await supabase("GET", "staged_images", null,
-      `?cloudinary_staged_url=in.(${encodeURIComponent(inList)})&select=cloudinary_staged_url,clean_s3_key,badge_type`
+      `?cloudinary_staged_url=in.(${encodeURIComponent(inList)})&select=cloudinary_staged_url,clean_s3_key,badge_type,listing_id`
     );
     if (res.status !== 200 || !Array.isArray(res.data)) {
       console.warn("getCleanCopyInfo: staged_images query failed (legacy video path will be used):", res.status);
       return info;
     }
-    const byUrl = new Map(res.data.map(r => [r.cloudinary_staged_url, r]));
     for (const u of urls) {
-      const row = byUrl.get(u);
+      const all = res.data.filter(r => r.cloudinary_staged_url === u);
+      const own = all.filter(r => r.listing_id === listingId);
+      const row = own[0];
+      if (all.length && (!own.length || own.some(r => r.clean_s3_key !== row.clean_s3_key || r.badge_type !== row.badge_type))) continue;
       if (!row) {
         // Not a staged_images row → an external photo; nothing was altered, so no badge.
         info.set(u, { url: u, badgeType: "none" });
@@ -1135,7 +1140,7 @@ function validateAiMotionEligibility(frames) {
 // feature. Enforced server-side so a frontend bug that omits `formats`
 // can't silently default to two formats for an AI motion job.
 
-async function validateFormatChoiceForAiMotion(frames, formats) {
+async function validateFormatChoiceForAiMotion(frames, formats, listingId) {
   // CHANGED (Oct 15, 2026 — native 9:16): AI Motion jobs may now deliver BOTH formats.
   // 16:9 gets the Kling clips; 9:16 re-renders those same rooms as native Ken Burns from
   // the full photo (nearest equivalent move — no second Kling call, no extra cost).
@@ -1143,7 +1148,7 @@ async function validateFormatChoiceForAiMotion(frames, formats) {
   // legacy rule stands, because without it 9:16 would be an auto-crop of Kling output.
   const hasAiMotion = frames.some(usesAiMotion);
   if (!hasAiMotion || formats.length <= 1) return;
-  const info = await getCleanCopyInfo(frames.map(f => ({ image_url: f.imageUrl })));
+  const info = await getCleanCopyInfo(frames.map(f => ({ image_url: f.imageUrl })), listingId);
   const allReady = frames.every(f => f.assetId || info.has(f.imageUrl));   // GAP-001: saved Camera Ready photos are never altered, so they need no clean copy
   if (!allReady) {
     throw new Error(
@@ -1214,7 +1219,7 @@ async function createVideoJob({ listingId, projectId, userId, frames, formats, m
 
   // AI motion jobs must commit to one format — see comment above
   // validateFormatChoiceForAiMotion for why (composition risk, not cost).
-  await validateFormatChoiceForAiMotion(frames, formats);
+  await validateFormatChoiceForAiMotion(frames, formats, listingId);
 
   // CHANGE (July 13, 2026): the video-creation quota (5/12/40) no longer
   // hard-blocks action=create. Per Sam's direction: once a subscriber has
@@ -1492,7 +1497,7 @@ async function createVideoJob({ listingId, projectId, userId, frames, formats, m
     listingAddress = listingRes.data?.[0]?.address || null;
 
     // Dispatch to Railway.
-    const cleanInfo = await getCleanCopyInfo(frameRows);
+    const cleanInfo = await getCleanCopyInfo(frameRows, listingId);
     const invUrls = await resolveForDispatch(frameRows, listingId, invGet, (k, secs) => require("./lib/hero-store").signedGet(k, secs));   // GAP-001: re-validated, fresh 24h link at every dispatch
     const endCardPayload = await buildEndCardPayload({ userId, projectId, listingId, requestedVariant: endCardVariant });
     await dispatchToRailway({
@@ -1702,7 +1707,7 @@ async function regenerateVideoJob({ jobId, userId, frames, formats, musicStyle, 
 
   frames = await prepareInventoryFrames(frames, existing.listing_id, userId, invGet, callerId);   // GAP-001: stable id, ownership re-validated
   validateAiMotionEligibility(frames);
-  await validateFormatChoiceForAiMotion(frames, formats);
+  await validateFormatChoiceForAiMotion(frames, formats, existing.listing_id);
 
   // Sep 24, 2026: same plan gate as createVideoJob.
   const regenGateErr = planGateError(await getPlanContext(userId), frames);
@@ -1906,7 +1911,7 @@ async function regenerateVideoJob({ jobId, userId, frames, formats, musicStyle, 
     const listingRes = await supabase("GET", "listings", null, `?id=eq.${existing.listing_id}&select=address`);
     listingAddress = listingRes.data?.[0]?.address || null;
 
-    const cleanInfo = await getCleanCopyInfo(frameRows);
+    const cleanInfo = await getCleanCopyInfo(frameRows, existing.listing_id);
     const invUrls = await resolveForDispatch(frameRows, existing.listing_id, invGet, (k, secs) => require("./lib/hero-store").signedGet(k, secs));   // GAP-001: same on regenerate
     const endCardPayload = await buildEndCardPayload({ userId, projectId: existing.project_id, listingId: existing.listing_id, requestedVariant: endCardVariant });
     await dispatchToRailway({
@@ -2662,8 +2667,8 @@ exports.handler = async (event) => {
         // resolves fast — it is NOT waiting for generateAutoSelection()
         // to finish, only for Netlify to accept the dispatch.
         await fetch(`${siteUrl}/.netlify/functions/autoSelect-background`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", ...(process.env.INTERNAL_API_KEY ? { "x-internal-key": process.env.INTERNAL_API_KEY } : {}) },
+          method: "POST", redirect: "error",
+          headers: { "Content-Type": "application/json", "x-internal-key": require("./lib/internal-call-lib").internalKey(`${siteUrl}/.netlify/functions/autoSelect-background`) },
           body: JSON.stringify({ jobId, frames, narrationEnabled, hasExteriorEnhancement, poolRemaining }),
         });
       } catch (err) {
@@ -2836,3 +2841,5 @@ exports.handler = require("./lib/guard").protect(exports.handler, {
     if (jobId) await g.assertVideoJob(userId, jobId);
   },
 });
+
+exports._getCleanCopyInfo = getCleanCopyInfo;   // for tests

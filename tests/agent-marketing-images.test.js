@@ -87,7 +87,7 @@ require.cache[quotaPath] = { id: quotaPath, filename: quotaPath, loaded: true, e
 const dispatched = []; let dispatchOk = true;
 global.fetch = async (url, o) => { dispatched.push({ url, body: JSON.parse(o.body), key: o.headers["x-internal-key"] }); if (!dispatchOk) throw new Error("down"); return { ok: true }; };
 const { handler } = require("../netlify/functions/agent-marketing-images");
-const call = async (method, body, qs) => { const r = await handler({ httpMethod: method, headers: { host: "h" }, body: body ? JSON.stringify(body) : null, queryStringParameters: qs || null }); return { status: r.statusCode, json: JSON.parse(r.body) }; };
+const call = async (method, body, qs) => { const r = await handler({ httpMethod: method, headers: { host: "site.test" }, body: body ? JSON.stringify(body) : null, queryStringParameters: qs || null }); return { status: r.statusCode, json: JSON.parse(r.body) }; };
 const finish = (a) => { a.generation.state = "done"; a.asset_key = "agent-marketing-generated/x.png"; };
 
 test("off by default", async () => { delete process.env.AGENT_MARKETING_ENABLED; assert.strictEqual((await call("GET", null, { projectId: P1 })).status, 404); });

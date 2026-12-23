@@ -83,7 +83,7 @@ function callDebitCredit(userId, cost, reason, isRefund) {
     const bodyStr = JSON.stringify({ userId, cost, reason, isRefund: !!isRefund });
     const req = https.request({
       hostname: url.hostname, path: url.pathname, method: "POST",
-      headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(bodyStr), "x-internal-key": process.env.INTERNAL_API_KEY || "" },
+      headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(bodyStr), "x-internal-key": require("./internal-call-lib").internalKey(`${process.env.SITE_URL}/.netlify/functions/debit-credit`) },
     }, (res) => {
       let d = ""; res.on("data", (c) => (d += c));
       res.on("end", () => { try { resolve({ status: res.statusCode, data: JSON.parse(d || "{}") }); } catch { resolve({ status: res.statusCode, data: d }); } });

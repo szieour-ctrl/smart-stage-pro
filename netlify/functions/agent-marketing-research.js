@@ -323,7 +323,7 @@ exports.handler = async (event) => {
     const siteUrl = selfBase(event, process.env.URL || `https://${event.headers && event.headers.host}`);
     try {
       const res = await fetch(`${siteUrl}/.netlify/functions/agent-marketing-research-background`, {
-        method: "POST", headers: { "Content-Type": "application/json", "x-internal-key": process.env.INTERNAL_API_KEY },
+        method: "POST", redirect: "error", headers: { "Content-Type": "application/json", "x-internal-key": require("./lib/internal-call-lib").internalKey(`${siteUrl}/.netlify/functions/agent-marketing-research-background`) },
         body: JSON.stringify({ researchId: row.id, owner: userId }),
       });
       // A refused dispatch (e.g. 401 from a deploy behind team login) never starts the job: fail now instead of leaving the row "running".

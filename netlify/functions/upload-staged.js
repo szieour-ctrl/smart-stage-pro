@@ -111,13 +111,14 @@ async function lookupListingSlug(projectId) {
   if (!projectId || !process.env.SUPABASE_URL) return null;
   try {
     const res = await supabase("GET", "listings", null,
-      `?project_id=eq.${encodeURIComponent(projectId)}&select=slug,address&limit=1`
+      `?project_id=eq.${encodeURIComponent(projectId)}&select=slug,address,user_id&limit=1`
     );
     const row = res.data?.[0];
     if (!row) return null;
-    if (row.slug) return { slug: row.slug };
+    if (row.slug) return { slug: row.slug, ownerId: row.user_id };
 
-    const derived = slugifyAddress(row.address);
+    let derived = slugifyAddress(row.address);
+    if (derived) derived = await require("./lib/asset-scope").uniqueSlug(derived, row.user_id);
     if (derived) {
       // AWAITED (Aug 28, 2026 — fixed a real bug, not a hypothesis): see
       // upload-original.js's matching lookupListingSlug for the full
@@ -129,7 +130,7 @@ async function lookupListingSlug(projectId) {
         console.error("lookupListingSlug: slug backfill patch failed (non-fatal):", e.message);
       }
     }
-    return derived ? { slug: derived } : null;
+    return derived ? { slug: derived, ownerId: row.user_id } : null;
   } catch (err) {
     console.error("lookupListingSlug error (non-fatal, trying prospects next):", err.message);
     return null;
@@ -167,7 +168,7 @@ async function lookupProspectSlug(projectId) {
 // file's comment for why the Supabase insert happens before the S3 write
 // is even attempted. LISTINGS ONLY as of Sep 16, 2026 — Prospecting uses
 // prospectAssetKey() below instead, which never touches media_assets.
-async function reserveAssetKey({ listingSlug, room }) {
+async function reserveAssetKey({ listingSlug, room, ownerId }) {
   const roomSlug = slugifyRoom(room);
   const baseFolder = `listings/${listingSlug}/finals`;
 
@@ -189,6 +190,7 @@ async function reserveAssetKey({ listingSlug, room }) {
         room,
         image_type: "final",
         s3_key: key,
+        ...(ownerId ? { owner_user_id: ownerId, owner_basis: "upload" } : {}),
       });
       if (insertRes.status === 201 || insertRes.status === 200) return key;
       console.warn(`reserveAssetKey: key ${key} unavailable (status ${insertRes.status}), trying seq ${seq + 1}`);
@@ -234,7 +236,7 @@ exports.handler = async (event) => {
     if (roomName) {
       const listingInfo = await lookupListingSlug(projectId);
       if (listingInfo) {
-        key = await reserveAssetKey({ listingSlug: listingInfo.slug, room: roomName });
+        key = await reserveAssetKey({ listingSlug: listingInfo.slug, room: roomName, ownerId: listingInfo.ownerId });
       } else {
         const prospectInfo = await lookupProspectSlug(projectId);
         if (prospectInfo) key = prospectAssetKey({ slug: prospectInfo.slug, room: roomName });

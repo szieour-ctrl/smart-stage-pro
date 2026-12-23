@@ -23,6 +23,7 @@
 const { getStore } = require("@netlify/blobs");
 const https = require("https");
 const { S3Client, PutObjectTaggingCommand } = require("@aws-sdk/client-s3");
+const { mayActOnKey } = require("./lib/asset-scope");
 
 // Locks/unlocks the actual S3 object, not just our own page's reference to
 // it. Hiding an image from compliance-page.js and get-user-listings.js is
@@ -298,11 +299,15 @@ exports.handler = async (event) => {
       // failure on one field must not block the others or the Blobs-side
       // hide.
       const urlFields = ["originalUrl", "stagedUrl", "sbsUrl", "thumbnailUrl"];
-      const s3Results = await Promise.allSettled(
-        urlFields
-          .filter(f => target[f])
-          .map(f => setS3HiddenTag(target[f], nowHide))
-      );
+      // v3: project records hold browser-supplied URLs, so never tag a file that belongs to another account.
+      const own = [];
+      for (const f of urlFields) {
+        if (!target[f]) continue;
+        const key = parseS3Key(target[f]);
+        if (!key || await mayActOnKey(authUser.id, key)) own.push(f);
+        else console.warn("hide-image: not tagging another account's file for", imageId, f);
+      }
+      const s3Results = await Promise.allSettled(own.map(f => setS3HiddenTag(target[f], nowHide)));
       const s3Failures = s3Results
         .map(r => r.status === "fulfilled" ? r.value : { ok: false, error: r.reason?.message })
         .filter(r => !r.ok);

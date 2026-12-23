@@ -85,7 +85,7 @@ function callDebitCredit(userId, cost, reason, isRefund = true) {
         // Sep 24, 2026: debit-credit.js only accepts refunds from server
         // callers that present INTERNAL_API_KEY — without this header every
         // refund below would be rejected with 403.
-        "x-internal-key": process.env.INTERNAL_API_KEY || "",
+        "x-internal-key": require("./lib/internal-call-lib").internalKey(url),
       }
     }, res => {
       let data = "";

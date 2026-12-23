@@ -115,12 +115,20 @@ exports.handler = async (event) => {
         return { statusCode: 400, headers, body: JSON.stringify({ error: "Missing/invalid stagedUrl, cleanKey or badgeType" }) };
       }
       // Only keys this function itself issued for this project may be linked.
-      if (!cleanKey.startsWith(`${CLEAN_PREFIX}${projectId}/`)) {
+      const issued = String(cleanKey).startsWith(`${CLEAN_PREFIX}${projectId}/`) && /^\d+-[0-9a-f]{12}\.jpg$/.test(String(cleanKey).slice(`${CLEAN_PREFIX}${projectId}/`.length));
+      if (!issued) {
         return { statusCode: 400, headers, body: JSON.stringify({ error: "cleanKey does not belong to this project" }) };
       }
+      // v3: the write targets exactly the rows of this project's listing, selected and then updated by id.
+      const lr = await supabase("GET", "listings", null, `?project_id=eq.${encodeURIComponent(projectId)}&select=id&limit=1`);
+      const listingId = Array.isArray(lr.data) && lr.data[0] ? lr.data[0].id : null;
+      const found = listingId ? await supabase("GET", "staged_images", null,
+        `?listing_id=eq.${encodeURIComponent(listingId)}&cloudinary_staged_url=eq.${encodeURIComponent(stagedUrl)}&select=id`) : null;
+      const ids = found && Array.isArray(found.data) ? found.data.map((x) => x.id).filter(Boolean) : [];
+      if (!ids.length) return { statusCode: 404, headers, body: JSON.stringify({ error: "No matching staged image row to link" }) };
       const r = await supabase("PATCH", "staged_images",
         { clean_s3_key: cleanKey, badge_type: badgeType },
-        `?cloudinary_staged_url=eq.${encodeURIComponent(stagedUrl)}`
+        `?id=in.(${ids.map(encodeURIComponent).join(",")})&listing_id=eq.${encodeURIComponent(listingId)}`
       );
       if (r.status >= 300 || !Array.isArray(r.data) || r.data.length === 0) {
         console.error("upload-clean-copy link failed:", r.status, JSON.stringify(r.data).slice(0, 300));

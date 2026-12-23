@@ -103,7 +103,7 @@ function callDebitCredit(userId, cost, reason) {
       headers: {
         "Content-Type":   "application/json",
         "Content-Length": Buffer.byteLength(bodyStr),
-        "x-internal-key": process.env.INTERNAL_API_KEY || "",
+        "x-internal-key": require("./lib/internal-call-lib").internalKey(url),
       },
     }, res => {
       let data = "";

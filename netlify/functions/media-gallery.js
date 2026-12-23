@@ -33,6 +33,7 @@
 //                            another subscriber's slug directly
 
 const https = require("https");
+const { visibleSlugRows } = require("./lib/asset-scope");
 
 function supabase(method, table, body, queryParams = "") {
   return new Promise((resolve, reject) => {
@@ -181,8 +182,12 @@ exports.handler = async (event) => {
       if (slugs.length) {
         const inList = slugs.map(s => `"${s.replace(/"/g, "")}"`).join(",");
         const a = await supabase("GET", "media_assets", null,
-          `?listing_slug=in.(${encodeURIComponent(inList)})&select=listing_slug,image_type,thumbnail_key,s3_key,created_at&order=created_at.desc&or=(disclosure_class.is.null,disclosure_class.neq.original_disclosure)`);
-        for (const row of (Array.isArray(a.data) ? a.data : [])) {
+          `?listing_slug=in.(${encodeURIComponent(inList)})&select=listing_slug,image_type,thumbnail_key,s3_key,owner_user_id,created_at&order=created_at.desc&or=(disclosure_class.is.null,disclosure_class.neq.original_disclosure)`);
+        const all = Array.isArray(a.data) ? a.data : [];
+        const mine = [];
+        for (const slug of slugs) mine.push(...await visibleSlugRows(authUser.id, slug, all.filter((x) => x.listing_slug === slug)));
+        mine.sort((x, y) => String(y.created_at).localeCompare(String(x.created_at)));
+        for (const row of mine) {
           const st = stats[row.listing_slug] || (stats[row.listing_slug] = { finals: 0, originals: 0, cover: null, fallback: null });
           if (row.image_type === "final") {
             st.finals++;
@@ -217,13 +222,13 @@ exports.handler = async (event) => {
       }
 
       const res = await supabase("GET", "media_assets", null,
-        `?listing_slug=eq.${encodeURIComponent(slug)}&select=id,room,image_type,s3_key,thumbnail_key,created_at&order=room.asc,image_type.asc,s3_key.asc&or=(disclosure_class.is.null,disclosure_class.neq.original_disclosure)`
+        `?listing_slug=eq.${encodeURIComponent(slug)}&select=id,room,image_type,s3_key,thumbnail_key,owner_user_id,created_at&order=room.asc,image_type.asc,s3_key.asc&or=(disclosure_class.is.null,disclosure_class.neq.original_disclosure)`
       );
       if (res.status >= 400) {
         return { statusCode: 500, headers, body: JSON.stringify({ error: "Asset lookup failed", detail: res.data }) };
       }
 
-      const assets = (res.data || []).map(row => ({
+      const assets = (await visibleSlugRows(authUser.id, slug, res.data || [])).map(row => ({
         assetId: row.id,
         room: row.room || "Unassigned",
         imageType: row.image_type,

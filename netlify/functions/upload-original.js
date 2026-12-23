@@ -174,13 +174,14 @@ async function lookupListingSlug(projectId, column = "project_id") {
   if (!projectId || !process.env.SUPABASE_URL) return null;
   try {
     const res = await supabase("GET", "listings", null,
-      `?${column}=eq.${encodeURIComponent(projectId)}&select=slug,address&limit=1`
+      `?${column}=eq.${encodeURIComponent(projectId)}&select=slug,address,user_id&limit=1`
     );
     const row = res.data?.[0];
     if (!row) return null;
-    if (row.slug) return { slug: row.slug };
+    if (row.slug) return { slug: row.slug, ownerId: row.user_id };
 
-    const derived = slugifyAddress(row.address);
+    let derived = slugifyAddress(row.address);
+    if (derived) derived = await require("./lib/asset-scope").uniqueSlug(derived, row.user_id);
     if (derived) {
       // AWAITED (Aug 28, 2026 — fixed a real bug, not a hypothesis):
       // Netlify Functions can freeze/tear down the execution environment
@@ -192,7 +193,7 @@ async function lookupListingSlug(projectId, column = "project_id") {
         console.error("lookupListingSlug: slug backfill patch failed (non-fatal):", e.message);
       }
     }
-    return derived ? { slug: derived } : null;
+    return derived ? { slug: derived, ownerId: row.user_id } : null;
   } catch (err) {
     console.error("lookupListingSlug error (non-fatal, trying prospects next):", err.message);
     return null;
@@ -244,7 +245,7 @@ async function lookupProspectSlug(projectId) {
 // Prospecting now has its own, much simpler key function below
 // (prospectAssetKey) that never touches media_assets at all — see file
 // header for why.
-async function reserveAssetKey({ listingSlug, room, imageType, ext }) {
+async function reserveAssetKey({ listingSlug, room, imageType, ext, ownerId }) {
   const roomSlug = slugifyRoom(room);
   const typeFolder = imageType === "original" ? "originals" : "finals";
   const baseFolder = `listings/${listingSlug}/${typeFolder}`;
@@ -267,6 +268,7 @@ async function reserveAssetKey({ listingSlug, room, imageType, ext }) {
         room,
         image_type: imageType,
         s3_key: key,
+        ...(ownerId ? { owner_user_id: ownerId, owner_basis: "upload" } : {}),
       });
       if (insertRes.status === 201 || insertRes.status === 200) return key;
       console.warn(`reserveAssetKey: key ${key} unavailable (status ${insertRes.status}), trying seq ${seq + 1}`);
@@ -345,7 +347,7 @@ exports.handler = async (event) => {
     if (photoInfo) {
       // key already set above
     } else if (listingInfo) {
-      key = await reserveAssetKey({ listingSlug: listingInfo.slug, room: roomName || "Room", imageType: "original", ext });
+      key = await reserveAssetKey({ ownerId: listingInfo.ownerId, listingSlug: listingInfo.slug, room: roomName || "Room", imageType: "original", ext });
       if (key) usedReadableKey = true;
     } else {
       const prospectInfo = await lookupProspectSlug(projectId);

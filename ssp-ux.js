@@ -7,6 +7,7 @@
   'use strict';
   let barText = '';
   let marketing = false, reels = [], category = 'all', brandWatch = null, badgeWatch = null;
+  let workLoaded = false;
   let usage = {}, waiting = [], made = { rendering: [], completed: [] }, intent = null, intentWatch = null;
   const extras = {}; // listing id -> saved photos and video work, read once per visit
   let sizeWatch = null, toolWatch = null, tool = null;
@@ -56,9 +57,10 @@
     on = true; forUser = user.id;
     document.body.classList.add('ux-on');
     if (!barText) barText = $('compliance-bar-text')?.textContent || '';
-    buildNav(); watchNotices(); watchHeader(); watchBrand(); watchBadges(); checkMarketing();
-    if (hasWork() || SESSION.projectId) { showContext(); toolNotices(); }
+    buildNav(); watchHeader(); watchBrand(); watchBadges(); checkMarketing();
+    if (hasWork() || SESSION.projectId) showContext();
     else if (first || !view) go('dashboard');
+    if (first) loginNotice();
   }
 
   // Agent Marketing is offered only where its own server check says yes (the same question its page asks).
@@ -104,8 +106,7 @@
   }
 
   function leave() {
-    if (observer) { observer.disconnect(); observer = null; }
-    releaseNotices();
+    forgetNotice(); workLoaded = false;
     resetBar();
     if (sizeWatch) { sizeWatch.disconnect(); sizeWatch = null; }
     stopToolWatch(); closeLightbox(); closePicker(); tool = null;
@@ -116,7 +117,7 @@
     usage = {}; waiting = []; made = { rendering: [], completed: [] }; endIntent();
     document.body.style.removeProperty('--ux-strong'); document.body.style.removeProperty('--ux-accent');
     Object.keys(images).forEach(k => delete images[k]);
-    ['ux-nav', 'ux-account', 'ux-page', 'ux-context', 'ux-tool-notices'].forEach(id => $(id)?.remove());
+    ['ux-nav', 'ux-quick', 'ux-account', 'ux-page', 'ux-context'].forEach(id => $(id)?.remove());
     document.body.classList.remove('ux-on');
     on = false; forUser = null; view = null; currentId = null; loadError = '';
   }
@@ -141,7 +142,13 @@
       <button type="button" data-proxy="header-getting-started-btn">Getting Started</button>
       <button type="button" data-proxy="header-faq-btn">FAQ</button>
       <button type="button" data-proxy="header-signout-btn">Sign Out</button></div>`;
+    // Wide screens show the account destinations as links; narrower ones keep them in the Account menu.
+    const quick = document.createElement('nav');
+    quick.id = 'ux-quick'; quick.className = 'ux-quick'; quick.setAttribute('aria-label', 'Account');
+    quick.innerHTML = [...acct.querySelectorAll('[data-proxy]')].map(b => `<button type="button" class="ux-navlink btn-ghost" data-proxy="${b.dataset.proxy}">${b.textContent}</button>`).join('');
+    quick.addEventListener('click', e => { const b = e.target.closest('[data-proxy]'); if (b) $(b.dataset.proxy).click(); });
     right.prepend(nav);
+    right.appendChild(quick);
     right.appendChild(acct);
     nav.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b) go(b.dataset.go); });
     acct.addEventListener('click', e => { const b = e.target.closest('[data-proxy]'); if (b) { acct.open = false; $(b.dataset.proxy).click(); } });
@@ -161,18 +168,52 @@
     if (!sizeWatch && root.ResizeObserver) { sizeWatch = new ResizeObserver(set); sizeWatch.observe(header); }
   }
 
-  // ── Recovery notices: the existing Hero Shot and video notices, shown on the Dashboard instead of floating ──
-  const NOTICES = '#hs-recovered, #pending-video-banner';
-  function adoptNotices() {
-    const slot = $('ux-notices') || $('ux-tool-notices');
-    if (slot) document.querySelectorAll(NOTICES).forEach(el => { if (el.parentNode !== slot) slot.appendChild(el); });
+  // ── Recovery and download notices ──────────────────────
+  // Shown once after sign-in, at most 30 seconds, in the page flow so nothing is covered. The Dashboard and each
+  // property keep the permanent record; the floating notices of the older interface are not shown here.
+  const NOTICE_MS = 30000, NOTICE_FADE_MS = 1000;
+  let noticeTimers = [], noticePoll = null;
+  const noticeKey = () => 'ssp_login_notice_' + forUser;
+  const noticeSeen = () => { try { return sessionStorage.getItem(noticeKey()) === '1'; } catch (e) { return false; } };
+  function closeNotice() {
+    noticeTimers.forEach(clearTimeout); noticeTimers = [];
+    if (noticePoll) { clearInterval(noticePoll); noticePoll = null; }
+    $('ux-login-notice')?.remove();
   }
-  function releaseNotices() { document.querySelectorAll('.ux-notices > :is(' + NOTICES + ')').forEach(el => document.body.appendChild(el)); }
-  function watchNotices() {
-    if (observer) return;
-    observer = new MutationObserver(adoptNotices);
-    observer.observe(document.body, { childList: true });
+  const heroSummary = () => (typeof HeroSub !== 'undefined' && HeroSub.summary ? HeroSub.summary() : null);
+  function noticeLines() {
+    const p = productions(), h = heroSummary(), out = [];
+    const rendering = p.progress.filter(x => x.state === 'Rendering').length;
+    if (p.ready.length) out.push(p.ready.length === 1 ? `${p.ready[0].kind} ready to download` : `${p.ready.length} videos and Reels ready to download`);
+    if (rendering) out.push(rendering === 1 ? '1 video or Reel rendering' : `${rendering} videos and Reels rendering`);
+    if (h) out.push(`${count(h.count, 'Hero Shot composition')} from an earlier session`);
+    return out;
   }
+  function showNotice(lines) {
+    if (!on || noticeSeen()) return;
+    try { sessionStorage.setItem(noticeKey(), '1'); } catch (e) {}
+    const box = document.createElement('div');
+    box.id = 'ux-login-notice'; box.className = 'ux-login-notice'; box.setAttribute('role', 'status');
+    box.innerHTML = `<span>${lines.map(esc).join('. ')}. Your Dashboard keeps these.</span><button type="button" class="ux-btn ux-btn-small" aria-label="Dismiss notification">Dismiss</button>`;
+    box.querySelector('button').onclick = closeNotice;
+    document.querySelector('.header').after(box);
+    noticeTimers = [setTimeout(() => box.classList.add('is-leaving'), NOTICE_MS - NOTICE_FADE_MS), setTimeout(closeNotice, NOTICE_MS)];
+  }
+  // Waits for the listings, video work and Hero Shot recovery to load, so one notice reports all of them.
+  function loginNotice() {
+    closeNotice();
+    if (noticeSeen()) return;
+    let ticks = 0;
+    noticePoll = setInterval(() => {
+      ticks++;
+      const settled = !!_dashboardData && workLoaded && (typeof HeroSub === 'undefined' || !HeroSub.recovered || HeroSub.recovered());
+      if (!settled && ticks < 40) return;
+      clearInterval(noticePoll); noticePoll = null;
+      const lines = noticeLines();
+      if (lines.length) showNotice(lines);
+    }, 500);
+  }
+  function forgetNotice() { if (forUser) { try { sessionStorage.removeItem(noticeKey()); } catch (e) {} } closeNotice(); }
 
   // ── Views ──────────────────────────────────────────────
   function page() {
@@ -190,9 +231,8 @@
   }
 
   function go(next, id) {
-    releaseNotices();
+    if (view && view !== next) closeNotice(); // not shown again when moving around the workspace
     resetBar(); // the project line belongs to the staging tool
-    $('ux-tool-notices')?.remove();
     if (next !== 'workspace' || currentId !== id) category = 'all';
     library?.leaveView();
     view = next; currentId = id || null; tool = null;
@@ -230,7 +270,6 @@
     const el = $('ux-page');
     if (!el) return;
     const focused = document.activeElement?.id === 'ux-compliance';
-    releaseNotices();
     if (!_dashboardData) {
       el.innerHTML = loadError
         ? `<div class="ux-panel ux-note ux-error">${esc(loadError)} <button type="button" class="ux-btn" data-act="retry">Try again</button></div>`
@@ -243,7 +282,6 @@
     else if (library && (view === 'photos' || view === 'smart') && find(currentId)) library[view](el, find(currentId));
     else if (library && view === 'gallery') library.gallery(el);
     else renderDashboardView(el);
-    adoptNotices();
     if (focused) $('ux-compliance')?.focus({ preventScroll: true });
   }
 
@@ -280,6 +318,7 @@
     if (owner !== forUser) return;
     waiting = (pending && pending.jobs) || [];
     made = { rendering: (list && list.rendering) || [], completed: (list && list.completed) || [] };
+    workLoaded = true;
     if ($('ux-page')) render();
   }
 
@@ -411,10 +450,19 @@
     return `<div class="ux-panel ux-resume ux-note-row"><div>${p.kind} ${ready ? 'ready to review' : 'rendering'} for ${esc(p.address || (l && l.address) || 'a listing')}</div>
       <span class="ux-note-act">${more ? `<button type="button" class="ux-chiplink" data-act="studio">+${more} more</button>` : ''}<button type="button" class="ux-btn ux-btn-small" data-act="video" data-id="${p.listingId}">${ready ? 'Review' : 'View'}</button></span></div>`;
   }
+  // Drafts are temporary; purchased finals are saved with their property.
+  function heroRow() {
+    const h = heroSummary();
+    if (!h) return '';
+    const until = h.until ? ` Drafts are kept until ${fmt(h.until)}.` : '';
+    const bought = h.finals ? ` ${h.finals} with a purchased final, saved with the property.` : '';
+    return `<div class="ux-panel ux-resume ux-note-row"><div>Hero Shots: ${count(h.count, 'composition')} from an earlier session.${bought}${until}</div>
+      <span class="ux-note-act"><button type="button" class="ux-btn ux-btn-small" data-act="hero-recovered">View</button></span></div>`;
+  }
   function waitingBlock() {
     const p = productions();
     return `<section class="ux-waiting" aria-label="Notifications">
-      <div class="ux-group"><h2>Ready for Review</h2><div id="ux-notices" class="ux-notices">${noticeRow(p.ready, true)}</div></div>
+      <div class="ux-group"><h2>Ready for Review</h2><div class="ux-notices">${noticeRow(p.ready, true)}${heroRow()}</div></div>
       <div class="ux-group"><h2>Processing</h2><div class="ux-notices">${noticeRow(p.progress.filter(x => x.state === 'Rendering'), false)}</div></div>
     </section>`;
   }
@@ -649,7 +697,7 @@
     fetch('/.netlify/functions/listing-asset', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token }, body: JSON.stringify({ action: 'list', listingId: l.id }) })
       .then(r => r.ok ? r.json() : null).then(d => {
         entry.ready = ((d && d.assets) || []).filter(a => a.kind === 'camera_ready' || a.kind === 'source_original')
-          .map(a => ({ roomName: a.room || a.filename || 'Photo', thumbnailUrl: a.thumbUrl, stagedUrl: a.processingUrl || a.nativeUrl || a.thumbUrl }));
+          .map(a => ({ roomName: a.room || a.filename || 'Photo', thumbnailUrl: a.thumbUrl, stagedUrl: a.processingUrl || a.nativeUrl || a.thumbUrl, downloadUrl: a.nativeUrl || a.processingUrl }));
         done();
       }).catch(() => {});
     fetch(`/.netlify/functions/video-job?action=pending&userId=${encodeURIComponent(owner)}&listingId=${encodeURIComponent(l.id)}`, { headers: { 'Authorization': 'Bearer ' + token } })
@@ -728,6 +776,23 @@
 
   // ── Lightbox ───────────────────────────────────────────
   function closeLightbox() { $('ux-lightbox')?.remove(); }
+  // Saves the stored full-resolution file itself. Nothing is rendered again and no credit is involved.
+  async function saveImage(url, name) {
+    if (!url) return showToast('That image could not be downloaded.', 'error');
+    const base = String(name || 'photo').replace(/[^A-Za-z0-9 ._-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'photo';
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('storage ' + res.status);
+      const blob = await res.blob();
+      const ext = ({ 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic', 'image/heif': 'heif' })[blob.type] || 'jpg';
+      const href = URL.createObjectURL(blob), a = document.createElement('a');
+      a.href = href; a.download = `${base}.${ext}`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(href), 30000);
+    } catch (e) {
+      if (!root.open(url, '_blank', 'noopener')) showToast('That image could not be downloaded. Please try again.', 'error');
+    }
+  }
   function openLightbox(list, start) {
     if (!list.length) return;
     closeLightbox();
@@ -736,7 +801,7 @@
     const box = document.createElement('div');
     box.id = 'ux-lightbox'; box.className = 'ux-lightbox';
     box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', 'Property image');
-    box.innerHTML = `<button type="button" class="ux-btn" data-lb="close">Close</button><button type="button" class="ux-btn" data-lb="prev" aria-label="Previous image">Previous</button>
+    box.innerHTML = `<button type="button" class="ux-btn" data-lb="download">Download Image</button><button type="button" class="ux-btn" data-lb="close">Close</button><button type="button" class="ux-btn" data-lb="prev" aria-label="Previous image">Previous</button>
       <figure><img alt=""><figcaption></figcaption></figure><button type="button" class="ux-btn" data-lb="next" aria-label="Next image">Next</button>`;
     const show = () => {
       const t = list[i];
@@ -747,7 +812,11 @@
     const close = () => { box.remove(); if (back && back.focus) back.focus(); };
     box.addEventListener('click', e => {
       const b = e.target.closest('[data-lb]');
-      if (b) { if (b.dataset.lb === 'close') close(); else step(b.dataset.lb === 'next' ? 1 : -1); }
+      if (b) {
+        if (b.dataset.lb === 'close') close();
+        else if (b.dataset.lb === 'download') { const t = list[i]; saveImage(t.downloadUrl || t.stagedUrl, `${t.roomName || 'Room'} ${i + 1}`); }
+        else step(b.dataset.lb === 'next' ? 1 : -1);
+      }
       else if (e.target === box) close();
     });
     box.addEventListener('keydown', e => {
@@ -761,25 +830,14 @@
 
   // ── Into the existing staging tool ─────────────────────
   function showTool(step, label) {
-    releaseNotices(); closeLightbox();
+    closeNotice(); closeLightbox();
     $('ux-page')?.remove();
     view = null; tool = label || null; markNav();
     $('app-container').classList.remove('hidden');
     if (SESSION.projectAddress) continueToUpload(); else resetBar(); // sets the project line in the compliance bar
     showStep(step);
     showContext();
-    toolNotices();
     window.scrollTo(0, 0);
-  }
-
-  function toolNotices() {
-    if (!$('ux-tool-notices')) {
-      const slot = document.createElement('div');
-      slot.id = 'ux-tool-notices'; slot.className = 'ux-notices ux-tool-notices';
-      const bar = $('ux-context');
-      if (bar) bar.after(slot); else $('app-container').prepend(slot);
-    }
-    adoptNotices();
   }
 
   const visible = id => { const e = $(id); return !!e && !e.classList.contains('hidden'); };
@@ -878,6 +936,7 @@
       case 'pick-video': openPicker('video'); break;
       case 'new-video': startVideoAddress(); break;
       case 'studio': go('studio'); break;
+      case 'hero-recovered': if (typeof HeroSub !== 'undefined') HeroSub.openRecovered(); break;
       case 'intent-video': openBuilder({ id: SESSION.listingId, projectId: SESSION.projectId }); break;
       case 'intent-reel': openBuilder({ id: SESSION.listingId, projectId: SESSION.projectId }, 'reel'); break;
       case 'intent-cancel': go('dashboard'); break;
@@ -961,6 +1020,7 @@
   library?.attach({ find, listings, render, current: () => `${view}:${currentId}`, stepBar: (l, current) => stepBar(l, current),
     visibleImages: l => imageList(l), loadVisible: l => loadImages(l), useInTool, uploadFromDevice: () => { showStep('step-upload'); fileInput.click(); } });
 
+  root.addEventListener?.('ssp-hero-recovered', () => { if (on && view === 'dashboard') render(); });
   root.sspUX = { enter, leave, go, isOn: () => on };
   // If sign-in finished before this file loaded, start now.
   if (_currentUser && !$('app-container').classList.contains('hidden')) enter(_currentUser);

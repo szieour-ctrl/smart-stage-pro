@@ -122,6 +122,8 @@
 }
 .hs-stage{position:relative;background:#1a1714;border-radius:10px;overflow:hidden;line-height:0;aspect-ratio:3/2}
 .hs-stage img{width:100%;height:100%;object-fit:contain;display:block}
+.hs-dlimg{position:absolute;top:10px;left:10px;z-index:2;background:#1f2420;color:#fff;font-weight:700;font-size:.8rem;border:none;border-radius:8px;min-height:44px;padding:0 14px;cursor:pointer}
+.hs-stage:has(.hs-dlimg) .hs-tag{top:auto;bottom:10px}
 .hs-tag{position:absolute;top:10px;left:10px;background:#1f2420;color:#fff;font-weight:700;font-size:.8rem;padding:8px 14px;border-radius:8px;line-height:1}
 .hs-fs{position:absolute;top:10px;right:10px;background:#1f2420;color:#fff;font-weight:700;font-size:.8rem;border:none;border-radius:8px;min-height:44px;min-width:44px;padding:0 14px;cursor:pointer}
 .hs-h3{font-size:1.05rem;font-weight:700;margin:14px 0 8px}
@@ -452,10 +454,20 @@
 
   // ═══ Persistent recovery: drafts and purchased finals come back after a refresh, a closed browser or a later sign-in ═══
   const fmtDate = (iso) => { try { return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }); } catch (e) { return ''; } };
-  let recovering = null, recoverEpoch = 0;
+  let recovering = null, recoverEpoch = 0, recoveredDone = false;
+  const announceRecovered = () => { try { root.dispatchEvent(new root.Event('ssp-hero-recovered')); } catch (e) {} };
+  // What an earlier session left, for the Dashboard and the sign-in notice.
+  function summary() {
+    const gs = Object.values(recoveredRoom.heroGroups).filter(g => Object.values(g.entryIds).length);
+    if (!gs.length) return null;
+    const until = gs.map(g => Date.parse(g.expiresAt)).filter(t => t > Date.now()).sort((a, b) => a - b)[0];
+    const finals = gs.filter(g => Object.values(g.entryIds).some(id => recoveredRoom.heroDetailShots[id].finalPurchased)).length;
+    return { count: gs.length, finals, until: until ? new Date(until).toISOString() : null, firstId: gs[0].id };
+  }
+  const openRecovered = () => { const s = summary(); if (s) openGallery(RECOVERED_ROOM, s.firstId); };
   // Sign-out: a recovery still loading must not put its notice back, and on Sign Out the recovered drafts are dropped.
   function clear(keepWork) {
-    recoverEpoch++; recovering = null;
+    recoverEpoch++; recovering = null; recoveredDone = false;
     document.getElementById('hs-recovered')?.remove();
     if (!keepWork) { recoveredRoom.heroGroups = {}; recoveredRoom.heroDetailShots = {}; }
   }
@@ -465,7 +477,7 @@
     const mine = recovering = (async () => {
       const r = await post('recover', {}).catch(() => null);
       if (epoch !== recoverEpoch) return [];
-      if (!r || !r.ok) { if (!(opts && opts.quiet)) root.showToast('Your Hero Shots could not be loaded right now. Nothing is lost; try again in a moment.', 'error'); return []; }
+      if (!r || !r.ok) { recoveredDone = true; if (!(opts && opts.quiet)) root.showToast('Your Hero Shots could not be loaded right now. Nothing is lost; try again in a moment.', 'error'); return []; }
       const live = new Set(); SESSION.rooms.forEach(rm => Object.values(rm.heroGroups || {}).forEach(g => live.add(g.cropId)));
       recoveredRoom.heroGroups = {}; recoveredRoom.heroDetailShots = {};
       let nextId = 0;
@@ -491,6 +503,7 @@
         recoveredRoom.heroGroups[g.id] = g;
       });
       showRecoveredBanner();
+      recoveredDone = true; announceRecovered();
       return Object.values(recoveredRoom.heroGroups);
     })();
     mine.finally(() => { if (recovering === mine) recovering = null; });
@@ -563,7 +576,7 @@
       html += '<div class="hs-nav"><button type="button" class="hs-btn" id="hs-prev"' + (gi === 0 ? ' disabled' : '') + '>\u2039 Previous</button><div class="mid">Shot ' + (gi + 1) + ' of ' + list.length + '</div><button type="button" class="hs-btn" id="hs-next"' + (gi === list.length - 1 ? ' disabled' : '') + '>Next \u203a</button></div>';
       html += '<div class="hs-two"><div class="hs-left">';
       if (img) {
-        html += '<div class="hs-stage" id="hs-stage"><div class="hs-tag">' + ((isFinal || recFinal) ? (isFinal ? 'FINAL' : 'DRAFT \u00b7 FINAL PURCHASED') : 'DRAFT') + '</div><button type="button" class="hs-fs" id="hs-fs">Full screen</button><img alt="' + esc(g.name) + ', ' + esc(LABEL[style]) + (isFinal ? ' final' : ' draft') + '" src="' + esc(imgSrc(img)) + '"></div>';
+        html += '<div class="hs-stage" id="hs-stage"><div class="hs-tag">' + ((isFinal || recFinal) ? (isFinal ? 'FINAL' : 'DRAFT \u00b7 FINAL PURCHASED') : 'DRAFT') + '</div><button type="button" class="hs-fs" id="hs-fs">Full screen</button>' + ((isFinal || recFinal) && root.document.body.classList.contains('ux-on') ? '<button type="button" class="hs-dlimg" id="hs-dlimg">Download Image</button>' : '') + '<img alt="' + esc(g.name) + ', ' + esc(LABEL[style]) + (isFinal ? ' final' : ' draft') + '" src="' + esc(imgSrc(img)) + '"></div>';
         if (g.expiresAt) html += '<div class="hs-exp">Saved until ' + esc(fmtDate(g.expiresAt)) + (e && e.finalPurchased ? ' \u00b7 your purchased final stays available' : '') + '</div>';
         html += '</div><div class="hs-right">';
         html += '<h3 class="hs-h3">Choose a draft</h3><div role="radiogroup" aria-label="Draft styles">';
@@ -628,6 +641,7 @@
       q('#hs-next') && (q('#hs-next').onclick = () => { gi++; style = null; render(); });
       panel.querySelectorAll('.hs-opt').forEach(b => { b.onclick = () => { if (b.getAttribute('aria-disabled') === 'true') return; style = b.dataset.style; render(); const nb = panel.querySelector('.hs-opt[aria-checked=true]'); nb && nb.focus(); }; });
       q('#hs-fs') && (q('#hs-fs').onclick = () => { const st = q('#hs-stage'); const f = st.requestFullscreen || st.webkitRequestFullscreen; if (f) f.call(st); });
+      q('#hs-dlimg') && (q('#hs-dlimg').onclick = () => { if (e.status === 'final' && e.finalBase64) root.downloadHeroDetailShot(roomId, e.id); else q('#hs-dl-rec') && q('#hs-dl-rec').click(); });
       q('#hs-cmp') && (q('#hs-cmp').onclick = () => compare(g, e));
       q('#hs-retry-comp') && (q('#hs-retry-comp').onclick = async () => { await root.retryHeroShotComplianceAttach(roomId, e.id); render(); });
       q('#hs-refine') && (q('#hs-refine').onclick = () => refine(g, e));
@@ -667,5 +681,5 @@
     document.body.appendChild(o); render(); galleryRefresh = () => { if (!document.querySelector('.hr-overlay') && !document.getElementById('hs-cmp-ov')) { const keep = panel.querySelector('.hs-body') ? panel.querySelector('.hs-body').scrollTop : 0; render(); const b = panel.querySelector('.hs-body'); if (b) b.scrollTop = keep; } };
   }
 
-  root.HeroSub = { clear, refresh, brandingAdvisory, openSelector, openPreview, generate, openGallery, resumePending, recover, roomFor: room, RECOVERED_ROOM, groupsOf, missingText, causeOf, STYLES, PRICING_VERSION, TERMS, post };
+  root.HeroSub = { clear, refresh, brandingAdvisory, openSelector, openPreview, generate, openGallery, resumePending, recover, recovered: () => recoveredDone, summary, openRecovered, roomFor: room, RECOVERED_ROOM, groupsOf, missingText, causeOf, STYLES, PRICING_VERSION, TERMS, post };
 })(window);

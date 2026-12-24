@@ -231,6 +231,7 @@ body.ux-on.ux-intent-video label:has(>#prospecting-toggle){display:none !importa
 .ux-side h2{font-size:.95rem;margin:0;}
 .ux-side p{font-size:.82rem;color:var(--ux-muted);margin:0;}
 .ux-lightbox{position:fixed;inset:0;z-index:100001;background:rgba(20,18,16,.94);display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-rows:auto minmax(0,1fr);gap:var(--ux-s3);align-items:center;padding:var(--ux-s4);}
+.ux-lightbox [data-lb=download]{grid-column:1;grid-row:1;justify-self:start;}
 .ux-lightbox [data-lb=close]{grid-column:3;grid-row:1;}
 .ux-lightbox [data-lb=prev]{grid-column:1;grid-row:2;}
 .ux-lightbox figure{grid-column:2;grid-row:2;margin:0;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:0;}
@@ -337,6 +338,7 @@ body.ux-on .db-action-btn.primary{background:var(--ux-ink);border-color:var(--ux
   .ux-tile-body b{white-space:normal;font-size:.82rem;}
   .ux-tile-body>span{flex-wrap:wrap;}
   .ux-lightbox{grid-template-columns:1fr 1fr;grid-template-rows:auto minmax(0,1fr) auto;}
+  .ux-lightbox [data-lb=download]{grid-column:1;grid-row:1;}
   .ux-lightbox [data-lb=close]{grid-column:2;grid-row:1;justify-self:end;}
   .ux-lightbox figure{grid-column:1/-1;}
   .ux-lightbox [data-lb=prev]{grid-column:1;grid-row:3;}
@@ -439,6 +441,25 @@ body.ux-on #project-card-content a:hover{border-color:var(--ux-strong);backgroun
   .ux-pair-img{grid-template-columns:1fr;}
   .ux-seg button,.ux-ver,.ux-photos+.ux-selbar .ux-btn{min-height:44px;}
   .ux-picker-head{flex-wrap:wrap;}
-  .ux-picker-head>div:first-child{flex:1 1 100%;}
+  .ux-picker-head>.ux-picker-title{flex:1 1 100%;}
   .ux-selbar{padding-right:var(--ux-s3);bottom:64px;flex-wrap:wrap;}
+}
+
+/* Notices: the older floating ones are replaced by one sign-in notice in the page flow. */
+body.ux-on #hs-recovered,body.ux-on #pending-video-banner{display:none !important;}
+.ux-login-notice{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:12px auto 0;width:min(1200px,calc(100% - 28px));box-sizing:border-box;
+  background:#fff;border:1px solid #e2dcd2;border-left:4px solid var(--ux-accent,#b8975a);border-radius:8px;padding:10px 14px;font-family:var(--ux-sans,'DM Sans',sans-serif);font-size:.88rem;color:#1a1714;opacity:1;transition:opacity 1s ease;}
+.ux-login-notice.is-leaving{opacity:0;}
+@media (prefers-reduced-motion:reduce){.ux-login-notice{transition:none;}}
+.ux-picker-head .ux-picker-lead{flex:0 0 auto;}
+.ux-picker-head .ux-picker-title{flex:1 1 auto;min-width:0;}
+
+/* Signed-in header: every destination visible on standard desktop widths. */
+.ux-quick{display:none;}
+@media (min-width:1280px){
+  body.ux-on .ux-quick{display:flex;gap:0;}
+  body.ux-on #ux-account{display:none;}
+}
+@media (min-width:1280px) and (max-width:1600px){
+  body.ux-on .header .header-right .ux-navlink{font-size:.78rem;padding-left:7px;padding-right:7px;}
 }

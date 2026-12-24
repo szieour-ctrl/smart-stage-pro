@@ -124,7 +124,7 @@ T("a batch runs on the stored uploads, saves private drafts, counts once each, a
   const picked = await call(assetFn, { action: "pick", listingId: LA, assetId: version.assetId }); assert.equal(picked.status, 200);
   assert.ok(Buffer.from(picked.body.data, "base64").length > 1000);
   const frames = (await call(assetFn, { action: "list", listingId: LA })).body.frames;
-  assert.deepEqual(frames.map((f) => f.assetId), [version.assetId], "video and Reel frames take Camera Ready versions, not plain uploads");
+  assert.deepEqual(frames.map((f) => f.assetId).sort(), lib.assets.map((x) => x.assetId).sort(), "video and Reel frames keep taking uploaded photos, and the Camera Ready version");
   const gallery = (await call(assetFn, { action: "gallery" })).body.assets; assert.deepEqual(gallery.map((x) => x.assetId), [version.assetId]);
   assert.equal((await call(assetFn, { action: "gallery" }, "tokB")).body.assets.length, 0);
 });

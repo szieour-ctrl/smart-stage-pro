@@ -162,7 +162,7 @@
     box.querySelector('[data-lib=close]')?.focus();
     return box;
   }
-  const head = (title, sub, actions) => `<div class="ux-picker-head"><div><h2>${title}</h2>${sub ? `<span class="ux-muted">${sub}</span>` : ''}</div><div class="ux-starts">${actions}</div></div>`;
+  const head = (title, sub, actions, lead) => `<div class="ux-picker-head">${lead ? `<div class="ux-picker-lead">${lead}</div>` : ''}<div class="ux-picker-title"><h2>${title}</h2>${sub ? `<span class="ux-muted">${sub}</span>` : ''}</div><div class="ux-starts">${actions}</div></div>`;
   const closeBtn = '<button type="button" class="ux-btn" data-lib="close">Close</button>';
 
   let viewing = null;                    // { ids:[card ids], at }
@@ -178,10 +178,11 @@
     const note = v.staged ? 'Made from this photo. It keeps its existing disclosure.' : v.name === 'Smart Corrected' ? 'Approved correction of the original.'
       : isPlan(c) ? 'Private reference. Never used by an image or video engine.' : 'Private original. Not published.';
     layer(nameOf(c), head(esc(nameOf(c)), `Photo ${viewing.at + 1} of ${viewing.ids.length}`,
-      `<button type="button" class="ux-btn" data-lib="prev">Previous</button><button type="button" class="ux-btn" data-lib="next">Next</button>${closeBtn}`)
+      `<button type="button" class="ux-btn" data-lib="prev">Previous</button><button type="button" class="ux-btn" data-lib="next">Next</button>${closeBtn}`,
+      `<button type="button" class="ux-btn ux-btn-primary" data-lib="download-one" data-id="${c.id}">Download Image</button>`)
       + `<div class="ux-large"><figure>${img(v.big, nameOf(c))}<figcaption><b>${v.name}.</b> ${note}</figcaption></figure>
       <div class="ux-versions"><b>${c.versions.length > 1 ? 'Versions of this photo' : 'This photo'}</b>${c.versions.map(x => `<button type="button" class="ux-vrow${x.key === v.key ? ' is-on' : ''}" data-lib="version" data-id="${c.id}" data-value="${esc(x.key)}" aria-pressed="${x.key === v.key}">${img(x.thumb, x.name)}<span>${x.name}</span></button>`).join('')}</div></div>
-      <div class="ux-starts"><button type="button" class="ux-btn ux-btn-primary" data-lib="download-one" data-id="${c.id}">Download</button>${v.asUploaded ? `<a class="ux-btn" href="${esc(v.asUploaded)}">File as uploaded</a>` : ''}<button type="button" class="ux-btn" data-lib="label-one" data-id="${c.id}">Edit label</button></div>`, true);
+      <div class="ux-starts">${v.asUploaded ? `<a class="ux-btn" href="${esc(v.asUploaded)}">File as uploaded</a>` : ''}<button type="button" class="ux-btn" data-lib="label-one" data-id="${c.id}">Edit label</button></div>`, true);
   }
   function openFiles(l, id) {
     const c = photos(l).find(x => x.id === id);
@@ -437,7 +438,8 @@
   function largeCompare(l) {
     const list = ui.sc === 'approved' ? scSets(l).approved : scSets(l).review, cur = list[ui.scAt];
     if (!cur) return;
-    layer('Large comparison', head(esc(nameOf(cur.card)), 'Original and corrected', closeBtn)
+    layer('Large comparison', head(esc(nameOf(cur.card)), 'Original and corrected', closeBtn,
+      ui.sc === 'approved' ? '<button type="button" class="ux-btn ux-btn-primary" data-lib="dl-approved">Download Image</button>' : '')
       + `<div class="ux-pair-img ux-pair-large"><figure>${img(cur.source.processingUrl, 'Original')}<figcaption>Original</figcaption></figure><figure>${img(cur.run.processingUrl, 'Corrected')}<figcaption>Corrected</figcaption></figure></div>`, true);
   }
   function costReview(l) {
@@ -607,8 +609,10 @@
       case 'picker-upload': closeLayer(); host.uploadFromDevice(); break;
       case 'g-kind': galleryKind = value; host.render(); break;
       case 'g-reload': gallery = null; host.render(); break;
-      case 'g-open': layer(b.dataset.name, head(esc(b.dataset.name), '', closeBtn) + `<div class="ux-large"><figure>${img(b.dataset.full, b.dataset.name)}</figure></div>`
-        + `<div class="ux-starts">${b.dataset.dl ? `<a class="ux-btn ux-btn-primary" href="${esc(b.dataset.dl)}">Download</a>` : `<a class="ux-btn" href="${esc(b.dataset.full)}" target="_blank" rel="noopener">Open image</a>`}</div>`, true); break;
+      case 'g-open': layer(b.dataset.name, head(esc(b.dataset.name), '', closeBtn,
+          `<button type="button" class="ux-btn ux-btn-primary" data-lib="g-download" data-url="${esc(b.dataset.dl || b.dataset.full)}" data-remote="${b.dataset.dl ? '' : '1'}" data-name="${esc(b.dataset.name)}">Download Image</button>`)
+        + `<div class="ux-large"><figure>${img(b.dataset.full, b.dataset.name)}</figure></div>`, true); break;
+      case 'g-download': download([{ url: b.dataset.url, remote: !!b.dataset.remote, name: b.dataset.remote ? b.dataset.name.replace(/[^A-Za-z0-9 ._-]+/g, ' ').trim() + '.jpg' : '' }]); break;
     }
   }
   function onChange(e) {

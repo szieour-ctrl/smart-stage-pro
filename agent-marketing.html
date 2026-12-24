@@ -295,6 +295,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
 .pj-note{font-size:0.82rem;color:#625e51;margin-top:14px;}
 @media(max-width:560px){.pj-tab{padding:8px;font-size:0.8rem;}.pj-bar,.pj-card{align-items:flex-start;flex-direction:column;}.pj-bar{gap:9px;}.pj-actions{align-self:flex-end;}.pj-card,.pj-series{padding:12px;}.pj-meta{font-size:0.78rem;}}
 </style>
+<link rel="stylesheet" href="/am-studio.css">
 </head>
 <body>
 <div class="banner">Smart Stage PRO Plus · Agent Marketing · <b>Private beta</b></div>
@@ -747,7 +748,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
           <div class="reel-cards-title">Picture on your opening and closing cards</div>
           <label class="reel-cards-row"><span>Opening card</span><select id="reelCardOpening"><option value="headshot">Headshot in a circle</option></select></label>
           <label class="reel-cards-row"><span>Closing card</span><select id="reelCardClosing"><option value="headshot">Headshot in a circle</option></select></label>
-          <div class="note" style="margin-top:6px">Seated at desk is the picture from your Appearance Sheet. My scene image is the Image of you you approved for that scene, filling the whole card. It appears once you approve an Image of you for the opening or closing scene, and it needs lip sync turned on. Each extra picture that speaks adds a HeyGen clip.</div>
+          <div class="note" style="margin-top:6px">Seated at desk is the picture from your Appearance Sheet. My scene image is the Image of you you approved for that scene, filling the whole card. It appears once you approve an Image of you for the opening or closing scene, and it needs lip sync turned on. Each extra picture that speaks adds a lip sync clip.</div>
         </div>
         <label class="reel-ok"><input type="checkbox" id="reelOk"> <span id="reelOkText">I confirm the market statistics and claims in this Reel are accurate and comply with applicable advertising requirements.</span></label>
         <div class="actions"><button class="btn gold" type="button" id="reelGo">Make my Reel</button><button class="btn ghost hidden" type="button" id="reelRetry">Retry</button><button class="btn ghost hidden" type="button" id="reelRerender">Re-render</button></div>
@@ -1971,8 +1972,8 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
     if (!im.lipOn || !v) { box.innerHTML = ""; return; }
     var t = im.lip[v.id] || {}, h = "", sc = im.modal ? sceneAt(im.modal.scene) : null;
     var line = t.line != null ? t.line : String((sc && sc.narrationExcerpt) || "").replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim().split(" ").slice(0, 20).join(" ");
-    h += '<div class="confirm" style="background:#f3efe8"><b>Try lip sync on this image</b><br>Sends this picture to HeyGen with a short line, spoken in your Reel\'s voice, so you can see how it moves before making a Reel. Each try uses one HeyGen clip.';
-    if (t.status === "pending") h += '<br><span class="spinner"></span> HeyGen is making your clip. This usually takes a few minutes. You can close this window and come back.';
+    h += '<div class="confirm" style="background:#f3efe8"><b>Try lip sync on this image</b><br>Sends this picture to our lip sync provider with a short line, spoken in your Reel\'s voice, so you can see how it moves before making a Reel. Each try uses one lip sync clip.';
+    if (t.status === "pending") h += '<br><span class="spinner"></span> Your clip is being made. This usually takes a few minutes. You can close this window and come back.';
     else {
       h += '<textarea id="imgmLipLine" maxlength="200" rows="2" style="width:100%;margin-top:6px">' + esc(line) + '</textarea>';
       h += '<br><button type="button" class="btn sm ghost" data-lip="start">' + (t.status ? "Try again" : "Try lip sync") + "</button>";
@@ -2666,5 +2667,6 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
   init();
 })();
 </script>
+<script src="/am-studio.js"></script>
 </body>
 </html>

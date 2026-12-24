@@ -113,7 +113,7 @@
     if (brandWatch) { brandWatch.disconnect(); brandWatch = null; }
     if (badgeWatch) { badgeWatch.disconnect(); badgeWatch = null; }
     Object.keys(extras).forEach(k => delete extras[k]); marketing = false; reels = []; category = 'all';
-    library?.reset();
+    library?.reset(); root.sspStudio?.reset(); root.sspDrafts?.reset(); document.body.classList.remove('ux-studio');
     usage = {}; waiting = []; made = { rendering: [], completed: [] }; endIntent();
     document.body.style.removeProperty('--ux-strong'); document.body.style.removeProperty('--ux-accent');
     Object.keys(images).forEach(k => delete images[k]);
@@ -838,6 +838,7 @@
     if (SESSION.projectAddress) continueToUpload(); else resetBar(); // sets the project line in the compliance bar
     showStep(step);
     showContext();
+    root.sspStudio?.setTab(label);
     window.scrollTo(0, 0);
   }
 
@@ -846,7 +847,7 @@
   function toolAction() {
     if (visible('step-upload')) return visible('upload-actions') ? ['tool-intake', 'Begin session setup'] : ['tool-choose', 'Choose photos'];
     if (visible('step-mapping')) return ['tool-map', 'Confirm room map'];
-    if (visible('step-staging')) return ['tool-more', 'Add more rooms'];
+    if (visible('step-staging')) return root.sspStudio?.active() ? root.sspStudio.primary() : ['tool-more', 'Add more rooms'];
     return null;
   }
   function currentStep() {
@@ -855,7 +856,8 @@
     return 'photos';
   }
 
-  function stopToolWatch() { if (toolWatch) { toolWatch.disconnect(); toolWatch = null; } }
+  let redrawContext = null; // the workspace asks for the step bar again after it changes
+  function stopToolWatch() { redrawContext = null; if (toolWatch) { toolWatch.disconnect(); toolWatch = null; } }
   function showContext() {
     stopToolWatch();
     $('ux-context')?.remove();
@@ -877,6 +879,7 @@
       if (at && row) row.scrollLeft = Math.max(0, at.offsetLeft - row.offsetLeft - 40); // keep the current step in view on a phone
     };
     draw();
+    redrawContext = draw;
     if (l && library) { const owner = forUser; library.load(l.id).then(() => { if (owner === forUser && bar.isConnected) draw(); }); }
     toolWatch = new MutationObserver(draw);
     ['step-upload', 'step-intake', 'step-mapping', 'step-staging', 'upload-actions'].forEach(id => toolWatch.observe($(id), { attributes: true, attributeFilter: ['class'] }));
@@ -886,15 +889,21 @@
 
   // Loads this listing's own project. The lookup is the one Property Search uses, so the Listing Package gate still applies.
   // It never creates a project.
-  function arrive(step, label) {
-    const rooms = SESSION.rooms.length;
-    showTool(step !== 'auto' ? step : rooms ? 'step-staging' : 'step-upload', label);
-    if (!rooms && label === 'presets') showToast('Add camera-ready photos, then choose Use As-Is → Presets.', '');
-    if (!rooms && label === 'hero') showToast('Hero Shots start from a room in the queue. Add photos first.', '');
+  async function arrive(step, label) {
+    const show = () => showTool(step !== 'auto' ? step : SESSION.rooms.length ? 'step-staging' : 'step-upload', label);
+    show();
+    // Nothing open in this tab: bring back the listing's saved session, if there is one (UX-001 Phase 3).
+    if (!hasWork() && root.sspDrafts) {
+      const owner = forUser;
+      if (await root.sspDrafts.resume()) { if (owner !== forUser) return; show(); if (SESSION.rooms.length) { if (typeof buildSummary === "function") buildSummary(); renderRoomQueue(); } return; }
+      if (owner !== forUser || hasWork()) return;
+    }
+    if (!SESSION.rooms.length && label === 'presets') showToast('Add camera-ready photos, then choose Use As-Is → Presets.', '');
+    if (!SESSION.rooms.length && label === 'hero') showToast('Hero Shots start from a room in the queue. Add photos first.', '');
   }
 
   async function openProject(l, step, label) {
-    if (SESSION.projectId === l.projectId) { arrive(step, label); return; }
+    if (SESSION.projectId === l.projectId) { await arrive(step, label); return; }
     if (!replaceWork()) return;
     if (l.own === false) {
       resetSession(); showTool('step-property');
@@ -921,7 +930,7 @@
     SESSION.projectStatus = 'existing';
     SESSION.isProspecting = false;
     updateSessionButtons();
-    arrive(step, label);
+    await arrive(step, label);
   }
 
   function onClick(e) {
@@ -963,6 +972,8 @@
       case 'tool-choose': fileInput.click(); break;
       case 'tool-map': confirmMapping(); break;
       case 'tool-more': continueProject(); break;
+      case 'tool-studio': root.sspStudio.runPrimary(); break;
+      case 'tool-next': root.sspStudio.step(1); break;
       case 'video': openBuilder(l || { id: b.dataset.id }); break;
       case 'compliance': if (view !== 'workspace') go('workspace', l.id); $('ux-compliance')?.scrollIntoView({ block: 'nearest' }); $('ux-compliance')?.focus({ preventScroll: true }); break;
       case 'images': openListingImages(l.id, l.projectId); break;
@@ -1022,7 +1033,7 @@
     visibleImages: l => imageList(l), loadVisible: l => loadImages(l), useInTool, uploadFromDevice: () => { showStep('step-upload'); fileInput.click(); } });
 
   root.addEventListener?.('ssp-hero-recovered', () => { if (on && view === 'dashboard') render(); });
-  root.sspUX = { enter, leave, go, isOn: () => on };
+  root.sspUX = { enter, leave, go, isOn: () => on, redraw: () => redrawContext && redrawContext(), setTool: name => { tool = name === 'staging' ? null : name; redrawContext && redrawContext(); } };
   // If sign-in finished before this file loaded, start now.
   if (_currentUser && !$('app-container').classList.contains('hidden')) enter(_currentUser);
 })(window);

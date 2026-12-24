@@ -10,6 +10,11 @@
 
 # Dec 17, 2026: Hero Shot reconciliation. Restores or charges reservations nobody settled, refunds finals that were never delivered, and
 # deletes drafts past their 7-day retention. Runs without any subscriber action.
+# UX-001 Phase 3: removes unfinished drafts after their seven days.
+[functions."session-draft-cleanup"]
+  schedule = "17 * * * *"
+  timeout = 26
+
 [functions."hero-reconcile"]
   schedule = "*/5 * * * *"
   timeout = 26

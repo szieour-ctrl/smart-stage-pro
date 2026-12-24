@@ -405,7 +405,8 @@ body{font-family:'DM Sans',sans-serif;background:var(--cream);color:var(--ink);m
 .faq-modal-close{background:none;border:none;font-size:1.3rem;color:var(--muted);cursor:pointer;line-height:1;}
 .faq-modal-close:hover{color:var(--ink);}
 </style>
-<link rel="stylesheet" href="/ssp-ux.css">  <!-- UX-001 frame and design system (ux- classes) -->
+<link rel="stylesheet" href="/ssp-ux.css">
+<link rel="stylesheet" href="/ssp-studio.css">  <!-- UX-001 Phase 3 workspaces (switch-gated) -->  <!-- UX-001 frame and design system (ux- classes) -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.90.0/dist/umd/supabase.min.js"></script>
 <script src="/ssp-public-config.js"></script>  <!-- Supabase config per deployment (Nov 5, 2026) -->
 <script src="/ssp-api-auth.js"></script>  <!-- keeps the sign-in renewed and sends it with function calls -->
@@ -631,7 +632,7 @@ src="https://www.facebook.com/tr?id=2034726263826697&ev=PageView&noscript=1"
 
   <div id="step-upload" class="panel hidden">
     <div class="panel-title">Upload Listing Photos</div>
-    <div class="panel-sub">Upload all listing photos. Tag your floor plan using the "Set as Floor Plan" button on any thumbnail, or select "Floor Plan" in the room dropdown. Click any photo thumbnail to set Shot Focus instructions.</div>
+    <div class="panel-sub">Upload all listing photos. Tag your floor plan using the "Set as Floor Plan" button on any thumbnail, or select "Floor Plan" in the room dropdown. </div>
     <div id="step-upload-video-shortcut" class="hidden" style="margin-bottom:16px;padding:10px 14px;background:var(--panel-bg,#f7f4ef);border:1px solid #e0d8ce;border-radius:4px;display:flex;align-items:center;justify-content:space-between;gap:12px;">
       <span style="font-size:0.8rem;color:var(--muted);">Already have staged photos for this listing, or just want to make a video from photos as-is?</span>
       <button class="btn btn-outline btn-sm" onclick="openVideoBuilder()">+ Create Video</button>
@@ -640,7 +641,7 @@ src="https://www.facebook.com/tr?id=2034726263826697&ev=PageView&noscript=1"
       <input type="file" id="file-input" accept="image/*" multiple />
       <div class="upload-icon">📁</div>
       <div class="upload-zone-text">Drop listing photos here or click to browse</div>
-      <div class="upload-zone-hint">JPEG, PNG, WEBP · Tag floor plan · Exterior photos auto-detected · Click thumbnail to set Shot Focus</div>
+      <div class="upload-zone-hint">JPEG, PNG, WEBP · Tag floor plan · Exterior photos auto-detected</div>
     </div>
     <div id="thumb-grid" class="thumb-grid"></div>
     <div id="upload-actions" class="hidden" style="margin-top:20px;display:flex;gap:10px;align-items:center;">
@@ -700,7 +701,7 @@ src="https://www.facebook.com/tr?id=2034726263826697&ev=PageView&noscript=1"
 
     <div class="panel">
       <div class="panel-title">Room Staging Queue</div>
-      <div class="panel-sub">Click any photo thumbnail to set Shot Focus. Draft stages are low quality — iterate freely. Generate Final for MLS-ready downloads.</div>
+      <div class="panel-sub">Draft stages are low quality — iterate freely. Generate Final for MLS-ready downloads.</div>
       <div class="room-queue" id="room-queue"></div>
       <div style="margin-top:16px;">
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
@@ -4310,6 +4311,7 @@ function roomWorkspaceModal(room, innerHtml) {
 }
 
 function renderRoomQueue(){
+  if (typeof sspStudio !== 'undefined' && sspStudio.render()) return;   // UX-001 Phase 3 workspace (demo switch)
   document.getElementById('room-queue').innerHTML=SESSION.rooms.map(room=>{
     const orig=SESSION.originals.find(o=>o.id===room.originalId);
     if(!orig)return '';
@@ -4397,9 +4399,9 @@ function renderRoomQueue(){
         return '';
       }).join('');
       return `<div class="room-card is-exterior" id="card-${room.id}">
-        <div class="room-card-header room-card-header-split"><img class="room-card-thumb" src="${orig.dataUrl}" onclick="openLightbox('${room.id}')" title="Click to set Shot Focus" />
+        <div class="room-card-header room-card-header-split"><img class="room-card-thumb" src="${orig.dataUrl}" onclick="openLightbox('${room.id}')" title="View room label and Design DNA" />
         <div class="room-card-info" style="cursor:pointer;" onclick="openRoomWorkspace('${room.id}')"><div class="room-card-name">${room.roomName} <span class="ext-badge">Exterior</span>${zoneBadgeHtml(room)} ${stageBadgeHtml(room)}</div>${sfBadge}
-        <div class="room-card-status" style="color:var(--sky);">Select enhancements · Click photo to set Shot Focus · Click here for results</div></div>
+        <div class="room-card-status" style="color:var(--sky);">Select enhancements · Click here for results</div></div>
         <div class="room-card-actions">${runBtn}${modeToggle}</div></div>
         ${roomWorkspaceModal(room, `<div class="ext-panel"><div class="ext-panel-title">Choose Exterior Enhancements — Multiple Allowed</div>
         <div class="ext-options">${opts}</div></div>${extTabsHtml(room)}${enhResults}`)}`;
@@ -4478,7 +4480,7 @@ function renderRoomQueue(){
       const resultHtml=isDone&&room.stagedBase64?`<div class="result-viewer">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;"><span class="dcl-result-badge cns-badge">Cleaned + Staged</span><span style="font-size:0.72rem;color:var(--muted);">Objects removed · Restaged virtually · Click photo to revise or apply a preset.</span></div>
         <div class="result-pair ${(room.presetCleanBase64||room.presetStatus==='processing')?'has-preset':''}">
-          <div class="result-img-wrap"><img src="${orig.dataUrl}" onclick="openLightbox('${room.id}')" title="Click to update Shot Focus" /><div class="result-img-badge">Original</div></div>
+          <div class="result-img-wrap"><img src="${orig.dataUrl}" onclick="openLightbox('${room.id}')" title="View room label and Design DNA" /><div class="result-img-badge">Original</div></div>
           <div class="result-img-wrap"><img src="data:image/jpeg;base64,${room.stagedBase64}" onclick="openLightboxRefine('${room.id}','revise')" title="Click to revise" /><div class="result-img-badge staged">Cleaned + Staged · Draft</div></div>
           ${room.presetStatus==='processing'
             ?`<div class="result-img-wrap" style="display:flex;align-items:center;justify-content:center;background:var(--cream);min-height:140px;border:1px solid var(--border);border-radius:3px;"><span class="spinner"></span></div>`
@@ -4520,7 +4522,7 @@ function renderRoomQueue(){
 
     // ── STAGE VACANT / INTERIOR ──
     const statusLabel={
-      pending:'Ready to stage — click photo to set Shot Focus',
+      pending:'Ready to stage',
       'prompt-review': room.promptStatus || '⏸ Review Smart Stage engine prompt before staging',
       processing: room.promptStatus || 'Staging in progress...',
       done:(room.correctedOnly?(cameraReadyEnhanced(room)?'✓ Digitally Enhanced':'Camera Ready — add a Preset or create Hero Shots'):'✓ Staged'),
@@ -4584,7 +4586,7 @@ function renderRoomQueue(){
     const cameraReadyResult=(room.correctedOnly&&room.status==='done')?`<div class="result-viewer">
       <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;"><span class="tier-label tier-draft">${cameraReadyEnhanced(room)?'Digitally Enhanced — Draft':'Camera Ready'}</span><span style="font-size:0.72rem;color:var(--muted);">Add a Preset or create Hero Shots. Generate Final adds the result to your compliance page.</span></div>
       <div class="result-pair">
-        <div class="result-img-wrap"><img src="${orig.dataUrl}" onclick="openLightbox('${room.id}')" title="Click to update Shot Focus" /><div class="result-img-badge">${cameraReadyEnhanced(room)?'Original':'Camera Ready'}</div></div>
+        <div class="result-img-wrap"><img src="${orig.dataUrl}" onclick="openLightbox('${room.id}')" title="View room label and Design DNA" /><div class="result-img-badge">${cameraReadyEnhanced(room)?'Original':'Camera Ready'}</div></div>
         ${room.presetStatus==='processing'
           ?`<div class="result-img-wrap" style="display:flex;align-items:center;justify-content:center;background:var(--cream);min-height:140px;border:1px solid var(--border);border-radius:3px;"><span class="spinner"></span></div>`
           :room.presetCleanBase64?`<div class="result-img-wrap"><img src="data:image/jpeg;base64,${room.presetCleanBase64}" onclick="openLightboxRefine('${room.id}','presets')" title="Click to change preset" /><div class="result-img-badge staged">Digitally Enhanced · Draft</div></div>`:''}
@@ -4594,7 +4596,7 @@ function renderRoomQueue(){
     const resultHtml=room.correctedOnly?cameraReadyResult:room.status==='done'?`<div class="result-viewer">
       <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;"><span class="tier-label tier-draft">Staged — Draft</span><span style="font-size:0.72rem;color:var(--muted);">Click the staged photo to revise or apply a preset. Generate Final for highest resolution MLS download.</span></div>
       <div class="result-pair ${(room.presetCleanBase64||room.presetStatus==='processing')?'has-preset':''}">
-        <div class="result-img-wrap"><img src="${orig.dataUrl}" onclick="openLightbox('${room.id}')" title="Click to update Shot Focus" /><div class="result-img-badge">Original</div></div>
+        <div class="result-img-wrap"><img src="${orig.dataUrl}" onclick="openLightbox('${room.id}')" title="View room label and Design DNA" /><div class="result-img-badge">Original</div></div>
         <div class="result-img-wrap"><img src="data:image/jpeg;base64,${room.stagedBase64}" onclick="openLightboxRefine('${room.id}','revise')" title="Click to revise" /><div class="result-img-badge staged">${isSkyPhoto(room)?'Digitally Enhanced':'Virtually Staged'} · Draft</div></div>
         ${room.presetStatus==='processing'
           ?`<div class="result-img-wrap" style="display:flex;align-items:center;justify-content:center;background:var(--cream);min-height:140px;border:1px solid var(--border);border-radius:3px;"><span class="spinner"></span></div>`
@@ -4655,7 +4657,7 @@ function renderRoomQueue(){
     })();
     return `<div class="room-card ${isAnchor?'is-anchor':''}" id="card-${room.id}">
       <div class="room-card-header room-card-header-split">
-      <div class="room-card-toprow"><img class="room-card-thumb" src="${roomThumbSrc(room, orig)}" onclick="openLightbox('${room.id}')" title="Click to set Shot Focus" />
+      <div class="room-card-toprow"><img class="room-card-thumb" src="${roomThumbSrc(room, orig)}" onclick="openLightbox('${room.id}')" title="View room label and Design DNA" />
       <div class="room-card-info" style="cursor:pointer;" onclick="openRoomWorkspace('${room.id}')"><div class="room-card-name">${room.roomName} ${isAnchor?'<span class="anchor-badge">Design Anchor</span>':''}${zoneBadgeHtml(room)} ${stageBadgeHtml(room)}</div>
       ${room.adjacentRooms.length?`<div class="room-card-adj">Adjacent: ${room.adjacentRooms.join(', ')}</div>`:''}${sfBadge}${spatialBadge}
       <div class="room-card-status ${room.status}">${statusLabel}${room.status==='done'?' · Click for results':''}</div></div></div>
@@ -4804,6 +4806,10 @@ async function generateDeclutterFinal(roomId) {
   }
 }
 
+function recordFinalSource(target, draftBase64, hadPreset){
+  target.finalSourceFp = `${draftBase64.length}:${draftBase64.slice(-32)}`;
+  target.finalPresetKey = hadPreset ? target.presetKey : null;
+}
 function renderFinalPanel(roomId,enhId){
   const room=SESSION.rooms.find(r=>r.id===roomId);
   if(!room)return '';
@@ -4815,9 +4821,10 @@ function renderFinalPanel(roomId,enhId){
   if(fs==='generating')return `<div class="final-panel"><span class="final-panel-label">Generating Final...</span><span class="final-progress"><span class="spinner spinner-green"></span> Processing at selected quality — this may take 30–60 seconds...</span></div>`;
   if(fs==='done'&&fb64){
     const _ph = presetHolder(room, enhId);
-    const wasFromPreset = !!(_ph && _ph.presetCleanBase64);
-    const presetLabel = wasFromPreset && PHOTOGRAPHIC_PRESETS[_ph.presetKey] ? PHOTOGRAPHIC_PRESETS[_ph.presetKey].label : null;
-    const _isSkyFinal = !!(presetLabel && PHOTOGRAPHIC_PRESETS[_ph.presetKey].isSky);
+    // The preset the Final was made with; older state without that record reads the current selection, as before.
+    const _fk = _ph && _ph.finalPresetKey !== undefined ? _ph.finalPresetKey : (_ph && _ph.presetCleanBase64 ? _ph.presetKey : null);
+    const presetLabel = _fk && PHOTOGRAPHIC_PRESETS[_fk] ? PHOTOGRAPHIC_PRESETS[_fk].label : null;
+    const _isSkyFinal = !!(presetLabel && PHOTOGRAPHIC_PRESETS[_fk].isSky);
     // Oct 14, 2026: strip everything but letters/digits -- "Heaven's Light" put an apostrophe inside the
     // single-quoted onclick string below, a JS syntax error that silently killed the ↓ Final button.
     const tag = (presetLabel ? presetLabel : enh ? enh.label : 'VirtuallyStaged').replace(/[^A-Za-z0-9]/g,'');
@@ -4832,6 +4839,7 @@ function renderFinalPanel(roomId,enhId){
       : { pending: 'Attaching to compliance page…', success: '✓ Added to compliance page', failedPrefix: 'Did not reach the compliance page' };
     const attachNoticeHtml = !SESSION.projectId ? '' :
       attachStatus === 'pending' ? `<div style="font-size:0.72rem;color:var(--muted);margin-top:6px;">${attachCopy.pending}</div>` :
+      attachStatus === 'unconfirmed' ? `<div style="font-size:0.72rem;color:var(--muted);margin-top:6px;">Check the compliance page to confirm this Final was added.</div>` :
       attachStatus === 'success' ? `<div style="font-size:0.72rem;color:var(--success);margin-top:6px;">${attachCopy.success}</div>` :
       attachStatus === 'failed' ? `<div style="background:#fdf0ef;border:1px solid #f0c0c0;border-radius:4px;padding:8px 10px;margin-top:8px;font-size:0.75rem;color:#a03030;">⚠ ${attachCopy.failedPrefix} — ${(target.complianceAttachError||'unknown error').replace(/</g,'&lt;')} <button class="btn btn-outline btn-sm" style="margin-left:6px;padding:2px 8px;" onclick="retryComplianceAttach('${roomId}','${enhId||''}')">↻ Retry</button></div>` :
       '';
@@ -5925,9 +5933,11 @@ async function applyPreset(roomId, presetKey, enhId) {
   if (!room) return;
   const holder = presetHolder(room, enhId);
   if (!holder) return;
-  const sourceClean = enhId
+  let sourceClean = enhId
     ? (holder.cleanBase64 || holder.base64)
     : (resolveCleanDraft(room, { ignorePreset: true }).base64);   // a preset is applied to the clean staged draft, never the branded copy
+  const chosenSource = typeof sspStudio !== 'undefined' ? sspStudio.presetSource(room, enhId) : null;   // UX-001: the version the subscriber picked
+  if (chosenSource) sourceClean = chosenSource.base64;
   if (!sourceClean) { showToast('Preset: ' + HERO_SOURCE_RECOVERY, 'error'); return; }
   const preset = PHOTOGRAPHIC_PRESETS[presetKey];
   if (!preset) { showToast('Unknown preset.', 'error'); return; }
@@ -5973,6 +5983,7 @@ async function applyPreset(roomId, presetKey, enhId) {
     room.promptStatus = null;
     const orig = SESSION.originals.find(o => o.id === room.originalId);
     await resizeToMatch(room, orig, enhId || null, enhId ? '__extpreset__' : 'presetCleanBase64', presetResult.clean);
+    if (typeof sspStudio !== 'undefined' && sspStudio.active()) sspStudio.presetApplied(room, enhId || null, presetKey, chosenSource);   // keep every result
     // Sam (Aug 11): applying a preset here is real digital alteration — it
     // goes through the real Generate Final button next, same as staging,
     // not an automatic stand-in finalBase64.
@@ -6243,6 +6254,8 @@ function resolveCleanDraft(room, opts) {
 // treatment. Generating or downloading a final writes only finalBase64 / finalCleanBase64 / heroDetailShots, so it cannot change this.
 function resolveHeroSource(room) {
   if (!room) return { base64: null, tier: null, reason: 'no_room' };
+  const picked = typeof sspStudio !== 'undefined' ? sspStudio.heroSource(room) : null;   // UX-001: a version the subscriber chose
+  if (picked) return { base64: picked.base64, tier: picked.tier };
   if (room.presetCleanBase64) return { base64: room.presetCleanBase64, tier: 'preset_clean' };
   if (room.presetKey || room.presetStatus === 'done') return { base64: null, tier: null, reason: 'preset_missing' };
   if (room.correctedOnly) {
@@ -6271,6 +6284,8 @@ function heroBrandingAckFor(roomId) {
   return a && room.heroSelection && room.heroSelection.source === a.source ? { text: a.text, confidence: a.confidence, at: a.at } : null;
 }
 function heroSourceInfo(room) {
+  const picked = typeof sspStudio !== 'undefined' ? sspStudio.heroSource(room) : null;
+  if (picked) return { type: picked.type, preset: picked.preset };
   const preset = room.presetCleanBase64 ? { key: room.presetKey || null, label: (PHOTOGRAPHIC_PRESETS[room.presetKey] || {}).label || null } : null;
   const type = room.correctedOnly ? (preset ? 'camera_ready_preset' : 'camera_ready') : (preset ? 'staged_preset' : 'staged_draft');
   return { type, preset };
@@ -8169,9 +8184,9 @@ async function reStageRoom(roomId) {
 // between all of them. Held in the open page only. No server or AI call, and no charge.
 // room.drafts[room.draftPos] is the draft on screen; its slot is filled when the user leaves it.
 const DRAFT_FIELDS = ['stagedBase64','stagedCleanBase64','lastPrompt','finalBase64','finalStatus','finalCleanBase64',
-  'presetCleanBase64','presetKey','presetStatus','complianceAttachStatus','complianceAttachError'];
+  'presetCleanBase64','presetKey','presetStatus','complianceAttachStatus','complianceAttachError','finalSourceFp','finalPresetKey'];
 const EXT_DRAFT_FIELDS = ['base64','cleanBase64','finalBase64','finalStatus','finalCleanBase64',
-  'presetCleanBase64','presetKey','presetStatus','complianceAttachStatus','complianceAttachError'];
+  'presetCleanBase64','presetKey','presetStatus','complianceAttachStatus','complianceAttachError','finalSourceFp','finalPresetKey'];
 function snapshotDraft(target, fields = DRAFT_FIELDS){ return Object.fromEntries(fields.map(f => [f, target[f]])); }
 // target is a room, or one of an exterior room's enhancements (room.extSelections[enhId]).
 function recordDraft(target, before){
@@ -8426,9 +8441,11 @@ async function generateFinal(roomId,enhId){
     if(enhId){
       room.extSelections[enhId].finalBase64=finalBase64;
       room.extSelections[enhId].finalStatus='done';
+      recordFinalSource(room.extSelections[enhId], draftBase64, hasPreset);
     } else {
       room.finalBase64=finalBase64;
       room.finalStatus='done';
+      recordFinalSource(room, draftBase64, hasPreset);
     }
 
     showToast(`✓ Final generated · MLS-ready with ${_badgeLabel} disclosure.`,'success');
@@ -17180,6 +17197,8 @@ if (window.__pwRecovery) {
   });
 }
 </script>
+<script src="/ssp-studio.js"></script>  <!-- UX-001 Phase 3: Staging, Presets and Hero Shots workspaces (switch-gated) -->
+<script src="/ssp-drafts.js"></script>  <!-- UX-001 Phase 3: save and resume unfinished drafts for seven days (switch-gated) -->
 <script src="/ssp-ux-library.js"></script>  <!-- UX-001 Phase 2: photo library, Smart Correct workspace, picker, Gallery -->
 <script src="/ssp-ux.js"></script>  <!-- UX-001: Dashboard, My Listings, Listing Workspace (switch-gated) -->
 <!-- ============================================================

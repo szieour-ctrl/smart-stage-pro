@@ -1,0 +1,102 @@
+/* ssp-studio.css — UX-001 Phase 3 workspaces. Applies only with the UX switch on. */
+body.ux-studio #step-staging>.panel{border:0;background:none;padding:0;margin:0;}
+body.ux-studio #step-staging>.panel:first-child,
+body.ux-studio #step-staging .panel-title,
+body.ux-studio #step-staging .panel-sub,
+body.ux-studio #step-staging #room-queue+div{display:none;}
+.room-queue.st-host{display:grid;grid-template-columns:232px minmax(0,1fr) 320px;gap:14px;align-items:start;font-family:var(--ux-sans);color:var(--ux-ink);}
+body.ux-on .room-queue.st-host{grid-template-columns:232px minmax(0,1fr) 320px;}
+.st-queue,.st-rail{position:sticky;top:calc(var(--ux-header-h,60px) + 96px);max-height:calc(100vh - var(--ux-header-h,60px) - 110px);display:flex;flex-direction:column;gap:8px;min-width:0;}
+.st-rail{overflow:auto;background:var(--ux-surface);border:1px solid var(--ux-line);border-radius:var(--ux-r-panel);padding:12px 12px 72px;box-sizing:border-box;}
+.st-rail>*{flex:none;}
+.st-rooms{overflow:auto;display:flex;flex-direction:column;gap:6px;min-height:0;}
+.st-room{flex:none;display:flex;gap:8px;align-items:center;text-align:left;padding:5px;border:1px solid var(--ux-line);border-radius:var(--ux-r-panel);background:var(--ux-surface);color:inherit;font:inherit;cursor:pointer;min-height:54px;}
+.st-room[aria-current="true"]{border:2px solid var(--ux-ink);padding:4px;}
+.st-room[disabled]{opacity:.55;cursor:default;}
+.st-room img{width:62px;height:42px;object-fit:cover;border-radius:4px;flex:none;}
+.st-room span{min-width:0;}
+.st-room b{display:block;font-size:.82rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.st-room small{display:block;font-size:.72rem;color:var(--ux-muted);}
+.st-queue-foot{display:flex;flex-direction:column;gap:6px;margin-top:auto;}
+.st-session>summary{list-style:none;cursor:pointer;width:100%;box-sizing:border-box;}
+.st-session>summary::-webkit-details-marker{display:none;}
+.st-session-body{max-height:40vh;overflow:auto;background:var(--ux-surface);border:1px solid var(--ux-line);border-radius:var(--ux-r-panel);padding:8px 10px;margin-top:4px;font-size:.78rem;}
+.st-session-body p{margin:0 0 6px;}
+.st-session-body .summary-grid{grid-template-columns:1fr 1fr;gap:6px;margin:0;}
+.st-main{display:flex;flex-direction:column;gap:8px;min-width:0;}
+.st-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.st-head h2{font-size:1rem;margin:0;}
+.st-head-nav{margin-left:auto;display:flex;gap:6px;}
+.st-chip{font-size:.7rem;font-weight:700;border:1px solid var(--ux-gold-deep);color:var(--ux-gold-deep);border-radius:20px;padding:1px 8px;}
+.st-fig{margin:0;min-width:0;}
+.st-fig>button{display:block;width:fit-content;max-width:100%;margin:0 auto;border:0;padding:0;background:none;cursor:zoom-in;border-radius:var(--ux-r-panel);overflow:hidden;}
+.st-fig img{display:block;width:auto;height:auto;max-width:100%;max-height:max(240px,calc(100vh - var(--ux-header-h,60px) - 330px));}
+.st-fig figcaption{text-align:center;}
+.st-main>.st-fig img{width:100%;object-fit:contain;max-height:max(240px,calc(100vh - var(--ux-header-h,60px) - 330px));}
+.st-main>.st-fig>button{width:100%;}
+.st-fig figcaption{font-size:.78rem;color:var(--ux-muted);margin-top:3px;text-align:center;}
+.st-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:start;}
+.st-empty{border:1px dashed var(--ux-edge);border-radius:var(--ux-r-panel);padding:28px 18px;text-align:center;font-size:.85rem;color:var(--ux-muted);background:var(--ux-surface);min-height:140px;display:flex;align-items:center;justify-content:center;}
+.st-strip{display:flex;gap:8px;overflow-x:auto;padding:3px;align-items:flex-start;}
+.st-strip button{flex:none;width:104px;padding:0;border:0;background:none;color:var(--ux-muted);font:inherit;font-size:.72rem;cursor:pointer;text-align:center;}
+.st-strip img{display:block;width:104px;height:62px;object-fit:cover;border-radius:4px;}
+.st-strip small{display:block;font-size:.68rem;}
+.st-strip [aria-pressed="true"]{color:var(--ux-ink);font-weight:700;}
+.st-strip [aria-pressed="true"] img{outline:3px solid var(--ux-ink);}
+.st-strip .st-strip-both{width:auto;min-height:62px;padding:0 12px;border:1px solid var(--ux-edge);border-radius:4px;background:var(--ux-surface);}
+.st-strip .st-strip-both[aria-pressed="true"]{outline:2px solid var(--ux-ink);}
+.st-tabs{display:flex;gap:6px;flex-wrap:wrap;}
+.st-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;}
+.st-pair .ux-btn{white-space:normal;min-width:0;padding:6px 8px;}
+.st-host .ux-btn[aria-pressed="true"]{border:2px solid var(--ux-ink);font-weight:700;}
+.st-lab{font-size:.76rem;color:var(--ux-muted);margin:4px 0 0;display:block;}
+.st-info{font-size:.76rem;color:var(--ux-muted);margin:0;line-height:1.45;}
+.st-warn{font-size:.76rem;color:#8a5a00;margin:0;line-height:1.45;}
+.st-note{width:100%;box-sizing:border-box;border:1px solid var(--ux-line);border-radius:4px;padding:8px;font:inherit;font-size:.82rem;resize:vertical;}
+.st-rail select.ux-field{width:100%;min-height:38px;}
+.st-busy{display:flex;gap:8px;align-items:center;font-size:.82rem;padding:8px 10px;background:var(--ux-surface);border:1px solid var(--ux-line);border-radius:var(--ux-r-panel);}
+.st-draftnav{display:grid;grid-template-columns:1fr auto 1fr;gap:6px;align-items:center;}
+.st-draftnav .btn{min-height:38px;}
+/* Existing panels, fitted into the control column. */
+.st-final .final-panel{display:flex;flex-direction:column;align-items:stretch;gap:6px;padding:10px 0 0;background:none;border:0;border-top:1px solid var(--ux-line);}
+.st-final .final-panel .btn,.st-final .result-viewer .btn{width:100%;min-height:40px;justify-content:center;}
+.st-final .result-viewer{padding:10px 0 0 !important;border:0;border-top:1px solid var(--ux-line);background:none;}
+.st-final .result-pair{display:none;}
+.st-ext .ext-option{margin-bottom:6px;}
+.st-ext .ext-run{width:100%;}
+.st-hero .cinematic-asset-panel{padding:10px 0 0 !important;}
+.st-hero .cinematic-asset-panel>.btn{width:100%;min-height:40px;}
+.st-large{position:fixed;inset:0;z-index:100001;background:rgba(20,18,16,.94);display:flex;flex-direction:column;align-items:flex-end;gap:10px;padding:16px;box-sizing:border-box;}
+.st-large img{width:100%;flex:1;min-height:0;object-fit:contain;}
+
+@media (max-width:1100px){
+  body.ux-on .room-queue.st-host{grid-template-columns:200px minmax(0,1fr) 270px;gap:10px;}
+}
+@media (max-width:820px){
+  body.ux-on .room-queue.st-host{display:flex;flex-direction:column;align-items:stretch;}
+  .st-queue,.st-rail{position:static;max-height:none;}
+  .st-queue{display:contents;}
+  .st-session{order:5;}
+  .st-rooms{order:1;flex-direction:row;overflow-x:auto;}
+  .st-room{flex-direction:column;align-items:flex-start;width:104px;gap:3px;}
+  .st-room img{width:100%;height:58px;}
+  .st-room span{max-width:94px;}
+  .st-main{order:2;}
+  .st-rail{order:3;}
+  .st-queue-foot{order:4;}
+  .st-two{grid-template-columns:1fr;}
+  .st-fig img,.st-main>.st-fig img{max-height:60vh;}
+  .st-head-nav .ux-btn{padding:6px 10px;}
+  .st-host .ux-btn{min-height:44px;}
+}
+
+/* The staging tool's own buttons, matched to the workspace button standard. */
+.st-host .st-draftnav .btn{text-transform:none;letter-spacing:0;font-size:.78rem;padding:6px 8px;white-space:normal;line-height:1.2;}
+.st-host .st-ext .btn,.st-host .st-final .btn,.st-host .st-hero .btn{text-transform:none;letter-spacing:0;}
+.st-draftnav .iterate-hint{white-space:nowrap;}
+
+body.ux-studio .ux-context .ux-pickbtn{display:none;}
+.st-host .st-ext .ext-run{background:var(--ux-surface);color:var(--ux-ink);border:1px solid var(--ux-edge);min-height:36px;}
+.st-host .st-ext .ext-run:disabled{opacity:.6;}
+/* The Hero panel's heading and description are replaced by the line above it. */
+.st-hero .cinematic-asset-panel>div:first-child{display:none !important;}

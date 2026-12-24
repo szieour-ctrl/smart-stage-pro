@@ -1,0 +1,100 @@
+/* ssp-video.css — UX-001 Phase 4. Every rule is scoped to body.uxv, set only where the UX switch is on. */
+body.uxv .stage{max-width:1760px;padding:0 24px 40px;}
+body.uxv #stepReelIntake,body.uxv #stepReelPhotos,body.uxv #stepReelMotion,body.uxv #stepReelReview,
+body.uxv #stepConfirm,body.uxv #resultPanel{max-width:900px;margin-left:auto;margin-right:auto;}
+body.uxv .panel{overflow:visible;}
+body.uxv .panel-pad{padding:14px 18px;}
+body.uxv .eyebrow{margin-bottom:2px;}
+body.uxv .steps{margin-bottom:12px;}
+body.uxv #stepsBar,body.uxv #stepsBar.hidden + #uxvSteps{display:none;}
+body.uxv .steps button{font:inherit;font-size:.78rem;cursor:pointer;border:1px solid var(--border);}
+body.uxv .steps button:disabled{cursor:default;}
+body.uxv .action-row{position:sticky;bottom:0;z-index:30;background:#fff;border-top:1px solid var(--border);padding:10px 18px;align-items:center;}
+body.uxv .uxv-summary{font-size:.82rem;color:var(--muted);margin-right:auto;}
+body.uxv .uxv-toolbar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:0 18px 12px;}
+body.uxv .uxv-toolbar .uxv-summary{margin:0 0 0 auto;}
+body.uxv .uxv-toolbar .btn{flex:0 0 auto;width:auto;}
+body.uxv .uxv-ai{font-size:.95rem;padding:11px 20px;}
+body.uxv .uxv-state{font-size:.82rem;color:var(--muted);}
+body.uxv .uxv-error{font-size:.82rem;color:var(--danger);}
+body.uxv .uxv-btn,body.uxv .uxv-chip{font:inherit;font-size:.8rem;min-height:36px;padding:6px 12px;background:#fff;border:1px solid var(--border);border-radius:4px;cursor:pointer;color:var(--ink);}
+body.uxv .uxv-btn:disabled{opacity:.35;cursor:default;}
+body.uxv .uxv-chip[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:#fff;}
+body.uxv .uxv-link{font:inherit;font-size:.78rem;background:none;border:0;border-top:1px solid var(--border);color:var(--ink);text-decoration:underline;cursor:pointer;padding:6px 8px;text-align:left;width:100%;}
+body.uxv button:focus-visible{outline:2px solid var(--gold);outline-offset:2px;}
+
+/* Photos */
+body.uxv #stepUpload .gallery-loading{padding:18px;}
+body.uxv .photo-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;max-height:none;overflow:visible;}
+body.uxv .uxv-scene{border:1px solid var(--border);border-radius:6px;overflow:hidden;background:#fff;display:flex;flex-direction:column;}
+body.uxv .uxv-scene.pair{grid-column:span 2;}
+body.uxv .uxv-scene.selected{border-color:var(--ink);box-shadow:0 0 0 2px var(--ink);}
+body.uxv .uxv-pick{position:relative;display:block;width:100%;padding:0;border:0;background:var(--warm);cursor:pointer;}
+body.uxv .uxv-one img,body.uxv .uxv-pair img{display:block;width:100%;aspect-ratio:3/2;object-fit:cover;}
+body.uxv .uxv-one{display:block;}
+body.uxv .uxv-pair{display:grid;grid-template-columns:1fr 1fr;gap:2px;}
+body.uxv .uxv-pair>span{position:relative;display:block;}
+body.uxv .uxv-pair i{position:absolute;left:6px;bottom:6px;font-style:normal;font-size:.68rem;font-weight:700;background:rgba(26,23,20,.78);color:#fff;border-radius:3px;padding:1px 6px;}
+body.uxv .uxv-check{position:absolute;top:6px;right:6px;width:24px;height:24px;border-radius:50%;background:#fff;border:1px solid var(--border);color:transparent;font-size:.8rem;line-height:22px;}
+body.uxv .selected .uxv-check{background:var(--ink);border-color:var(--ink);color:#fff;}
+body.uxv .uxv-meta{padding:6px 8px;display:flex;flex-direction:column;line-height:1.35;min-width:0;}
+body.uxv .uxv-meta b{font-size:.84rem;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+body.uxv .uxv-meta span{font-size:.73rem;color:var(--muted);}
+body.uxv .thumb-grid{grid-template-columns:repeat(auto-fill,minmax(190px,1fr));padding:0 18px;}
+body.uxv .thumb-fields{display:none;}
+body.uxv .upload-zone-secondary{padding:14px;}
+body.uxv .narration-toggle-row{display:none;}
+
+/* Order */
+body.uxv #orderList,body.uxv .uxv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;padding:0 18px 16px;align-content:start;}
+body.uxv .uxv-card{border:1px solid var(--border);border-radius:6px;overflow:hidden;background:#fff;display:flex;flex-direction:column;}
+body.uxv .uxv-card.dragging{opacity:.4;}
+body.uxv .uxv-card.current{border-color:var(--ink);box-shadow:0 0 0 2px var(--ink);}
+body.uxv .uxv-open{position:relative;display:block;width:100%;padding:0;border:0;cursor:pointer;background:var(--warm);}
+body.uxv .uxv-open img{display:block;width:100%;aspect-ratio:3/2;object-fit:cover;}
+body.uxv .uxv-num{position:absolute;left:6px;top:6px;min-width:24px;height:24px;border-radius:12px;background:var(--ink);color:#fff;font-size:.75rem;font-weight:700;line-height:24px;padding:0 6px;}
+body.uxv .uxv-move{display:flex;gap:6px;padding:0 8px 8px;}
+body.uxv .uxv-move .uxv-btn{flex:1;}
+body.uxv .uxv-tag{align-self:flex-start;margin:0 8px 8px;font-size:.68rem;font-weight:700;border:1px solid var(--gold);color:#7a5f20;border-radius:20px;padding:0 8px;}
+
+/* Motion: compact cards beside one editor */
+body.uxv .uxv-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(360px,44%);gap:0;align-items:start;}
+body.uxv .uxv-editor{position:sticky;top:8px;max-height:calc(100vh - 90px);overflow:auto;border:1px solid var(--border);border-radius:6px;margin:0 18px 16px 0;}
+body.uxv .uxv-editor-bar{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:8px 10px;font-size:.82rem;border-bottom:1px solid var(--border);position:sticky;top:0;background:#fff;z-index:2;}
+body.uxv .uxv-close{display:none;}
+body.uxv .uxv-stage{position:relative;overflow:hidden;aspect-ratio:3/2;max-height:46vh;margin:0 auto;background:var(--ink);}
+body.uxv .uxv-stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;}
+body.uxv .uxv-stage span{position:absolute;left:8px;top:8px;background:rgba(0,0,0,.65);color:#fff;font-size:.7rem;font-weight:700;padding:3px 8px;border-radius:3px;}
+body.uxv .uxv-preview-note{font-size:.74rem;color:var(--muted);padding:6px 12px;}
+body.uxv .uxv-editor .frame-card{border-top:1px solid var(--border);padding:12px;}
+body.uxv .uxv-editor .frame-thumb-sm{display:none;}
+body.uxv #stepMotion[data-view="format"] .uxv-split,body.uxv #stepMotion[data-view="format"] #uxvMotionTools,
+body.uxv #stepMotion[data-view="format"] #klingCountBar{display:none;}
+body.uxv #stepMotion[data-view="motion"] #formatRow,body.uxv #stepMotion[data-view="motion"] #formatNote,
+body.uxv #stepMotion[data-view="motion"] .divider-label,body.uxv #stepMotion[data-view="motion"] .divider-label ~ .panel-pad{display:none;}
+body.uxv #stepMotion[data-view="format"]{max-width:900px;margin-left:auto;margin-right:auto;}
+
+@media (max-width:900px){
+  body.uxv .stage{padding:0 10px 30px;}
+  body.uxv .panel-pad{padding:12px;}
+  body.uxv .uxv-toolbar{padding:0 12px 10px;}
+  body.uxv .uxv-toolbar .uxv-summary{margin:0;width:100%;}
+  body.uxv .uxv-summary{font-size:.75rem;}
+  body.uxv .photo-gallery,body.uxv #orderList,body.uxv .uxv-grid,body.uxv .thumb-grid{grid-template-columns:repeat(2,minmax(0,1fr));}
+  body.uxv #orderList,body.uxv .uxv-grid{padding:0 12px 12px;}
+  body.uxv .steps{overflow-x:auto;}
+  body.uxv .steps button{flex:0 0 auto;white-space:nowrap;}
+  body.uxv .action-row{flex-wrap:wrap;}
+  body.uxv .uxv-split{grid-template-columns:minmax(0,1fr);}
+  body.uxv .uxv-editor{display:none;}
+  body.uxv.uxv-sheet .uxv-editor{display:block;position:fixed;inset:0;max-height:none;margin:0;z-index:200;background:#fff;border:0;border-radius:0;}
+  body.uxv .uxv-close{display:inline-block;}
+  body.uxv.uxv-sheet #stepMotion[data-view="motion"] .action-row{display:none;}
+}
+
+/* Tighter page header, so the photos and the editor start higher */
+body.uxv .demo-banner{padding:4px 12px;}
+body.uxv .app-header{padding:10px 0 8px;margin-bottom:10px;}
+body.uxv #reelModeBar{margin-bottom:8px !important;}
+body.uxv #uxvFilters{padding:8px 0 10px;}
+body.uxv .uxv-stage{max-height:36vh;}

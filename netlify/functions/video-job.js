@@ -385,7 +385,7 @@ const BASE_VIDEO_COST = 1;
 // approximately 75-second video, per the locked spec. Enforced server-side
 // here, not just as a frontend UI limit, so a malformed or scripted request
 // can't bypass it and overload Railway.
-const MAX_FRAMES_PER_JOB = 20;
+const MAX_FRAMES_PER_JOB = 30; // UX-001: Listing Video scenes (was 20)
 
 // ── IMAGE ECONOMY v2 — KLING CHARGE MODEL ────────────────────────────────
 //
@@ -2619,7 +2619,7 @@ exports.handler = async (event) => {
       // CHANGED (this session — real bug found via browser console:
       // "Unexpected token '<', <HE... is not valid JSON"). This used to
       // call generateAutoSelection() inline and await it here — a single
-      // Claude Vision call analyzing every photo in the listing (up to 20,
+      // Claude Vision call analyzing every photo in the listing (up to 30,
       // MAX_FRAMES) and reasoning through order/grouping/structure/motion
       // for each one is genuinely slow, and real-world testing (11 photos)
       // blew past Netlify's synchronous function timeout. Netlify itself

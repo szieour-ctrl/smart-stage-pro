@@ -93,7 +93,7 @@ const MODEL = "claude-sonnet-4-6";
 // with real headroom rather than a minimal bump, plus the reasoning field
 // itself is now tightened (see its schema comment below) so per-frame
 // cost scales better as listings approach the real max frame count.
-const MAX_TOKENS = 8192;
+const MAX_TOKENS = 16000; // about 300 tokens per photo, up to 30 photos
 
 // ── LOCAL, DUPLICATED PRESET LISTS ──────────────────────────────────────
 // CORRECTED (July 21, 2026): an earlier draft of this file did

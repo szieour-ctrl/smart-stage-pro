@@ -112,6 +112,7 @@
     if (brandWatch) { brandWatch.disconnect(); brandWatch = null; }
     if (badgeWatch) { badgeWatch.disconnect(); badgeWatch = null; }
     Object.keys(extras).forEach(k => delete extras[k]); marketing = false; reels = []; category = 'all';
+    library?.reset();
     usage = {}; waiting = []; made = { rendering: [], completed: [] }; endIntent();
     document.body.style.removeProperty('--ux-strong'); document.body.style.removeProperty('--ux-accent');
     Object.keys(images).forEach(k => delete images[k]);
@@ -131,7 +132,7 @@
       <button type="button" class="ux-navlink btn-ghost" data-go="listings"><span class="ux-wordy">My </span>Listings</button>
       <button type="button" class="ux-navlink btn-ghost" data-go="studio">Videos &amp; Reels</button>
       <a id="ux-nav-marketing" class="ux-navlink btn-ghost" href="/agent-marketing.html" target="_blank" rel="noopener" hidden><span class="ux-wordy">Agent </span>Marketing</a>
-      <a class="ux-navlink btn-ghost" href="/gallery.html" target="_blank" rel="noopener">Gallery</a>`;
+      <button type="button" class="ux-navlink btn-ghost" data-go="gallery">Gallery</button>`;
     const acct = document.createElement('details');
     acct.id = 'ux-account'; acct.className = 'ux-menu ux-account';
     acct.innerHTML = `<summary class="ux-navlink btn-ghost">Account</summary><div class="ux-menu-list">
@@ -148,7 +149,7 @@
   function resetBar() { const bar = $('compliance-bar-text'); if (bar && barText) bar.textContent = barText; }
   function markNav() {
     document.querySelectorAll('#ux-nav [data-go]').forEach(b => {
-      const active = b.dataset.go === view || (view === 'workspace' && b.dataset.go === 'listings');
+      const active = b.dataset.go === view || (['workspace', 'photos', 'smart'].includes(view) && b.dataset.go === 'listings');
       if (active) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
   }
@@ -180,8 +181,9 @@
       el = document.createElement('main');
       el.id = 'ux-page'; el.className = 'ux-page';
       el.addEventListener('click', onClick);
-      el.addEventListener('input', e => { if (e.target.id === 'ux-search') { _dbSearch = e.target.value; renderList(); } });
-      el.addEventListener('change', e => { if (e.target.id === 'ux-sort') { _dbSort = e.target.value; renderList(); } });
+      el.addEventListener('click', e => library?.onClick(e));
+      el.addEventListener('input', e => { if (e.target.id === 'ux-search') { _dbSearch = e.target.value; renderList(); } else library?.onInput(e); });
+      el.addEventListener('change', e => { if (e.target.id === 'ux-sort') { _dbSort = e.target.value; renderList(); } else library?.onChange(e); });
       document.body.appendChild(el);
     }
     return el;
@@ -192,6 +194,7 @@
     resetBar(); // the project line belongs to the staging tool
     $('ux-tool-notices')?.remove();
     if (next !== 'workspace' || currentId !== id) category = 'all';
+    library?.leaveView();
     view = next; currentId = id || null; tool = null;
     stopToolWatch(); closeLightbox(); closePicker(); endIntent();
     $('app-container').classList.add('hidden');
@@ -213,6 +216,7 @@
       const data = await res.json();
       if (owner !== forUser) return; // signed out or switched account while loading
       _dashboardData = data; loadError = '';
+      library?.refresh();
       Object.keys(images).forEach(k => delete images[k]);
       Object.keys(extras).forEach(k => delete extras[k]);
       loadReels(token, owner); loadUsage(token, owner); loadWork(token, owner);
@@ -236,6 +240,8 @@
     if (view === 'listings') renderListings(el);
     else if (view === 'workspace') renderWorkspace(el);
     else if (view === 'studio') renderStudio(el);
+    else if (library && (view === 'photos' || view === 'smart') && find(currentId)) library[view](el, find(currentId));
+    else if (library && view === 'gallery') library.gallery(el);
     else renderDashboardView(el);
     adoptNotices();
     if (focused) $('ux-compliance')?.focus({ preventScroll: true });
@@ -602,7 +608,7 @@
   }
 
   // ── Step bar: the same place in the Workspace and the staging tool, with the main action at its right end ──
-  const STEPS = [['overview', 'Overview'], ['photos', 'Photos'], ['staging', 'Staging'], ['presets', 'Presets'], ['hero', 'Hero Shots'], ['video', 'Videos & Reels'], ['compliance', 'Compliance']];
+  const STEPS = [['overview', 'Overview'], ['photos', 'Photos'], ['smart', 'Smart Correct'], ['staging', 'Staging'], ['presets', 'Presets'], ['hero', 'Hero Shots'], ['video', 'Videos & Reels'], ['compliance', 'Compliance']];
   function stepBar(l, current, action) {
     return `<div class="ux-steps-top"><button type="button" class="ux-btn ux-btn-small" data-act="all">My Listings</button>
         <h1 class="ux-steps-title" title="${esc(l.address)}">${esc(l.address)}</h1>${pill(l)}</div>
@@ -803,7 +809,8 @@
     let last = '';
     const draw = () => {
       const action = toolAction();
-      const html = l ? stepBar(l, currentStep(), action)
+      const pick = l && library?.isActive(l.id) && (visible('step-upload') || visible('step-staging')) ? '<button type="button" class="ux-btn ux-btn-small ux-pickbtn" data-act="tool-pick">Choose from this property</button>' : '';
+      const html = l ? stepBar(l, currentStep(), action) + pick
         : `<div class="ux-steps-top"><button type="button" class="ux-btn ux-btn-small" data-act="all">My Listings</button><h1 class="ux-steps-title">${esc(SESSION.projectAddress)}</h1>${action ? `<button type="button" class="ux-btn ux-btn-primary ux-primary" data-act="${action[0]}">${action[1]}</button>` : ''}</div>`;
       if (html === last) return;
       last = html; bar.innerHTML = html;
@@ -811,6 +818,7 @@
       if (at && row) row.scrollLeft = Math.max(0, at.offsetLeft - row.offsetLeft - 40); // keep the current step in view on a phone
     };
     draw();
+    if (l && library) { const owner = forUser; library.load(l.id).then(() => { if (owner === forUser && bar.isConnected) draw(); }); }
     toolWatch = new MutationObserver(draw);
     ['step-upload', 'step-intake', 'step-mapping', 'step-staging', 'upload-actions'].forEach(id => toolWatch.observe($(id), { attributes: true, attributeFilter: ['class'] }));
   }
@@ -881,8 +889,11 @@
       case 'filter-status': _dbStatusFilter = b.dataset.value; render(); break;
       case 'filter-tier': _dbFilter = b.dataset.value; render(); break;
       case 'open': go('workspace', l.id); break;
-      case 'photos': openProject(l, 'step-upload', 'photos'); break;
-      case 'staging': case 'presets': case 'hero': openProject(l, 'auto', act); break;
+      case 'photos': if (library) go('photos', l.id); else openProject(l, 'step-upload', 'photos'); break;
+      case 'smart': if (library) go('smart', l.id); break;
+      case 'upload-tool': openProject(l, 'step-upload', 'photos'); break;
+      case 'staging': case 'presets': case 'hero': openProject(l, 'auto', act).then(() => offerPhotos(l, act)); break;
+      case 'tool-pick': library?.openPicker(SESSION.listingId, tool === 'presets' || tool === 'hero' ? tool : 'staging', openAssetIds()); break;
       case 'overview': go('workspace', l.id); break;
       case 'view':
         if (view === 'workspace') openLightbox(shownAssets(l), Number(b.dataset.index));
@@ -915,6 +926,40 @@
 
   // Coming back from the builder tab: refresh what is waiting.
   document.addEventListener('visibilitychange', () => { if (on && document.visibilityState === 'visible' && $('ux-page')) load(); });
+
+  // ── The property photo library (ssp-ux-library.js) and how its photos reach the staging tool ──
+  const openAssetIds = () => SESSION.originals.map(o => o.savedAssetId).filter(Boolean);
+  // Arriving in Staging, Presets or Hero Shots with nothing open offers the property's saved photos.
+  async function offerPhotos(l, purpose) {
+    if (!library || SESSION.listingId !== l.id || hasWork() || !visible('step-upload')) return;
+    const owner = forUser;
+    await library.load(l.id);
+    if (owner === forUser && SESSION.listingId === l.id && !hasWork() && visible('step-upload') && library.isActive(l.id)) library.openPicker(l.id, purpose);
+  }
+  // A picked photo enters the tool exactly like an uploaded one, and remembers which library photo it is.
+  function useInTool(items, purpose) {
+    const added = items.filter(x => !openAssetIds().includes(x.assetId)).map(x => ({ id: 'orig_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), name: x.filename || x.name,
+      base64: x.base64, mimeType: x.mimeType, dataUrl: `data:${x.mimeType};base64,${x.base64}`, isFloorplan: false, originalUrl: null, ab723Status: 'pending',
+      savedAssetId: x.assetId, libraryRoom: x.room || '' }));
+    added.forEach(o => { SESSION.originals.push(o); renderThumb(o); });
+    updateUploadUI();
+    if (purpose === 'presets' || purpose === 'hero') {
+      const hint = document.getElementById('toast'); if (hint) hint.className = '';   // photos are chosen, so the "add photos" hint no longer applies
+      openUseAsIsPicker();   // the existing window: choose and label, then straight to the Room Queue
+      added.forEach(o => {
+        const box = document.querySelector(`#use-as-is-modal .uai-check[data-id="${o.id}"]`);
+        if (box) box.checked = true;
+        ['.uai-room', '.uai-ext'].forEach(c => {
+          const sel = document.querySelector(`#use-as-is-modal ${c}[data-id="${o.id}"]`);
+          const match = sel && o.libraryRoom && [...sel.options].find(p => p.value.split(' || ')[0] === o.libraryRoom);
+          if (match) sel.value = match.value;
+        });
+      });
+    } else showStep(SESSION.rooms.length ? 'step-staging' : 'step-upload');
+  }
+  const library = root.sspLibrary || null;
+  library?.attach({ find, listings, render, current: () => `${view}:${currentId}`, stepBar: (l, current) => stepBar(l, current),
+    visibleImages: l => imageList(l), loadVisible: l => loadImages(l), useInTool, uploadFromDevice: () => { showStep('step-upload'); fileInput.click(); } });
 
   root.sspUX = { enter, leave, go, isOn: () => on };
   // If sign-in finished before this file loaded, start now.

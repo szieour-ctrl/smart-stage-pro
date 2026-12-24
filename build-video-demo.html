@@ -4439,7 +4439,7 @@ async function startReelRender() {
       body: JSON.stringify({
         listingId: REAL_LISTING_ID, projectId: REAL_PROJECT_ID, event: i.event, lengthSec: i.lengthSec, intake, advertisingConfirmed: true,
         musicStyle: document.getElementById("reelMusic").value,
-        plan: { slots: reelPlan.slots.map(s => ({ photoId: s.photoId, motion: s.motion || "auto", role: s.role, reveal: s.reveal || "none" })), highlights: reelPlan.highlights, supporting: reelPlan.supporting },
+        plan: { slots: reelPlan.slots.map(s => ({ photoId: s.photoId, motion: s.motion || "auto", role: s.role, reveal: s.reveal || "none", use: window.sspReelUse ? window.sspReelUse(s.photoId) : undefined })), highlights: reelPlan.highlights, supporting: reelPlan.supporting },
       }),
     });
     const data = await res.json();

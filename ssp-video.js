@@ -8,6 +8,8 @@
   const SCENE_LIMIT = 30;
   let on = false, sel = null, sub = 'motion', filter = 'all', before = null, orderNote = '', busy = '';
   let plan = null, planSig = '';
+  // How each pair is used: 'pair' (Room Reveal, the default), 'original' or 'enhanced'. Listing Video and Listing Reel keep their own choices.
+  const pairUse = new Map(), reelUse = new Map();
   const base = {};
 
   async function allowed() {
@@ -28,7 +30,7 @@
     on = true;
     MAX_FRAMES = SCENE_LIMIT;
     document.body.classList.add('uxv');
-    ['renderGallery', 'renderUpload', 'renderOrderStep', 'renderMotionStep', 'goToStep', 'runAutoSelectAndAdvance', 'closeLightbox', 'updateAudioSelection', 'renderReelPlan', 'renderReelMotion'].forEach(n => { base[n] = root[n]; });
+    ['renderGallery', 'renderUpload', 'renderOrderStep', 'renderMotionStep', 'goToStep', 'runAutoSelectAndAdvance', 'closeLightbox', 'updateAudioSelection', 'renderReelPlan', 'renderReelMotion', 'reelAllPhotos'].forEach(n => { base[n] = root[n]; });
     root.renderGallery = () => { renderPicker(); };
     root.renderUpload = () => { base.renderUpload(); decorateUploads(); summary(); };
     root.renderOrderStep = renderOrder;
@@ -48,6 +50,14 @@
       base.updateAudioSelection();
       if (!voice && $('narrationNote')) $('narrationNote').textContent = 'No narration. Pick a voice to add it.';
     };
+    root.renderReelPhotos = renderReelPicker;
+    root.reelAllPhotos = () => base.reelAllPhotos().map(p => {
+      const x = galleryStagedFrames.find(f => f.id === p.id);
+      if (!x || !isPair(x)) return p;
+      const use = reelUse.get(p.id) || 'pair';
+      return use === 'original' ? { ...p, url: x.originalUrl, beforeUrl: '' } : use === 'enhanced' ? { ...p, beforeUrl: '' } : p;
+    });
+    root.sspReelUse = id => (reelUse.get(id) === 'original' ? 'original' : undefined);
     root.renderReelPlan = () => { base.renderReelPlan(); reelScenes('reelPlanBoard', 'story'); };
     root.renderReelMotion = () => { base.renderReelMotion(); reelScenes('reelMotionBoard', 'motion'); };
     frame();
@@ -65,7 +75,7 @@
     $('stepUpload').querySelector('.action-row').insertAdjacentHTML('afterbegin', '<div class="uxv-summary" id="uxvSummary" role="status"></div>');
     const title = $('stepUpload').querySelector('.panel-title'), note = $('stepUpload').querySelector('.panel-sub');
     title.textContent = 'Choose your scenes';
-    note.textContent = 'Each card is one scene. A card showing Original and Enhanced is a verified pair and can use Room Reveal.';
+    note.textContent = 'Each card is one scene. For a card marked Pair available, open it to choose Room Reveal, the Original or the Enhanced photo.';
     $('stepOrder').querySelector('.panel-title').textContent = 'Order the scenes';
     $('stepOrder').querySelector('.panel-sub').textContent = 'Press AI Auto Order for a suggested sequence, or drag the cards. Motion is chosen on the next step.';
     $('orderStepNotice').insertAdjacentHTML('beforebegin', '<div class="uxv-toolbar" id="uxvOrderTools"></div>');
@@ -81,6 +91,7 @@
 
   // Escape closes the editor and the arrow keys change scene, unless a field or one of the page's own windows has the keyboard.
   function keys(e) {
+    if ($('uxvPairBox')) { if (e.key === 'Escape') closePairBox(); return; }
     const video = document.body.classList.contains('uxv-sheet'), reel = document.querySelector('.uxv-reel.open');
     if (!video && !reel) return;
     if (['lightboxOverlay', 'previewOverlay'].some(id => visible(id))) return;
@@ -105,40 +116,174 @@
     return goToConfirmStep();
   }
 
-  // ── 1. Photos: a scene picker ─────────────────────────────────────────────
+  // ── 1. Photos: a scene picker, shared by Listing Video and Listing Reel ────
+  const isRecomposed = f => !!(f.isAiRecomposed || f.treatment === 'ai_recomposed');
+  const isPair = f => !!f.originalUrl && !f.isHeroShot && !isRecomposed(f);
   function sceneItems() {
+    const inventory = galleryInventoryFrames;
+    // A Smart Corrected photo stands in for its original, which stays private.
+    const replaced = new Set(inventory.filter(f => f.corrected).map(f => f.parentAssetId));
     return [
-      ...galleryStagedFrames.map(f => ({ ...f, thumb: f.stagedUrl, kind: f.isHeroShot ? 'hero' : (f.isAiRecomposed || f.treatment === 'ai_recomposed') ? 'recomposed' : f.originalUrl ? 'pair' : 'single', source: f.sourceLabel || 'Enhanced' })),
-      ...galleryExternalFrames.map(f => ({ ...f, thumb: f.imageUrl, kind: 'single', source: 'Professional photo' })),
-      ...galleryInventoryFrames.map(f => ({ ...f, thumb: f.imageUrl, kind: 'single', source: f.sourceLabel || 'Camera Ready' })),
+      ...galleryStagedFrames.map(f => ({ ...f, thumb: f.stagedUrl, kind: f.isHeroShot ? 'hero' : isRecomposed(f) ? 'recomposed' : f.originalUrl ? 'pair' : 'single', source: f.sourceLabel || 'Enhanced' })),
+      ...galleryExternalFrames.map(f => ({ ...f, thumb: f.imageUrl, kind: 'original', source: 'Professional photo' })),
+      ...inventory.filter(f => !replaced.has(f.assetId)).map(f => ({ ...f, thumb: f.thumbUrl || f.imageUrl, kind: f.corrected ? 'smart' : 'original', source: f.corrected ? 'Smart Corrected' : f.sourceLabel || 'Camera Ready' })),
     ];
   }
   const KIND = {
-    pair: 'Room Reveal and motion', single: 'Single-image motion', hero: 'Hero Shot: Ken Burns only', recomposed: 'No Room Reveal',
+    pair: 'Pair available', original: 'Original', smart: 'Smart Corrected', single: 'Enhanced', hero: 'Hero Shot: Ken Burns only', recomposed: 'No Room Reveal',
   };
+  const USE = { pair: 'Room Reveal', original: 'Original only', enhanced: 'Enhanced only' };
   const frameFor = id => frames.find(f => f.galleryId === id);
+  const sameRoom = v => String(v || '').replace(/_/g, ' ').replace(/\s*\(exterior\)$/i, '').trim().toLowerCase();
 
-  function renderPicker() {
-    const items = sceneItems(), box = $('photoGallery');
-    const groups = [['all', 'All', () => true], ['pair', 'Pairs', x => x.kind === 'pair'], ['single', 'Single photos', x => x.kind !== 'pair']];
-    $('uxvFilters').innerHTML = items.length ? groups.map(([k, t, test]) => `<button type="button" class="uxv-chip" aria-pressed="${filter === k}" data-f="${k}">${t} (${items.filter(test).length})</button>`).join('') : '';
-    $('uxvFilters').querySelectorAll('[data-f]').forEach(b => { b.onclick = () => { filter = b.dataset.f; renderPicker(); }; });
-    const shown = items.filter(groups.find(g => g[0] === filter)[2]);
-    if (!items.length) { box.innerHTML = '<div class="gallery-loading">No photos on this listing yet. Add your own below.</div>'; return summary(); }
-    box.innerHTML = shown.map(x => {
-      const picked = gallerySelectedIds.has(x.id), f = picked && frameFor(x.id);
-      const pics = x.kind === 'pair'
-        ? `<span class="uxv-pair"><span><img src="${esc(x.originalUrl)}" alt="" loading="lazy"><i>Original</i></span><span><img src="${esc(x.thumb)}" alt="" loading="lazy"><i>Enhanced</i></span></span>`
-        : `<span class="uxv-one"><img src="${esc(x.thumb)}" alt="" loading="lazy"></span>`;
-      return `<div class="uxv-scene ${picked ? 'selected' : ''} ${x.kind === 'pair' ? 'pair' : ''}">
-        <button type="button" class="uxv-pick" aria-pressed="${picked}" data-pick="${esc(x.id)}" aria-label="${picked ? 'Remove' : 'Add'} ${esc(x.roomLabel)}">${pics}<span class="uxv-check" aria-hidden="true">&#10003;</span></button>
-        <div class="uxv-meta"><b>${esc(x.roomLabel)}</b><span>${esc(KIND[x.kind])} &middot; ${esc(x.source)}</span></div>
-        ${f ? `<button type="button" class="uxv-link" data-edit="${f.id}">Room and details</button>` : ''}
+  // Each Hero Shot goes right after the photo it was made from. Without a recorded source, the room name is used only when one photo has it.
+  function heroAnchor(hero, others) {
+    const only = list => (list.length === 1 ? list[0] : null);
+    const src = hero.sourceAssetId;
+    return others.find(x => x.source && x.stagedUrl && x.stagedUrl === hero.originalUrl)
+      || (src && (others.find(x => x.stagedUrl && x.sourceAssetId === src) || others.find(x => x.assetId === src || x.parentAssetId === src)))
+      || (!src && only(others.filter(x => sameRoom(hero.parentRoomLabel) && [x.roomType, x.roomLabel].some(v => sameRoom(v) === sameRoom(hero.parentRoomLabel)))))
+      || null;
+  }
+  function allItems(items, isPicked) {
+    const rank = { pair: 0, original: 1, smart: 2, single: 3, recomposed: 3 };
+    // A photo that is a pair's "before" is shown inside that pair, unless it was picked on its own.
+    const inPair = new Set(items.filter(x => x.kind === 'pair' && x.sourceAssetId).map(x => x.sourceAssetId));
+    const main = items.filter(x => x.kind !== 'hero' && !(x.assetId && inPair.has(x.assetId) && !isPicked(x.id))).sort((a, b) => rank[a.kind] - rank[b.kind]);
+    const after = new Map(), loose = [];
+    items.filter(x => x.kind === 'hero').forEach(h => {
+      let at = heroAnchor(h, main);
+      // its source is hidden inside a pair
+      if (!at && h.sourceAssetId) at = main.find(x => x.kind === 'pair' && x.sourceAssetId === h.sourceAssetId);
+      if (at) after.set(at.id, [...(after.get(at.id) || []), h]); else loose.push(h);
+    });
+    return main.flatMap(x => [x, ...(after.get(x.id) || [])]).concat(loose);
+  }
+  function viewsOf(items, isPicked) {
+    const uploads = items.filter(x => x.kind === 'original');
+    // a pair's Original that is not already one of the uploads (and was not Smart Corrected) is offered here too
+    const held = new Set(galleryInventoryFrames.map(f => f.assetId));
+    const vacants = items.filter(x => x.kind === 'pair' && !(x.sourceAssetId && held.has(x.sourceAssetId))).map(x => ({ ...x, asOriginal: true }));
+    return [['all', 'All', allItems(items, isPicked)], ['pair', 'Pairs', items.filter(x => x.kind === 'pair')],
+      ['original', 'Original', uploads.concat(vacants)], ['smart', 'Smart Correct', items.filter(x => x.kind === 'smart')]];
+  }
+
+  // view: { box, bar, uses, isPicked(id), toggle(id), choose(item, use), extra(item), wire(box), redraw() }
+  function drawPicker(view) {
+    const items = sceneItems(), views = viewsOf(items, view.isPicked);
+    view.bar.innerHTML = items.length ? views.map(([k, t, list]) => `<button type="button" class="uxv-chip" aria-pressed="${filter === k}" data-f="${k}">${t} (${list.length})</button>`).join('') : '';
+    view.bar.querySelectorAll('[data-f]').forEach(b => { b.onclick = () => { filter = b.dataset.f; view.redraw(); }; });
+    const shown = (views.find(v => v[0] === filter) || views[0])[2];
+    if (!items.length) { view.box.innerHTML = '<div class="gallery-loading">No photos on this listing yet. Add your own below.</div>'; return; }
+    if (!shown.length) { view.box.innerHTML = '<div class="gallery-loading">Nothing in this view yet.</div>'; return; }
+    view.box.innerHTML = shown.map(x => {
+      const chosen = view.isPicked(x.id), use = view.uses.get(x.id) || 'pair';
+      const picked = chosen && (!x.asOriginal || use === 'original');
+      const pair = x.kind === 'pair' && !x.asOriginal;
+      const img = x.asOriginal || (pair && chosen && use === 'original') ? x.originalUrl : x.thumb;
+      const tag = x.asOriginal ? '' : pair ? `<span class="uxv-badge">${chosen ? USE[use] : KIND.pair}</span>` : x.kind === 'hero' || x.kind === 'smart' ? `<span class="uxv-badge">${x.kind === 'hero' ? 'Hero Shot' : KIND.smart}</span>` : '';
+      const note = x.asOriginal ? 'Original &middot; from a pair' : `${esc(pair ? 'Room Reveal, Original or Enhanced' : KIND[x.kind])}${x.kind === 'original' || x.kind === 'single' ? ` &middot; ${esc(x.source)}` : ''}`;
+      return `<div class="uxv-scene ${picked ? 'selected' : ''}">
+        <button type="button" class="uxv-pick" aria-pressed="${picked}" ${pair ? `data-open-pair="${esc(x.id)}"` : x.asOriginal ? `data-original="${esc(x.id)}"` : `data-pick="${esc(x.id)}"`} aria-label="${pair ? 'Choose how to use' : picked ? 'Remove' : 'Add'} ${esc(x.roomLabel)}"><span class="uxv-one"><img src="${esc(img)}" alt="" loading="lazy"></span>${tag}<span class="uxv-check" aria-hidden="true">&#10003;</span></button>
+        <div class="uxv-meta"><b>${esc(x.roomLabel)}</b><span>${note}</span></div>
+        ${view.extra(x)}
       </div>`;
     }).join('');
-    box.querySelectorAll('[data-pick]').forEach(b => { b.onclick = () => toggleGalleryItem(b.dataset.pick); });
-    box.querySelectorAll('[data-edit]').forEach(b => { b.onclick = () => openLightbox(Number(b.dataset.edit)); });
-    summary();
+    view.box.querySelectorAll('[data-pick]').forEach(b => { b.onclick = () => view.toggle(b.dataset.pick); });
+    view.box.querySelectorAll('[data-open-pair]').forEach(b => { b.onclick = () => pairBox(view, items.find(x => x.id === b.dataset.openPair)); });
+    view.box.querySelectorAll('[data-original]').forEach(b => {
+      b.onclick = () => {
+        const x = items.find(i => i.id === b.dataset.original);
+        if (view.isPicked(x.id) && view.uses.get(x.id) === 'original') view.toggle(x.id); else view.choose(x, 'original');
+      };
+    });
+    view.wire(view.box);
+  }
+
+  // The pair's lightbox: choose Pair, Original or Enhanced.
+  function pairBox(view, item) {
+    closePairBox();
+    const chosen = view.isPicked(item.id), use = view.uses.get(item.id) || 'pair';
+    const el = document.createElement('div');
+    el.id = 'uxvPairBox';
+    el.className = 'uxv-pairbox';
+    el.innerHTML = `<div class="uxv-backdrop"></div><div class="uxv-sheetbox" role="dialog" aria-modal="true" aria-label="Choose how to use ${esc(item.roomLabel)}" tabindex="-1">
+      <div class="uxv-editor-bar"><span>${esc(item.roomLabel)}</span><button type="button" class="uxv-btn uxv-close" data-close>Close</button></div>
+      <div class="uxv-both"><figure><img src="${esc(item.originalUrl)}" alt="Original"><figcaption>Original</figcaption></figure><figure><img src="${esc(item.thumb)}" alt="Enhanced"><figcaption>Enhanced</figcaption></figure></div>
+      <div class="uxv-choices">${[['pair', 'Pair', 'Room Reveal: Original, then Enhanced'], ['original', 'Original only', 'One photo, camera movement'], ['enhanced', 'Enhanced only', 'One photo, camera movement']]
+        .map(([k, t, d]) => `<button type="button" class="uxv-choice" data-use="${k}" aria-pressed="${chosen && use === k}"><b>${t}</b><span>${d}</span></button>`).join('')}
+        ${chosen ? '<button type="button" class="uxv-btn" data-remove>Remove this scene</button>' : ''}</div></div>`;
+    document.body.appendChild(el);
+    el.querySelector('.uxv-backdrop').onclick = el.querySelector('[data-close]').onclick = closePairBox;
+    el.querySelectorAll('[data-use]').forEach(b => { b.onclick = () => { closePairBox(); view.choose(item, b.dataset.use); }; });
+    if (chosen) el.querySelector('[data-remove]').onclick = () => { closePairBox(); view.toggle(item.id); };
+    el.querySelector('.uxv-sheetbox').focus();
+  }
+  function closePairBox() { const el = $('uxvPairBox'); if (el) el.remove(); }
+
+  // ── Listing Video: what the choice means for the scene ──
+  function applyUse(f, x, use) {
+    f.pairUse = use;
+    f.dataUrl = f.realUrl = use === 'original' ? x.originalUrl : x.stagedUrl;
+    f.isBeforeAfter = use === 'pair';
+    f.beforeUrl = use === 'pair' ? x.originalUrl : null;
+    f.nativeVerticalReady = use === 'original' ? true : !!x.nativeVerticalReady;
+    if (use === 'pair') revealOn(f);
+    else { f.useRevealEffect = false; if (f.motion === 'kling') { f.motion = 'kenburns'; f.preset = null; } }
+  }
+  function revealOn(f) {
+    f.useRevealEffect = true;
+    f.motion = 'kenburns';
+    f.preset = null;
+    f.revealPreset = f.revealPreset || 'classic_reveal';
+    f.endMotion = defaultEndMotionForEngine(f.revealPreset, 'kenburns');
+  }
+  const videoView = () => ({
+    box: $('photoGallery'), bar: $('uxvFilters'), uses: pairUse, redraw: renderPicker,
+    isPicked: id => gallerySelectedIds.has(id),
+    toggle: id => { toggleGalleryItem(id); const f = frameFor(id), x = galleryStagedFrames.find(i => i.id === id); if (f && x && isPair(x)) { applyUse(f, x, 'pair'); pairUse.set(id, 'pair'); root.renderUpload(); renderPicker(); } else if (!f) pairUse.delete(id); },
+    choose: (x, use) => {
+      if (!gallerySelectedIds.has(x.id)) toggleGalleryItem(x.id);
+      const f = frameFor(x.id);
+      if (!f) return;
+      pairUse.set(x.id, use); applyUse(f, x, use); root.renderUpload(); renderPicker();
+    },
+    extra: x => { const f = gallerySelectedIds.has(x.id) && !x.asOriginal && frameFor(x.id); return f ? `<button type="button" class="uxv-link" data-edit="${f.id}">Room and details</button>` : ''; },
+    wire: box => box.querySelectorAll('[data-edit]').forEach(b => { b.onclick = () => openLightbox(Number(b.dataset.edit)); }),
+  });
+  function renderPicker() { drawPicker(videoView()); summary(); }
+
+  // ── Listing Reel: the same views and lightbox over the Reel's own selection ──
+  function reelChanged() {
+    reelPlan = null;
+    $('reelPlanBox').classList.add('hidden');
+    $('reelNextBtn').classList.add('hidden');
+    const b = $('reelPlanBtn'); b.textContent = 'Build storyboard'; b.classList.add('btn-primary'); b.classList.remove('btn-ghost');
+  }
+  function renderReelPicker() {
+    const grid = $('reelPhotoGrid');
+    if (!$('uxvReelFilters')) grid.insertAdjacentHTML('beforebegin', '<div class="uxv-toolbar" id="uxvReelFilters"></div>');
+    grid.classList.add('uxv-reel-pick');
+    drawPicker({
+      box: grid, bar: $('uxvReelFilters'), uses: reelUse, redraw: renderReelPicker,
+      isPicked: id => reelPicked.includes(id),
+      toggle: id => { if (!reelPicked.includes(id)) reelUse.delete(id); toggleReelPhoto(id); },
+      choose: (x, use) => {
+        reelUse.set(x.id, use);
+        if (!reelPicked.includes(x.id)) return toggleReelPhoto(x.id);
+        reelChanged(); renderReelPicker();
+      },
+      extra: x => {
+        const k = x.asOriginal ? -1 : reelPicked.indexOf(x.id);
+        return (k >= 0 ? `<span class="uxv-order">Photo ${k + 1}</span>` : '')
+          + (galleryExternalFrames.some(f => f.id === x.id) ? `<button type="button" class="uxv-link" data-remove="${esc(x.id)}">Remove from listing</button>` : '');
+      },
+      wire: box => box.querySelectorAll('[data-remove]').forEach(b => { b.onclick = ev => removeProPhoto(b.dataset.remove, ev); }),
+    });
+    const r = reelRange(), n = reelPicked.length, ok = n >= r.min && n <= r.max, cnt = $('reelPhotoCount');
+    cnt.className = 'rp-count' + (ok ? ' ok' : '');
+    cnt.textContent = n + ' selected \u00b7 need ' + root.ReelIntake.photoRangeText(r) + (n > r.max ? ' (too many)' : n < r.min ? ' (pick ' + (r.min - n) + ' more)' : ' \u2713');
+    $('reelPlanBtn').disabled = !ok;
   }
 
   function decorateUploads() {
@@ -167,7 +312,7 @@
   function summary() { const el = $('uxvSummary'); if (el) el.innerHTML = summaryText(); }
 
   // ── The AI's proposal. Order and motion are applied separately ─────────────
-  const signature = () => frames.map(f => [f.id, f.room, f.isExterior].join(':')).sort().join(',') + '|' + (window._narrationPreference !== false);
+  const signature = () => frames.map(f => [f.id, f.room, f.isExterior, f.pairUse || ''].join(':')).sort().join(',') + '|' + (window._narrationPreference !== false);
   async function proposal(button) {
     if (frames.some(f => !f.realUrl)) throw new Error('Still uploading one or more photos. Try again in a moment.');
     if (plan && planSig === signature()) return plan;
@@ -214,6 +359,7 @@
       autoSelectPlan.set(f.id, entry);
       applyPlanEntryToFrame(f, entry);
       f.roomGroupLabel = group || f.roomGroupLabel; f.groupOrder = order ?? f.groupOrder;
+      if (f.pairUse === 'pair' && !f.useRevealEffect) revealOn(f);   // chosen as a Room Reveal before the AI ran
     });
     enforceBookendRuleClientSide();
   }

@@ -130,7 +130,7 @@ exports.handler = async (event) => {
   const ins = await supabase("POST", "agent_marketing_jobs", { id: jobId, project_id: project.id, user_id: userId, formats, status: "queued", step: "Queued", ...(() => {
     // Nov 29, 2026 (Sam): per card, the headshot circle (default) or the seated-at-desk picture. Anything else is ignored.
     const cards = sceneCard.cleanCards(b.cards);
-    const assets = { ...(b.lipSync === true ? { lipsync: { requested: true } } : {}), ...(Object.keys(cards).length ? { cards } : {}) };
+    const assets = { ...(b.recompose === true ? { recompose: true } : {}), ...(b.lipSync === true ? { lipsync: { requested: true } } : {}), ...(Object.keys(cards).length ? { cards } : {}) };
     const opening = require("./lib/agent-marketing-director-lib").cleanOpening(b.opening);
     if (Object.keys(opening).length) assets.opening = opening;
     return Object.keys(assets).length ? { assets } : {};

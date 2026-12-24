@@ -1,8 +1,8 @@
 // lib/agent-marketing-images-lib.js — settings, prompts and accounting for Agent Marketing concept images (Oct 22, 2026).
 // Pure functions (no network); the endpoint and the background worker pass rows in. Unit-tested.
 //
-// Oct 23: ONE wide 16:9 image is generated per scene. The vertical 9:16 Reel version is cropped from it (Claude Vision picks the
-// sweet spot; the Railway renderer applies it), so there is a single image slot per scene and no per-format generation.
+// Each ordered format has its own composed image per scene. With both formats, the 9:16 image is composed from the approved 16:9 image
+// (buildRecomposePrompt); it is never a crop of it.
 // Accounting (Sam's defaults): the first generation of each scene's image and ONE redo are included;
 // further redos are charged. A project has a hard cap on generations. Each number is an environment setting so it can
 // be tuned from the Netlify dashboard without a code change:
@@ -14,7 +14,7 @@
 //   AGENT_MARKETING_IMAGE_SIZE          default "2560x1440" (a 16:9 size; edges multiples of 16, max 3840; above 2560x1440 is experimental)
 "use strict";
 
-const WIDE = "16x9"; // the one generated format; stored on every generation
+const WIDE = "16x9"; // the wide format; stored on every generation
 const DEFAULT_SIZE = "2560x1440";
 // A usable wide size: both edges multiples of 16, longest edge <= 3840, 16:9 (within 2%), pixels in OpenAI's allowed range.
 function validWideSize(v) {
@@ -101,10 +101,9 @@ function peopleAllowedFor(project) {
 const NO_REAL_THINGS_PEOPLE_OK = NO_REAL_THINGS.replace(/ No people other than.*$/, "");
 const conceptTail = (people) => people ? NO_REAL_THINGS_PEOPLE_OK + " Ordinary people may appear naturally as part of the scene." : NO_REAL_THINGS + " No people at all.";
 
-// The prompt actually sent. `kind` is "concept" or "agent_scene". Always ONE wide 16:9 frame: the vertical 9:16 Reel version is a
-// window cropped from the middle of it, so the subject must sit in the central third and the sides must be plain scenery.
-const WIDE_RULES = "Wide horizontal 16:9 landscape composition. IMPORTANT: a tall 9:16 vertical window will also be cropped from this same image, so place the main subject and every key detail inside the central third of the width; the left and right thirds should be simple, calm scenery that still reads well as a wide establishing view. Keep the lower third calm and uncluttered (captions go there).";
-const AGENT_RULES = "Wide horizontal 16:9 landscape composition shot like a real editorial photo, NOT a portrait or headshot. A tall 9:16 vertical window will also be cropped from this same image, so place the person about one third of the way in from the left edge, standing or seated naturally and shown full length or at least to the knees, filling only about 55 to 65 percent of the frame height. Show plenty of the surrounding environment on both sides and above them. Keep the lower third calm and uncluttered (captions go there).";
+// The wide prompt actually sent. `kind` is "concept" or "agent_scene".
+const WIDE_RULES = "Wide horizontal 16:9 landscape composition with the main subject clearly placed and calm, simple scenery around it that reads well as a wide establishing view. Keep the lower third calm and uncluttered (captions go there).";
+const AGENT_RULES = "Wide horizontal 16:9 landscape composition shot like a real editorial photo, NOT a portrait or headshot. Place the person about one third of the way in from the left edge, standing or seated naturally and shown full length or at least to the knees, filling only about 55 to 65 percent of the frame height. Show plenty of the surrounding environment on both sides and above them. Keep the lower third calm and uncluttered (captions go there).";
 // The vertical 9:16 window is 81/256 of the wide image's width. Its centre (0..1) is saved per image; the agent can slide it.
 const CROP_WIDTH = 81 / 256;
 function clampCrop(x) { const n = Number(x); if (!isFinite(n)) return 0.5; return Math.min(1 - CROP_WIDTH / 2, Math.max(CROP_WIDTH / 2, Math.round(n * 1000) / 1000)); }
@@ -185,6 +184,25 @@ function buildFormatPromptBase({ kind, scenePrompt, format, framing, people }) {
     conceptTail(people),
   ].filter(Boolean).join("\n");
 }
+// Vertical recomposition (Dec 24, 2026, Sam): when both formats are ordered, the 9:16 image is a NEW vertical composition made with the
+// approved 16:9 image as its reference. It is never a crop of the wide image. For an image of the subscriber, their profile photo (and the
+// approved pose, if one is used) follow the wide image as identity references.
+function buildRecomposePrompt({ kind, scenePrompt, direction, framing, people, facing }) {
+  const tidy = (v, n) => require("./agent-marketing-signage-lib").scrubSignage(String(v || "").replace(/\s+/g, " ").trim().slice(0, n));
+  const agent = kind === "agent_scene";
+  const base = tidy(scenePrompt, 900), extra = tidy(direction, 500), note = tidy(framing, 300);
+  return [
+    "Image 1 is the approved wide photograph for this scene. Compose a NEW vertical 9:16 photograph of the same scene, designed for a vertical screen. Do not crop, stretch, squeeze or letterbox Image 1. Re-arrange the viewpoint and extend the surroundings as a photographer would when shooting the same moment vertically.",
+    "Keep the same subject, the same environment, materials, colors, lighting, time of day and mood, so the two pictures clearly belong together.",
+    base ? "The scene: " + base : "",
+    extra ? "Also for this vertical version: " + extra : "",
+    agent ? TALL_AGENT_RULES : TALL_RULES,
+    note ? "Framing: " + note : "",
+    agent ? "Image 2 is the real person's reference photo. The person must look exactly like Image 2: same face, hair, beard, age and build, natural skin texture. Keep the same clothing as in Image 1. The person is the ONLY person in the image." : "",
+    facing && agent ? FACING_RULE : "",
+    agent ? NO_REAL_THINGS : conceptTail(people),
+  ].filter(Boolean).join("\n");
+}
 const tallSize = () => validTallSize(process.env.AGENT_MARKETING_IMAGE_SIZE_TALL) || TALL_SIZE;
 const sizeFor = (format) => (format === TALL ? tallSize() : SIZES[WIDE]);
 function validTallSize(v) {
@@ -195,4 +213,4 @@ function validTallSize(v) {
   return w + "x" + h;
 }
 
-module.exports = { FACING_RULE, isEdgeScene, buildFormatPrompt, tallSize, sizeFor, formatsOf, TALL, FORMATS, TALL_SIZE, CROP_WIDTH, clampCrop, defaultCropX, WIDE, DEFAULT_SIZE, validWideSize, SIZES, IMAGE_SOURCES, STALE_GENERATING_MS, settings, imageScenes, allScenes, plannedKind, slotAssets, quote, buildPrompt, buildRevisionPrompt, peopleAllowedFor, pickReferenceKey, counts, fmtOf, stateOf };
+module.exports = { buildRecomposePrompt, FACING_RULE, isEdgeScene, buildFormatPrompt, tallSize, sizeFor, formatsOf, TALL, FORMATS, TALL_SIZE, CROP_WIDTH, clampCrop, defaultCropX, WIDE, DEFAULT_SIZE, validWideSize, SIZES, IMAGE_SOURCES, STALE_GENERATING_MS, settings, imageScenes, allScenes, plannedKind, slotAssets, quote, buildPrompt, buildRevisionPrompt, peopleAllowedFor, pickReferenceKey, counts, fmtOf, stateOf };

@@ -154,7 +154,7 @@ function reviseBase(assets, id, sceneIndex, format) {
 
 async function viewOf(a) {
   const g = a.generation || {};
-  return { id: a.id, sceneIndex: a.scene_index, format: g.format, kind: g.kind || null, state: g.state, status: a.status, version: a.version, error: g.state === "error" ? g.error : null, description: g.scenePrompt || null, note: g.note || null, fullPrompt: g.prompt || null, cropX: typeof g.cropX === "number" ? img.clampCrop(g.cropX) : img.defaultCropX(g.kind), url: g.state === "done" && a.asset_key ? await presignGet(a.asset_key) : null, downloadUrl: g.state === "done" && a.asset_key ? await presignDownload(a.asset_key, downloadName(a)) : null };
+  return { id: a.id, sceneIndex: a.scene_index, format: g.format, kind: g.kind || null, state: g.state, status: a.status, version: a.version, error: g.state === "error" ? g.error : null, description: g.scenePrompt || null, note: g.note || null, fullPrompt: g.prompt || null, recomposedFrom: g.recomposedFrom || null, cropX: typeof g.cropX === "number" ? img.clampCrop(g.cropX) : img.defaultCropX(g.kind), url: g.state === "done" && a.asset_key ? await presignGet(a.asset_key) : null, downloadUrl: g.state === "done" && a.asset_key ? await presignDownload(a.asset_key, downloadName(a)) : null };
 }
 
 exports.downloadName = downloadName;
@@ -298,13 +298,20 @@ exports.handler = async (event) => {
     if (q.capReached) return reply(409, { error: `This project has reached its limit of ${q.projectCap} generated images.`, code: "cap_reached" });
 
     // Reference: the agent scene uses the agent's own profile photo.
-    let referenceKey = null, referenceKeys = null, poseUsed = null; const fromApproved = false;
+    let referenceKey = null, referenceKeys = null, poseUsed = null, fromApproved = false, wide = null;
     const planned = img.plannedKind(target.scene);
     let kind = b.kind || planned || (target.scene.visualSource === "AGENT_SCENE" ? "agent_scene" : "concept");
     // Revision: edit the image already made for this scene; it is the reference, so no profile photo is looked up.
     const reviseBaseAsset = b.reviseAssetId ? reviseBase(assets, b.reviseAssetId, sceneIndex, format) : null;
     if (b.reviseAssetId && !reviseBaseAsset) return reply(400, { error: "That image is not available to change. Create a new one instead.", code: "revise_unavailable" });
     if (reviseBaseAsset) { kind = reviseBaseAsset.generation.kind || kind; referenceKey = reviseBaseAsset.asset_key; }
+    // Vertical recomposition: with both formats ordered, a new 9:16 image is composed from the approved 16:9 image (see buildRecomposePrompt).
+    // A revision of an existing 9:16 image edits that image and needs nothing here.
+    if (b.recompose === true && format === img.TALL && ordered.includes(img.WIDE) && !reviseBaseAsset) {
+      wide = assets.filter((a) => a.scene_index === sceneIndex && img.fmtOf(a) === img.WIDE && a.status === "approved" && img.stateOf(a) === "done" && a.asset_key).pop() || null;
+      if (!wide) return reply(409, { error: "Approve the 16:9 image first. The vertical image is composed from it.", code: "wide_needed" });
+      kind = wide.generation.kind || kind; fromApproved = true;
+    }
     if (kind === "agent_scene" && !reviseBaseAsset) {
       const pr = rowsOf(await supabase("GET", "marketing_profiles", null, `?user_id=eq.${userId}&select=headshot_key,fullbody_key&limit=1`))[0];
       referenceKey = img.pickReferenceKey(pr);
@@ -321,19 +328,28 @@ exports.handler = async (event) => {
     // What the image should show. The planner's own prompt is used only when it was written for this kind of image;
     // otherwise (another kind, or a scene the planner gave no image prompt) the agent's elaborated description is needed.
     // Whatever text we use is checked again here, so a hand-built request cannot skip the scrub.
-    let scenePrompt = planned === kind ? (target.scene.aiGenerationPrompt || null) : null;
+    let scenePrompt = wide ? (wide.generation.scenePrompt || null) : planned === kind ? (target.scene.aiGenerationPrompt || null) : null;
+    let direction = null;
     const note = elab.cleanNote(b.note);
     if (typeof b.description === "string" && b.description.trim()) {
       const d = elab.cleanDescription(b.description);
       const g = elab.checkText(project, d, true); // a picture description is held to the sale-content rules only, like the Elaborate step (Sam, Oct 28)
       if (!g.ok) return reply(422, { error: gate.explain(g), code: "description_blocked" });
-      scenePrompt = d;
+      if (wide) direction = d; else scenePrompt = d;
     }
     if (!scenePrompt && !fromApproved) return reply(400, { error: "Use Elaborate with AI first so we can describe this image.", code: "description_needed" });
     if (q.charged && b.confirmCharge !== true) return reply(402, { error: "This image costs extra.", code: "confirm_charge", credits: q.credits });
     const st = img.settings();
     if (reviseBaseAsset && !(typeof b.description === "string" && b.description.trim())) return reply(400, { error: "Use Elaborate with AI first so we can describe the change.", code: "description_needed" });
     let prompt = reviseBaseAsset ? img.buildRevisionPrompt({ instruction: scenePrompt }) : img.buildFormatPrompt({ kind, scenePrompt, format, framing: target.scene.framing && target.scene.framing[format], people: img.peopleAllowedFor(project), facing: require("./lib/agent-marketing-series-lib").isSeriesTemplate(project.template) && img.isEdgeScene(project.narrative, sceneIndex) });
+    if (wide) {
+      prompt = img.buildRecomposePrompt({ kind, scenePrompt, direction, framing: target.scene.framing && target.scene.framing[format], people: img.peopleAllowedFor(project), facing: require("./lib/agent-marketing-series-lib").isSeriesTemplate(project.template) && img.isEdgeScene(project.narrative, sceneIndex) });
+      // Order matters to the image model: the approved wide scene first, then the person, then the pose.
+      // Order matters to the image model: the approved wide scene first, then the person. Posture and clothing come from the wide image, so no pose sheet is sent.
+      referenceKeys = kind === "agent_scene" ? [wide.asset_key, referenceKeys ? referenceKeys[0] : referenceKey] : null;
+      referenceKey = wide.asset_key;
+      poseUsed = null;
+    }
     if (referenceKeys && poseUsed && poseUsed.id) prompt = poseLib.promptWithPose(prompt, poseUsed);
 
     // Charge first (only for extras); refunded by the worker or the stale check if the image never arrives.
@@ -348,7 +364,7 @@ exports.handler = async (event) => {
     const version = Math.max(0, ...assets.filter((a) => a.scene_index === sceneIndex).map((a) => a.version || 0)) + 1;
     // A new draft replaces any unaccepted earlier draft for this slot.
     for (const o of assets) if (o.scene_index === sceneIndex && img.fmtOf(o) === format && o.status === "proposed") await supabase("PATCH", "agent_marketing_assets", { status: "rejected" }, `?id=eq.${o.id}&user_id=eq.${userId}`);
-    const generation = { state: "generating", format, kind, prompt, scenePrompt: scenePrompt || null, note: note || null, elaborated: !!(b.description && String(b.description).trim()), referenceKey, ...(referenceKeys ? { referenceKeys } : {}), ...(poseUsed ? { pose: poseUsed } : {}), revisionOf: reviseBaseAsset ? reviseBaseAsset.id : null, basePrompt: reviseBaseAsset ? (reviseBaseAsset.generation.basePrompt || reviseBaseAsset.generation.scenePrompt || null) : null, fromApproved, quality: st.quality, size: img.sizeFor(format), charged, startedAt: new Date().toISOString(), attempt: q.used + 1 };
+    const generation = { state: "generating", format, kind, prompt, scenePrompt: scenePrompt || null, note: note || null, elaborated: !!(b.description && String(b.description).trim()), referenceKey, ...(referenceKeys ? { referenceKeys } : {}), ...(poseUsed ? { pose: poseUsed } : {}), revisionOf: reviseBaseAsset ? reviseBaseAsset.id : null, ...(wide ? { recomposedFrom: wide.id } : reviseBaseAsset && reviseBaseAsset.generation.recomposedFrom ? { recomposedFrom: reviseBaseAsset.generation.recomposedFrom } : {}), basePrompt: reviseBaseAsset ? (reviseBaseAsset.generation.basePrompt || reviseBaseAsset.generation.scenePrompt || null) : null, fromApproved, quality: st.quality, size: img.sizeFor(format), charged, startedAt: new Date().toISOString(), attempt: q.used + 1 };
     const ins = await supabase("POST", "agent_marketing_assets", { project_id: project.id, user_id: userId, scene_index: sceneIndex, version, source: "gpt_image_2", ai_generated: true, status: "proposed", asset_key: null, generation, rights: { route: "generated", aiGenerated: true } });
     const row = rowsOf(ins)[0];
     if (!ins || ins.status >= 300 || !row) {

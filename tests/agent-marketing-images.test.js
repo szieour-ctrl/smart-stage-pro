@@ -31,9 +31,9 @@ test("quote: first image and one redo included, then charged; failed attempts do
   assert.strictEqual(img.quote(Array.from({ length: 12 }, (_, i) => a(i, "9x16", "done")), 0, "16x9", {}).capReached, true);
 });
 
-test("prompts: one wide 16:9 frame with the subject in the middle third; concept has no people; agent scene has only the agent; all forbid text and real places", () => {
+test("prompts: one wide 16:9 frame composed for itself (Dec 24, 2026: no crop-for-9:16 wording); concept has no people; agent scene has only the agent; all forbid text and real places", () => {
   const c = img.buildPrompt({ kind: "concept", scenePrompt: "keys on a cushion" });
-  assert.match(c, /No people at all/); assert.match(c, /16:9/); assert.match(c, /central third/); assert.match(c, /9:16 vertical window/); assert.match(c, /No text/);
+  assert.match(c, /No people at all/); assert.match(c, /16:9/); assert.doesNotMatch(c, /cropped|9:16|central third/); assert.match(c, /No text/);
   const ag = img.buildPrompt({ kind: "agent_scene", scenePrompt: "standing on a tree-lined street" });
   assert.match(ag, /ONLY person/); assert.match(ag, /reference photo/); assert.match(ag, /No real landmarks/); assert.match(ag, /NOT a portrait/); assert.match(ag, /one third of the way in/); assert.match(ag, /55 to 65 percent/);
 });

@@ -23,6 +23,7 @@ test.before(async () => {
   fs.writeFileSync("/tmp/" + DB + ".sql", `create extension if not exists pgcrypto; create table users(id uuid primary key, team_id uuid);
     create table credit_ledger(id bigserial primary key, user_id uuid, team_id uuid, type text, amount int, balance_after int, staged_image_id text, stripe_payment_id text, description text, created_at timestamptz default now(), reason text);`);
   run("/tmp/" + DB + ".sql"); run(path.join(__dirname, "../supabase/migrations/20261217_hero_orders.sql"));
+  run(path.join(__dirname, "../supabase/migrations/20261224_hero_compliance_claim.sql"));
   sh(`insert into users values ('${U}', null); insert into credit_ledger(user_id,type,amount,balance_after,reason) values ('${U}','grant',20,20,'grant')`);
   ctx = await startShim({ db: DB, users: { tok: { id: U, row: { role: "individual_agent", subscription_status: "active" } } } });
   const https = require("https"), http = require("http"), port = new URL(ctx.url).port, realReq = https.request;
@@ -253,6 +254,11 @@ test("quality-check results and compliance context persist per draft and are res
   await call(order.handler, { action: "final", draftId: c + ":standard" }); sh(`select hero_final_report('${U}','${c}:standard',true,'k')`);
   assert.equal((await call(order.handler, { action: "compliance", draftId: c + ":standard", state: "failed", error: "No property project" })).body.ok, true);
   const f = (await call(order.handler, { action: "recover" })).body.crops.find(x => x.cropId === c).finals[0]; assert.equal(f.complianceState, "failed"); assert.equal(f.complianceError, "No property project");
+  // Recovery fix: one claim per final through the endpoint; once attached it is never handed out again.
+  const ask = async () => (await call(order.handler, { action: "compliance_claim", draftId: c + ":standard" })).body.result;
+  assert.deepEqual([await ask(), await ask()], ["claimed", "busy"]);
+  await call(order.handler, { action: "compliance", draftId: c + ":standard", state: "attached" });
+  assert.equal(await ask(), "attached");
 });
 
 test("hero-reconcile: a delivered final with its storage gone is refunded; one with its photograph saved is left for the subscriber", { skip: !ON }, async () => {

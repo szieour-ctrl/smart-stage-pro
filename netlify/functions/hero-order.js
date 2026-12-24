@@ -117,6 +117,11 @@ exports.handler = async (event) => {
     const r = await rpc("hero_crop_context", { p_user: user.id, p_crop: body.cropId, p_ctx: heroCompliance(body.context) });
     return r.ok ? reply(200, r.data) : unavailable();
   }
+  if (action === "compliance_claim") {   // asked BEFORE a purchased final is uploaded or attached: only one request may do it, once
+    if (!DRAFT_ID.test(String(body.draftId || ""))) return reply(400, { error: "Bad request" });
+    const r = await rpc("hero_final_compliance_claim", { p_user: user.id, p_draft: body.draftId });
+    return r.ok ? reply(200, r.data) : unavailable();
+  }
   if (action === "compliance") {   // attachment state of a purchased final: attached, failed (with the reason) or pending
     if (!DRAFT_ID.test(String(body.draftId || ""))) return reply(400, { error: "Bad request" });
     const r = await rpc("hero_final_compliance", { p_user: user.id, p_draft: body.draftId, p_state: String(body.state || ""), p_error: body.error ? String(body.error).slice(0, 300) : null });

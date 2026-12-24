@@ -808,9 +808,20 @@ async function createProject(address, agentInfo, siteUrl, userId, env, confirmNe
 
 // ── ACTION: ADD IMAGE ─────────────────────────────────────────────────────────
 
+const HERO_DRAFT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:(standard|editorial_dof|fixture_macro)$/;
+// userId has already been matched to the signed-in caller by the guard; the database only updates that user's own final.
+async function recordHeroAttached(userId, draftId) {
+  if (!userId) return;
+  try { await require("./lib/hero-orders-db").rpc("hero_final_compliance", { p_user: userId, p_draft: draftId, p_state: "attached", p_error: null }); }
+  catch (e) { console.warn("hero compliance state not recorded:", e.message); }
+}
+
 async function addImage(projectId, imageData, userId, ab723Prompt, env) {
   const store  = getProjectStore(env);
   const pidKey = "pid_" + projectId;
+
+  // One compliance entry per purchased Hero Shot final: the entry remembers which final it came from.
+  const heroDraftId = imageData.isHeroShot && HERO_DRAFT_ID.test(String(imageData.heroDraftId || "")) ? imageData.heroDraftId : null;
 
   const imageEntry = {
     imageId:     "img_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 5),
@@ -824,6 +835,7 @@ async function addImage(projectId, imageData, userId, ab723Prompt, env) {
     stagedAt:    new Date().toISOString(),
     fileName:    imageData.fileName    || "",
     ...(imageData.heroFraming ? { heroFraming: imageData.heroFraming } : {}),
+    ...(heroDraftId ? { heroDraftId } : {}),
   };
 
   // FIX (this session — confirmed real data-loss bug, not a hypothesis):
@@ -859,6 +871,12 @@ async function addImage(projectId, imageData, userId, ab723Prompt, env) {
 
     project = JSON.parse(existing.data);
     project.images = project.images || [];
+    // Checked inside the compare-and-swap loop, so two requests arriving together cannot both add it. A hidden entry counts too.
+    const registered = heroDraftId && project.images.find((img) => img.heroDraftId === heroDraftId);
+    if (registered) {
+      await recordHeroAttached(userId, heroDraftId);
+      return { added: false, alreadyAttached: true, imageId: registered.imageId, imageCount: project.images.length, complianceWarning: null };
+    }
     project.images.push(imageEntry);
     project.updatedAt = new Date().toISOString();
 
@@ -1033,6 +1051,9 @@ async function addImage(projectId, imageData, userId, ab723Prompt, env) {
       console.error("Supabase staged_images write error (non-fatal):", err.message);
     }
   }
+
+  // Recorded here as well as by the page, so a browser closed at this moment cannot leave the final looking unattached.
+  if (heroDraftId && !complianceWarning) await recordHeroAttached(userId, heroDraftId);
 
   return {
     added:      true,

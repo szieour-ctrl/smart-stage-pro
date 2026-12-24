@@ -7587,6 +7587,23 @@ async function attachHeroShotToProject(finalBase64, room, shot, shotId) {
   shot.complianceAttachError = null;
   renderRoomQueue();
 
+  // A purchased final is attached once. Ask before anything is uploaded: reopening, a second tab or a retry must not add it again.
+  if (heroSubDraft) {
+    const claim = await HeroSub.post('compliance_claim', { draftId: heroSubDraft }).catch(() => null);
+    const result = claim && claim.ok ? claim.data.result : null;
+    if (result !== 'claimed' && result !== 'untracked') {
+      if (result === 'attached') { shot.complianceAttachStatus = 'success'; if (shot.recoveredFinal) shot.recoveredFinal.complianceState = 'attached'; }
+      else if (!result) {
+        shot.complianceAttachStatus = 'failed';
+        shot.complianceAttachError = 'The compliance record could not be checked just now.';
+        showToast(`⚠ "${shot.name}" could not be checked against the compliance page just now. Nothing was charged. Use Retry below.`, 'error');
+      }
+      // 'busy': another request is attaching it at this moment; leave it to that one.
+      renderRoomQueue(); HeroSub.refresh();
+      return;
+    }
+  }
+
   try {
     // Same S3 presigned-PUT pattern as attachFinalToProject: get a
     // presigned URL → PUT the bytes directly from the browser → attach
@@ -7692,6 +7709,7 @@ async function attachHeroShotToProject(finalBase64, room, shot, shotId) {
             sourceAssetId: orig?.savedAssetId || null,   // GAP-001: verified server-side
             sourceSha256: orig?.sourceSha || null,        // GAP-001: if the save is still running, the server keeps the claim as 'pending' and completes it
             heroFraming: shot.framing || null, // Vision coordinates and subscriber framing, kept separately
+            heroDraftId: heroSubDraft,          // lets the server refuse a second entry for the same purchased final
           }
         })
       });
@@ -7703,7 +7721,8 @@ async function attachHeroShotToProject(finalBase64, room, shot, shotId) {
       }
 
       console.log('Hero shot attached to project:', pid, 'shot:', shot.name, 'room:', R.roomName);
-      if (shot.finalCleanBase64) {
+      const attached = await attachRes.json().catch(() => ({}));
+      if (shot.finalCleanBase64 && !attached.alreadyAttached) {
         await uploadCleanCopyForVideo(shot.finalCleanBase64, sig.publicUrl, R.correctedOnly ? 'digitally_enhanced' : 'virtually_staged');
       }
       shot.complianceAttachStatus = 'success'; report('attached');

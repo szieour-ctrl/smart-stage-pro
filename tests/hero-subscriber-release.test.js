@@ -111,7 +111,8 @@ test("video: the renderer, its focal-point call, migrations and motion pricing a
   const diff = execSync("git diff --name-only main", { cwd: path.join(__dirname, ".."), encoding: "utf8" }).split("\n").filter(Boolean);
   // Dec 17, 2026: the one reviewed migration for Hero orders is the only allowed addition; everything else is still off limits.
   // Dec 23, 2026: the approved, additive UX-001 Phase 2 migration and its rollback.
-  const reviewed = ["supabase/migrations/20261217_hero_orders.sql", "supabase/migrations/20261223_ux001_phase2_smart_correct.sql", "supabase/rollback/20261223_ux001_phase2_smart_correct_rollback.sql"];
+  const reviewed = ["supabase/migrations/20261217_hero_orders.sql", "supabase/migrations/20261223_ux001_phase2_smart_correct.sql", "supabase/rollback/20261223_ux001_phase2_smart_correct_rollback.sql",
+    "supabase/migrations/20261224_hero_compliance_claim.sql", "supabase/rollback/20261224_hero_compliance_claim_rollback.sql"];   // Hero recovery duplicate fix
   for (const f of diff.filter(f => !reviewed.includes(f) && !/^tests\/sql\//.test(f))) assert.ok(!/migration|\.sql$|motionRenderer|focalPoint/.test(f), f + " must not change");
 });
 

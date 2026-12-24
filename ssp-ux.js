@@ -781,7 +781,8 @@
     if (!url) return showToast('That image could not be downloaded.', 'error');
     const base = String(name || 'photo').replace(/[^A-Za-z0-9 ._-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'photo';
     try {
-      const res = await fetch(url);
+      // 'reload': the copy the browser cached for showing the picture has no cross-origin header, so reading it back fails.
+      const res = await fetch(url, { cache: 'reload' });
       if (!res.ok) throw new Error('storage ' + res.status);
       const blob = await res.blob();
       const ext = ({ 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic', 'image/heif': 'heif' })[blob.type] || 'jpg';

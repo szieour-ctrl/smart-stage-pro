@@ -242,7 +242,7 @@
     for (const it of items) {
       if (!it.url) { failed++; continue; }
       if (it.remote) {   // published images are on another address, so fetch the file to keep its name
-        try { const b = await (await fetch(it.url)).blob(); const u = URL.createObjectURL(b); saveLink(u, it.name); setTimeout(() => URL.revokeObjectURL(u), 30000); }
+        try { const res = await fetch(it.url, { cache: 'reload' }); if (!res.ok) throw new Error('storage ' + res.status); const b = await res.blob(); const u = URL.createObjectURL(b); saveLink(u, it.name); setTimeout(() => URL.revokeObjectURL(u), 30000); }
         catch (e) { window.open(it.url, '_blank', 'noopener'); }
       } else saveLink(it.url, it.name);
       if (items.length > 1) await new Promise(r => setTimeout(r, 600));

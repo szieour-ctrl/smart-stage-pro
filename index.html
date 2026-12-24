@@ -7856,7 +7856,7 @@ function renderCinematicAssetPanel(roomId) {
   return `<div class="cinematic-asset-panel" style="border-top:1px solid var(--border);padding:12px 16px;">
     <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
       <span class="tier-label tier-draft">Cinematic Asset Generator</span>
-      <span style="font-size:0.72rem;color:var(--muted);">Claude Vision finds the best hero/detail shots in this photo. Choose up to four compositions. Each costs 1 credit and is tried in three styles; each finished photograph is 1 more credit.</span>
+      <span style="font-size:0.72rem;color:var(--muted);">SSP finds the best hero/detail shots in this photo. Choose up to four compositions. Each costs 1 credit and is tried in three styles; each finished photograph is 1 more credit.</span>
     </div>
     <button class="btn btn-outline btn-sm" onclick="openHeroShotMapModal('${roomId}')" style="margin-bottom:10px;">Create Hero Shots</button>
     ${tiles ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;">${tiles}</div>` : ''}
@@ -9450,7 +9450,7 @@ function renderGroupAssignments(data) {
     html += '</div>';
   }
 
-  html += '<div style="font-size:0.75rem;color:var(--muted);margin-bottom:12px;">Step 1 complete — Claude identified zones and anchors for each image. Review the assignment for each image. When satisfied, click <strong>Approve & Stage</strong> to generate the final prompt and stage.</div>';
+  html += '<div style="font-size:0.75rem;color:var(--muted);margin-bottom:12px;">Step 1 complete — SSP identified zones and anchors for each image. Review the assignment for each image. When satisfied, click <strong>Approve & Stage</strong> to generate the final prompt and stage.</div>';
 
   assignments.forEach((assignment, i) => {
     const gImg = SESSION.groupImages[i];
@@ -9717,7 +9717,7 @@ function showPromptModal(room, prompt, hiddenParts) {
       { label: 'Buyer', val: i.buyer_label },
       { label: 'Feeling', val: i.feeling_label },
       { label: 'Intensity', val: i.intensity_label },
-      { label: 'Decor8 Room Type', val: getDecor8RoomType(room.roomName, room.adjacentRooms, room.decor8Type) },
+      { label: 'Room Type', val: getDecor8RoomType(room.roomName, room.adjacentRooms, room.decor8Type) },
       { label: 'DNA Tier', val: getDNATier(room) === 'none' ? '—' : getDNATier(room) },
     ];
     document.getElementById('pm-meta').innerHTML = (room.isExterior ? meta.slice(0, 3) : meta)

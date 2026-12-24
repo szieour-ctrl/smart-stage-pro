@@ -310,7 +310,7 @@ exports.handler = async (event) => {
       status: "done",
       roomData,
       declutterPrompt,
-      message: "Declutter prompt ready. Review and modify if needed, then click DECLUTTER to send to GPT Image 2."
+      message: "Declutter prompt ready. Review and modify if needed, then click DECLUTTER to run it."
     });
     console.log(`Declutter job ${jobId}: stored in Blobs`);
 

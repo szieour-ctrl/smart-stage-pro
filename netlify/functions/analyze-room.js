@@ -108,7 +108,7 @@ ZONE PRIORITY RULES — CRITICAL — ALWAYS FOLLOW:
 
     if (result.status !== 200) {
       console.error("Claude error:", JSON.stringify(result.body).slice(0, 200));
-      return { statusCode: 500, headers, body: JSON.stringify({ error: "Claude analysis failed" }) };
+      return { statusCode: 500, headers, body: JSON.stringify({ error: "Room analysis failed" }) };
     }
 
     const text = result.body?.content?.[0]?.text || "{}";

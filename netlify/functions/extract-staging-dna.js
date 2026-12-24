@@ -125,11 +125,11 @@ Design DNA fields (overallStyle through continuityPrompt) are injected into stag
 
     if (result.status !== 200) {
       console.error("Claude DNA extraction error:", JSON.stringify(result.body).slice(0, 300));
-      return { statusCode: 500, headers, body: JSON.stringify({ error: "Claude DNA extraction failed" }) };
+      return { statusCode: 500, headers, body: JSON.stringify({ error: "Design DNA could not be read" }) };
     }
 
     const raw = result.body?.content?.[0]?.text?.trim();
-    if (!raw) return { statusCode: 500, headers, body: JSON.stringify({ error: "No response from Claude" }) };
+    if (!raw) return { statusCode: 500, headers, body: JSON.stringify({ error: "Design DNA could not be read" }) };
 
     const clean = raw.replace(/^```json\s*/i, "").replace(/^```\s*/i, "").replace(/```\s*$/i, "").trim();
 

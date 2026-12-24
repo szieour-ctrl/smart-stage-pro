@@ -67,7 +67,7 @@ exports.handler = async (event) => {
       body: JSON.stringify({
         success: true,
         stagingPrompt,
-        message: "Prompt ready for editing. Review and modify if needed, then click STAGE to send to GPT Image 2."
+        message: "Prompt ready for editing. Review and modify if needed, then click STAGE to run it."
       })
     };
 

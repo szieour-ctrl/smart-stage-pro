@@ -183,7 +183,7 @@ async function analyzeOpenPlanZones(base64, mimeType, claudeKey, opts = {}) {
   }, payload);
 
   if (result.status !== 200) {
-    throw new Error("Claude error: " + JSON.stringify(result.body).slice(0, 300));
+    throw new Error("The image analysis service returned an error (" + result.status + "). Please try again.");
   }
 
   const text = result.body?.content?.[0]?.text || "{}";

@@ -521,14 +521,14 @@ exports.handler = async (event) => {
 
       const textBlock = visionResponse.content?.find(b => b.type === "text");
       if (!textBlock) {
-        return { statusCode: 200, headers, body: JSON.stringify({ snapshotId, status: "error", error: "No text content in Claude's response.", raw: visionResponse }) };
+        return { statusCode: 200, headers, body: JSON.stringify({ snapshotId, status: "error", error: "The scan returned no readable result.", raw: visionResponse }) };
       }
 
       let visionResult;
       try {
         visionResult = JSON.parse(textBlock.text.trim().replace(/^```json\s*|\s*```$/g, ""));
       } catch (err) {
-        return { statusCode: 200, headers, body: JSON.stringify({ snapshotId, status: "error", error: "Could not parse Claude's response as JSON.", rawText: textBlock.text }) };
+        return { statusCode: 200, headers, body: JSON.stringify({ snapshotId, status: "error", error: "The scan result could not be read.", rawText: textBlock.text }) };
       }
 
       // Map Claude's 1-indexed photo NUMBERS back to the real Bright
@@ -655,7 +655,7 @@ exports.handler = async (event) => {
       const textBlock = visionResponse.content?.find(b => b.type === "text");
       let visionResult;
       try { visionResult = JSON.parse(textBlock.text.trim().replace(/^```json\s*|\s*```$/g, "")); }
-      catch { return { statusCode: 200, headers, body: JSON.stringify({ snapshotId, status: "error", error: "Could not parse Claude's response as JSON.", rawText: textBlock?.text }) }; }
+      catch { return { statusCode: 200, headers, body: JSON.stringify({ snapshotId, status: "error", error: "The scan result could not be read.", rawText: textBlock?.text }) }; }
 
       const photosOut = (visionResult.photos || []).map(p => ({
         ...p,
@@ -744,7 +744,7 @@ exports.handler = async (event) => {
       const textBlock = visionResponse.content?.find(b => b.type === "text");
       let visionResult;
       try { visionResult = JSON.parse(textBlock.text.trim().replace(/^```json\s*|\s*```$/g, "")); }
-      catch { return { statusCode: 200, headers, body: JSON.stringify({ status: "error", error: "Could not parse Claude's response as JSON.", rawText: textBlock?.text }) }; }
+      catch { return { statusCode: 200, headers, body: JSON.stringify({ status: "error", error: "The scan result could not be read.", rawText: textBlock?.text }) }; }
 
       const urlByNumber = new Map(valid.map(p => [p.photoNumber, p.url]));
       const photosOut = (visionResult.photos || [])

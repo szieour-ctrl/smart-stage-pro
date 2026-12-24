@@ -2980,7 +2980,7 @@ function renderOrderStep() {
     orderNotice.outerHTML = window._autoSelectFailed
       ? `<div class="ai-fallback-note" id="orderStepNotice"><strong>Auto-selection didn't run</strong> — this is manual order, same as before. Drag to arrange, then assign motion on the next step. <a href="javascript:void(0)" onclick="goToStep(1)">Go back and retry</a> if you'd rather have the AI propose an order.</div>`
       : autoSelectPlan
-      ? `<div class="ai-note" id="orderStepNotice"><span class="ai-note-icon">&#10024;</span><span>This order and each room's motion were auto-selected by Claude Vision. <b>AI pick</b> = the AI chose this room's motion; <b>AI &middot; bookend</b> = the opening/closing shot, held to a fixed default. Hover a photo for the AI's reasoning, or drag to rearrange — adjusting motion on the next step shows the reasoning behind the original pick, plus any added cost.</span></div>`
+      ? `<div class="ai-note" id="orderStepNotice"><span class="ai-note-icon">&#10024;</span><span>This order and each room's motion were auto-selected by SSP. <b>AI pick</b> = the AI chose this room's motion; <b>AI &middot; bookend</b> = the opening/closing shot, held to a fixed default. Hover a photo for the AI's reasoning, or drag to rearrange — adjusting motion on the next step shows the reasoning behind the original pick, plus any added cost.</span></div>`
       : `<div id="orderStepNotice" style="display:none;"></div>`;
   }
 

@@ -71,7 +71,7 @@ Return ONLY valid JSON, no markdown, no preamble.
     }
   }, payload);
 
-  if (result.status !== 200) throw new Error("Claude Vision error: " + JSON.stringify(result.body).slice(0, 200));
+  if (result.status !== 200) throw new Error("The image analysis service returned an error (" + result.status + "). Please try again.");
   const text = result.body?.content?.[0]?.text || "{}";
   return JSON.parse(text.replace(/```json|```/g, "").trim());
 }

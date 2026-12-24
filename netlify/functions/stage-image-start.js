@@ -42,7 +42,7 @@ Return: {"rooms": [{"id":"...","name":"...","floor":1,"adjacentTo":["..."]}]}` }
     headers: { "x-api-key": claudeKey, "anthropic-version": "2023-06-01",
       "content-type": "application/json", "content-length": Buffer.byteLength(payload) }
   }, payload);
-  if (result.status !== 200) throw new Error("Claude error: " + JSON.stringify(result.body).slice(0, 200));
+  if (result.status !== 200) throw new Error("The image analysis service returned an error (" + result.status + "). Please try again.");
   const text = result.body?.content?.[0]?.text || "{}";
   return JSON.parse(text.replace(/```json|```/g, "").trim());
 }

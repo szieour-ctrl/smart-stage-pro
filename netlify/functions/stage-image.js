@@ -91,7 +91,7 @@ Return this exact shape:
     }
   }, payload);
 
-  if (result.status !== 200) throw new Error("Claude error: " + JSON.stringify(result.body).slice(0, 200));
+  if (result.status !== 200) throw new Error("The image analysis service returned an error (" + result.status + "). Please try again.");
 
   const text = result.body?.content?.[0]?.text || "{}";
   const clean = text.replace(/```json|```/g, "").trim();
@@ -222,7 +222,7 @@ exports.handler = async (event) => {
 
     if (result.status !== 200) {
       console.error("OpenAI error:", JSON.stringify(result.body));
-      return { statusCode: result.status, headers, body: JSON.stringify({ error: result.body?.error?.message || "OpenAI API error", details: result.body }) };
+      return { statusCode: result.status, headers, body: JSON.stringify({ error: "The staging engine could not complete this image. Please try again." }) };
     }
 
     const stagedBase64 = result.body?.data?.[0]?.b64_json;

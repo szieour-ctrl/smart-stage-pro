@@ -187,6 +187,19 @@ exports.handler = async (event) => {
         const rows = await settleStale(Array.isArray(r.data) ? r.data : []);
         return rows[0] ? reply(200, { research: forClient(rows[0]) }) : reply(404, { error: "Research not found" });
       }
+      // The Research Library on its own (Dec 24, 2026): the agent's finished research sets, no project needed. Search covers all of them.
+      if (qs.library) {
+        const cols = encodeURIComponent("id,project_id,mode,geography,audience,research_date,created_at,topics,copiedFrom:usage->copiedFrom");
+        const er = await supabase("GET", "agent_marketing_research", null, `?user_id=eq.${userId}&status=eq.ready&select=${cols}&order=created_at.desc&limit=1000`);
+        if (er.status >= 300 || !Array.isArray(er.data)) return reply(500, { error: "Could not load your saved research" });
+        const words = String(qs.q || "").toLowerCase().split(/\s+/).filter(Boolean);
+        const sets = er.data.filter((x) => !x.copiedFrom).map((x) => ({
+          id: x.id, projectId: x.project_id, mode: x.mode, modeLabel: rl.MODE_LABELS[x.mode] || "Research", place: (x.geography && x.geography.name) || "", researchDate: x.research_date || x.created_at,
+          topics: (x.topics || []).map((t) => String(articleLed.clientTopic(t).question || "")).filter(Boolean),
+        })).filter((x) => { const hay = [x.place, x.modeLabel, ...x.topics].join(" ").toLowerCase(); return words.every((w) => hay.includes(w)); });
+        const from = Math.max(0, Math.floor(Number(qs.offset) || 0));
+        return reply(200, { sets: sets.slice(from, from + 20), total: sets.length, nextOffset: from + 20 < sets.length ? from + 20 : null });
+      }
       const p = await loadProject(qs.projectId, userId);
       if (p.error) return p.error;
       const r = await supabase("GET", "agent_marketing_research", null, `?project_id=eq.${p.row.id}&user_id=eq.${userId}&select=*&order=created_at.desc&limit=10`);

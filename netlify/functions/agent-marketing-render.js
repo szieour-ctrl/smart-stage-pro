@@ -18,9 +18,9 @@ const headers = { "Access-Control-Allow-Origin": "*", "Content-Type": "applicati
 const reply = (statusCode, obj) => ({ statusCode, headers, body: JSON.stringify(obj) });
 const DRAFT_PREFIX = "smart-stage-reel-drafts/";
 const s3 = new S3Client({ region: process.env.S3_REGION, credentials: { accessKeyId: process.env.S3_ACCESS_KEY_ID, secretAccessKey: process.env.S3_SECRET_ACCESS_KEY } });
-async function presignDraft(key, secs) {
+async function presignDraft(key, secs, download) {
   if (!key || !String(key).startsWith(DRAFT_PREFIX)) return null;
-  try { return await getSignedUrl(s3, new GetObjectCommand({ Bucket: process.env.S3_BUCKET_NAME, Key: key }), { expiresIn: secs }); } catch (e) { console.error("agent-marketing presign failed:", e.message); return null; }
+  try { return await getSignedUrl(s3, new GetObjectCommand({ Bucket: process.env.S3_BUCKET_NAME, Key: key, ...(download ? { ResponseContentDisposition: "attachment" } : {}) }), { expiresIn: secs }); } catch (e) { console.error("agent-marketing presign failed:", e.message); return null; }
 }
 function railwayGet(pathname) {
   return new Promise((resolve, reject) => {
@@ -79,7 +79,7 @@ exports.handler = async (event) => {
       }
       const out = { jobId: job.id, status: job.status, step: job.step, error: job.error || null, formats: job.formats, usage: job.usage || {}, validation: job.validation ? { ok: job.validation.ok, warnings: job.validation.warnings } : null };
       if (job.status === "done" && job.result) {
-        out.videos = {}; for (const [f, k] of Object.entries(job.result.keys || {})) out.videos[f] = await presignDraft(k, 3600);
+        out.videos = {}; for (const [f, k] of Object.entries(job.result.keys || {})) out.videos[f] = await presignDraft(k, 3600, !!(event.queryStringParameters || {}).download);
         out.checks = job.result.checks; out.warnings = job.result.warnings; out.durationSec = job.result.durationSec;
       }
       return reply(200, out);

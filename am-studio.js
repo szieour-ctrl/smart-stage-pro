@@ -107,11 +107,27 @@
     run(build);
   }
 
+  // Setup: length, format, voice and music side by side (the same controls, grouped).
+  function outputRow() {
+    const first = $('durChoices');
+    if (!first || $('stepSetup').querySelector('.uxa-output')) return;
+    const row = document.createElement('div');
+    row.className = 'uxa-output';
+    first.previousElementSibling.before(row);
+    [['durChoices'], ['fmtChoices'], ['voiceChoices'], ['musicSelect', 'musicHint']].forEach(ids => {
+      const cell = document.createElement('div'), label = $(ids[0]).previousElementSibling;
+      row.appendChild(cell);
+      cell.append(label, ...ids.map($));
+    });
+  }
+
   function enable() {
     if (on) return;
     on = true;
     document.body.classList.add('uxa');
     BOARDS.forEach(board);
+    outputRow();
+    if (root.amWorkspace) root.amWorkspace.enable();
   }
 
   root.amStudio = { start: async () => { if (await allowed()) enable(); }, enable };

@@ -838,7 +838,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
     return { status: res.status, ok: res.ok, json: json };
   }
   function say(id, text, kind) { var el = $(id); el.textContent = text || ""; el.className = "msg" + (kind ? " " + kind : ""); }
-  function show(ids) { var tt = document.querySelector(".app-title"); if (tt) tt.innerHTML = ids.indexOf("stepProjects") >= 0 ? "Agent <em>Marketing</em> · My Projects" : "Agent <em>Marketing</em> · Local Market Insider"; ["stepProjects", "stepSetup", "stepSeries", "stepResearch", "stepScript", "stepBoard", "stepImages"].forEach(function (s) { $(s).classList.toggle("hidden", ids.indexOf(s) < 0); }); var st = document.querySelector(".stage"); if (st) st.classList.toggle("wide", ids.indexOf("stepResearch") >= 0); }
+  function show(ids) { var tt = document.querySelector(".app-title"); if (tt) tt.innerHTML = ids.indexOf("stepProjects") >= 0 ? "Agent <em>Marketing</em> · My Projects" : "Agent <em>Marketing</em> · Local Market Insider"; ["stepProjects", "stepSetup", "stepSeries", "stepResearch", "stepScript", "stepBoard", "stepImages"].forEach(function (s) { $(s).classList.toggle("hidden", ids.indexOf(s) < 0); }); var st = document.querySelector(".stage"); if (st) st.classList.toggle("wide", ids.indexOf("stepResearch") >= 0); if (window.amWorkspace) window.amWorkspace.shown(ids); }
 
   // ── Progress pills ──
   function stage(pp) {
@@ -1043,7 +1043,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
       document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !$("resNext").classList.contains("hidden")) closeCta(); });
     }
     closeCta();
-    try { await researchUI.start(state.project.id, state.project.selectedTopic || null); }
+    try { await researchUI.start(state.project.id, state.project.selectedTopic || null); if (window.amWorkspace) window.amWorkspace.researchShown(state.project); }
     catch (e) { say("startMsg", e.message, "err"); }
   }
 
@@ -2340,6 +2340,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
     root.addEventListener("toggle", function (ev) { if (ev.target.classList && ev.target.classList.contains("pj-menu") && ev.target.open) pjCloseMenus(ev.target); }, true);
   }
   async function showProjects() {
+    if (window.amWorkspace && window.amWorkspace.on()) return window.amWorkspace.projects();
     pjWire();
     var r = await api("GET", "");
     var all = (r.ok && r.json.projects) || [];
@@ -2674,9 +2675,12 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
     if (l.ok && l.json.projects && l.json.projects.length) return showProjects();
     go(1);
   }
+  // UX-001 Phase 5: what am-workspace.js may use. It draws the new screens; creating, saving, rendering and charging stay the functions above.
+  window.amPage = { api: api, state: state, setProject: setProject, go: go, stage: stage, show: show, createFollowup: createFollowup, tplSchema: tplSchema, pickedValue: pickedValue, renderSeries: renderSeries, serAnswers: function () { return Object.assign({}, serVals, serRead()); }, pjState: pjState, pjTitle: pjTitle, showPhotos: function () { $("myPhotosBtn").click(); }, showVoice: showVoice };
   init();
 })();
 </script>
+<script src="/am-workspace.js"></script>
 <script src="/am-studio.js"></script>
 </body>
 </html>

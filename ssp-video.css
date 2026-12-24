@@ -1,6 +1,5 @@
 /* ssp-video.css — UX-001 Phase 4. Every rule is scoped to body.uxv, set only where the UX switch is on. */
 body.uxv .stage{max-width:1760px;padding:0 24px 40px;}
-body.uxv #stepReelIntake,body.uxv #stepReelPhotos,body.uxv #stepReelMotion,body.uxv #stepReelReview,
 body.uxv #stepConfirm,body.uxv #resultPanel{max-width:900px;margin-left:auto;margin-right:auto;}
 body.uxv .panel{overflow:visible;}
 body.uxv .panel-pad{padding:14px 18px;}
@@ -98,3 +97,27 @@ body.uxv .app-header{padding:10px 0 8px;margin-bottom:10px;}
 body.uxv #reelModeBar{margin-bottom:8px !important;}
 body.uxv #uxvFilters{padding:8px 0 10px;}
 body.uxv .uxv-stage{max-height:36vh;}
+
+/* Listing Reel */
+body.uxv #stepReelIntake,body.uxv #stepReelReview{max-width:980px;margin-left:auto;margin-right:auto;}
+body.uxv .rp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;max-height:none;overflow:visible;}
+body.uxv .uxv-reel{display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,38%);gap:14px;align-items:start;margin-top:10px;}
+body.uxv .uxv-reel-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;}
+body.uxv .uxv-rcard{position:relative;display:flex;flex-direction:column;gap:1px;padding:0 0 6px;border:1px solid var(--border);border-radius:6px;overflow:hidden;background:#fff;cursor:pointer;font:inherit;text-align:left;color:var(--ink);}
+body.uxv .uxv-rcard[aria-pressed="true"]{border-color:var(--ink);box-shadow:0 0 0 2px var(--ink);}
+body.uxv .uxv-rcard img{width:100%;aspect-ratio:4/5;object-fit:cover;display:block;margin-bottom:4px;}
+body.uxv .uxv-rcard b{font-size:.8rem;padding:0 8px;}
+body.uxv .uxv-rcard>span:last-child{font-size:.72rem;color:var(--muted);padding:0 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+body.uxv .uxv-reel .rp-board{position:sticky;top:8px;max-height:calc(100vh - 90px);overflow:auto;border:1px solid var(--border);border-radius:6px;display:block;}
+body.uxv .uxv-reel .rp-slot{display:none;border:0;margin:0;}
+body.uxv .uxv-reel .rp-slot.uxv-current{display:flex;flex-direction:column;align-items:stretch;gap:8px;padding:12px;}
+body.uxv .uxv-reel .rp-slot>img,body.uxv .uxv-reel .rp-slot>.rp-n,body.uxv .uxv-reel [data-pv]{display:none;}
+body.uxv .uxv-reel .rp-move{display:flex;flex-direction:row;gap:6px;}
+body.uxv .uxv-reel-stage{aspect-ratio:9/16;height:38vh;max-height:38vh;width:auto;margin:8px auto;}
+@media (max-width:900px){
+  body.uxv .uxv-reel{grid-template-columns:minmax(0,1fr);}
+  body.uxv .uxv-reel-cards{display:flex;overflow-x:auto;padding:2px;}
+  body.uxv .uxv-rcard{flex:0 0 104px;}
+  body.uxv .uxv-reel .rp-board{position:static;max-height:none;}
+  body.uxv .rp-grid{grid-template-columns:repeat(2,minmax(0,1fr));}
+}

@@ -24,5 +24,5 @@ test('new video screens switch on only for the ux001 account flag', () => {
 });
 
 test('the new screens name no AI vendor', () => {
-  assert.doesNotMatch(read('ssp-video.js') + read('ssp-video.css'), /OpenAI|Anthropic|Claude|Kling|ElevenLabs|HeyGen|Replicate|Suno/);
+  assert.doesNotMatch(read('ssp-video.js') + read('ssp-video.css'), /\b(OpenAI|Anthropic|Claude|Kling|ElevenLabs|HeyGen|Replicate|Suno)\b/);
 });

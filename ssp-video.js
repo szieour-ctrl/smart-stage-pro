@@ -28,7 +28,7 @@
     on = true;
     MAX_FRAMES = SCENE_LIMIT;
     document.body.classList.add('uxv');
-    ['renderGallery', 'renderUpload', 'renderOrderStep', 'renderMotionStep', 'goToStep', 'runAutoSelectAndAdvance', 'closeLightbox', 'updateAudioSelection'].forEach(n => { base[n] = root[n]; });
+    ['renderGallery', 'renderUpload', 'renderOrderStep', 'renderMotionStep', 'goToStep', 'runAutoSelectAndAdvance', 'closeLightbox', 'updateAudioSelection', 'renderReelPlan', 'renderReelMotion'].forEach(n => { base[n] = root[n]; });
     root.renderGallery = () => { renderPicker(); };
     root.renderUpload = () => { base.renderUpload(); decorateUploads(); summary(); };
     root.renderOrderStep = renderOrder;
@@ -48,6 +48,8 @@
       base.updateAudioSelection();
       if (!voice && $('narrationNote')) $('narrationNote').textContent = 'No narration. Pick a voice to add it.';
     };
+    root.renderReelPlan = () => { base.renderReelPlan(); reelScenes('reelPlanBoard', 'story'); };
+    root.renderReelMotion = () => { base.renderReelMotion(); reelScenes('reelMotionBoard', 'motion'); };
     frame();
     const n = visible('stepOrder') ? 2 : visible('stepMotion') ? 3 : visible('stepConfirm') ? 4 : 1;
     if (!visible('resultPanel') && !visible('stepReelIntake') && !visible('stepReelPhotos')) root.goToStep(n);
@@ -317,6 +319,71 @@
         $('uxvBefore').animate([{ clipPath: 'inset(0 0 0 0)', offset: 0 }, { clipPath: 'inset(0 0 0 0)', offset: .25 }, { clipPath: 'inset(0 100% 0 0)', offset: .32 }, { clipPath: 'inset(0 100% 0 0)', offset: 1 }], hold);
         $('uxvLabel').animate([{ opacity: 1, offset: 0 }, { opacity: 1, offset: .25 }, { opacity: 0, offset: .32 }, { opacity: 0, offset: 1 }], hold);
       }
+    }
+  }
+
+  // ── Listing Reel: compact scene cards beside one scene editor ──────────────
+  // The page's own rows (and everything wired to them) stay where they are; one row shows at a time as the editor.
+  const reelSel = {};
+  function reelScenes(boardId, kind) {
+    const board = $(boardId);
+    let split = board.parentNode.classList.contains('uxv-reel') ? board.parentNode : null;
+    if (!split) {
+      split = document.createElement('div');
+      split.className = 'uxv-reel';
+      board.before(split);
+      split.innerHTML = '<div class="uxv-reel-cards"></div>';
+      split.appendChild(board);
+      board.addEventListener('input', () => reelCards(boardId, kind));
+      board.addEventListener('change', () => reelCards(boardId, kind));
+    }
+    reelCards(boardId, kind);
+  }
+  function reelCards(boardId, kind) {
+    const board = $(boardId), split = board.parentNode, cards = split.querySelector('.uxv-reel-cards');
+    const rows = [...board.querySelectorAll('.rp-slot')], slots = (reelPlan && reelPlan.slots) || [];
+    if (!rows.length || rows.length !== slots.length) return;
+    let at = slots.findIndex(s => s.photoId === reelSel[kind]);
+    if (at < 0) at = 0;
+    reelSel[kind] = slots[at].photoId;
+    const all = reelAllPhotos();
+    const label = s => kind === 'story' ? (s.captionKey ? (s.caption || 'No caption') : 'Text from your details')
+      : ((reelPlan.photoReveal[s.photoId] || 'none') !== 'none' ? 'Room Reveal' : (KEN_BURNS_PRESETS[reelPlan.photoMotion[s.photoId]] || KEN_BURNS_PRESETS.auto).label);
+    cards.innerHTML = slots.map((s, i) => {
+      const p = all.find(x => x.id === s.photoId) || {};
+      return `<button type="button" class="uxv-rcard" data-i="${i}" aria-pressed="${i === at}"><img src="${esc(p.url || '')}" alt=""><span class="uxv-num">${i + 1}</span><b>${esc(s.role)}</b><span>${esc(label(s))}</span></button>`;
+    }).join('');
+    cards.querySelectorAll('[data-i]').forEach(b => { b.onclick = () => { reelSel[kind] = slots[Number(b.dataset.i)].photoId; reelCards(boardId, kind); }; });
+    rows.forEach((r, i) => r.classList.toggle('uxv-current', i === at));
+    let head = board.querySelector('.uxv-reel-head');
+    if (!head) { head = document.createElement('div'); head.className = 'uxv-editor-bar uxv-reel-head'; board.prepend(head); }
+    const go = i => { reelSel[kind] = slots[i].photoId; reelCards(boardId, kind); };
+    head.innerHTML = `<button type="button" class="uxv-btn" data-go="${at - 1}" ${at ? '' : 'disabled'}>&#8592; Previous</button><span>Scene ${at + 1} of ${slots.length}</span><button type="button" class="uxv-btn" data-go="${at + 1}" ${at < slots.length - 1 ? '' : 'disabled'}>Next &#8594;</button>`;
+    head.querySelectorAll('[data-go]').forEach(b => { b.onclick = () => go(Number(b.dataset.go)); });
+    reelStage(board, head, all, slots[at], kind);
+  }
+  // The selected scene's photo in the 9:16 frame, moving as chosen. An approximation; nothing renders.
+  function reelStage(board, head, all, slot, kind) {
+    const p = all.find(x => x.id === slot.photoId) || {};
+    const reveal = (reelPlan.photoReveal[slot.photoId] || 'none') !== 'none' && !!p.beforeUrl;
+    const chosen = reelPlan.photoMotion[slot.photoId] || 'auto', move = chosen === 'auto' ? 'push_in' : chosen;
+    const sig = [slot.photoId, move, reveal, kind].join('|');
+    let stage = board.querySelector('.uxv-reel-stage');
+    if (stage && stage.dataset.sig === sig) return;
+    if (stage) stage.remove();
+    stage = document.createElement('div');
+    stage.className = 'uxv-stage uxv-reel-stage';
+    stage.dataset.sig = sig;
+    stage.innerHTML = `<img src="${esc(p.url || '')}" alt="">` + (reveal ? `<img class="uxv-orig" src="${esc(p.beforeUrl)}" alt="Original"><span>Original</span>` : '');
+    head.after(stage);
+    const img = stage.querySelector('img');
+    if (!img.animate || (root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
+    const points = reelMotionWaypoints(move);
+    img.animate(points.map(([s, x, y]) => ({ transform: `translate(${x}%,${y}%) scale(${s})`, easing: 'ease-in-out' })), { duration: Math.max(4000, points.length * 1600), iterations: Infinity, direction: 'alternate' });
+    if (reveal) {
+      const hold = { duration: 6000, iterations: Infinity };
+      stage.querySelector('.uxv-orig').animate([{ clipPath: 'inset(0 0 0 0)', offset: 0 }, { clipPath: 'inset(0 0 0 0)', offset: .25 }, { clipPath: 'inset(0 100% 0 0)', offset: .32 }, { clipPath: 'inset(0 100% 0 0)', offset: 1 }], hold);
+      stage.querySelector('span').animate([{ opacity: 1, offset: 0 }, { opacity: 1, offset: .25 }, { opacity: 0, offset: .32 }, { opacity: 0, offset: 1 }], hold);
     }
   }
 

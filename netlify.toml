@@ -15,7 +15,7 @@
   schedule = "17 * * * *"
   timeout = 26
 
-# Dec 24, 2026: keeps a permanent copy of completed Agent Marketing Reels (drafts still expire as before).
+# Dec 24, 2026: keeps a permanent copy of completed Agent Marketing Reels (no storage rule changes).
 [functions."agent-marketing-preserve"]
   schedule = "*/10 * * * *"
 

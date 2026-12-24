@@ -1,8 +1,9 @@
 // agent-marketing-finals-lib.js — permanent copies of completed Agent Marketing Reels (Sam, Dec 24, 2026).
-// A finished render sits in the 7-day draft area. The completed file of each format is copied, once, to a private
+// A finished render sits in the draft area, which is meant to be temporary. The completed file of each format is copied, once, to a private
 // permanent key that belongs to the PROJECT, so there is one permanent file per Reel per format: opening or downloading
-// never copies again, and a re-render replaces the earlier copy instead of adding one. Drafts, superseded renders and
-// working files stay where they are and expire as before. Nothing is rendered or charged here.
+// never copies again, and a re-render overwrites the earlier copy (the bucket is versioned, so S3 keeps the old version
+// unless a noncurrent-version rule removes it). Drafts, superseded renders and
+// working files are not touched here; whatever expiry rules apply to them stay as they are. Nothing is rendered or charged.
 "use strict";
 
 const DRAFT_PREFIX = "smart-stage-reel-drafts/";

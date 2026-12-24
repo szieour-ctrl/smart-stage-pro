@@ -28,6 +28,7 @@ body.uxv .photo-gallery{display:grid;grid-template-columns:repeat(auto-fill,minm
 body.uxv .uxv-scene{border:1px solid var(--border);border-radius:6px;overflow:hidden;background:#fff;display:flex;flex-direction:column;}
 body.uxv .uxv-scene.selected{border-color:var(--ink);box-shadow:0 0 0 2px var(--ink);}
 body.uxv .uxv-pick{position:relative;display:block;width:100%;padding:0;border:0;background:var(--warm);cursor:pointer;}
+body.uxv .uxv-one img{display:block;width:100%;aspect-ratio:3/2;object-fit:cover;}
 body.uxv .uxv-one{display:block;}
 body.uxv .uxv-check{position:absolute;top:6px;right:6px;width:24px;height:24px;border-radius:50%;background:#fff;border:1px solid var(--border);color:transparent;font-size:.8rem;line-height:22px;}
 body.uxv .selected .uxv-check{background:var(--ink);border-color:var(--ink);color:#fff;}

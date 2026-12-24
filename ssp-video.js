@@ -71,10 +71,24 @@
     $('orderStepNotice').insertAdjacentHTML('beforebegin', '<div class="uxv-toolbar" id="uxvOrderTools"></div>');
     const split = document.createElement('div');
     split.className = 'uxv-split';
-    split.innerHTML = '<div id="uxvGrid" class="uxv-grid"></div><aside id="uxvEditor" class="uxv-editor" aria-label="Scene editor"></aside>';
+    split.innerHTML = '<div id="uxvGrid" class="uxv-grid"></div><div class="uxv-backdrop" id="uxvBackdrop"></div><div id="uxvEditor" class="uxv-editor" role="dialog" aria-modal="true" aria-label="Motion editor" tabindex="-1"></div>';
     $('motionList').before(split);
     split.before(Object.assign(document.createElement('div'), { className: 'uxv-toolbar', id: 'uxvMotionTools' }));
     $('motionList').hidden = true;
+    $('uxvBackdrop').onclick = closeSheet;
+    document.addEventListener('keydown', keys);
+  }
+
+  // Escape closes the editor and the arrow keys change scene, unless a field or one of the page's own windows has the keyboard.
+  function keys(e) {
+    const video = document.body.classList.contains('uxv-sheet'), reel = document.querySelector('.uxv-reel.open');
+    if (!video && !reel) return;
+    if (['lightboxOverlay', 'previewOverlay'].some(id => visible(id))) return;
+    if (e.key === 'Escape') { if (video) closeSheet(); if (reel) closeReel(reel); return; }
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    if (/^(INPUT|SELECT|TEXTAREA)$/.test((e.target || {}).tagName || '')) return;
+    const bar = video ? $('uxvEditor') : reel, step = bar.querySelector(e.key === 'ArrowLeft' ? '[data-step="-1"]' : '[data-step="1"]');
+    if (step && !step.disabled) { e.preventDefault(); step.click(); }
   }
 
   function bar(n) {
@@ -276,50 +290,105 @@
       <span class="uxv-state">${autoSelectPlan ? 'AI picks applied. Change any scene below.' : 'Sets a movement for every scene. Your order stays as it is.'}</span>
       <span class="uxv-summary">${summaryText()}</span>${message ? `<span class="uxv-error" role="alert">${esc(message)}</span>` : ''}`;
     $('uxvAiMotion').onclick = e => ask('motion', e.currentTarget, applyMotion, m => renderMotion(m));
-    $('uxvGrid').innerHTML = frames.map((f, i) => card(f, i, frameUsesAiMotion(f) ? '<span class="uxv-tag">AI Motion</span>' : '', f.id === sel ? 'current' : '')).join('');
-    $('uxvGrid').querySelectorAll('[data-open]').forEach(b => { b.onclick = () => { sel = Number(b.dataset.open); document.body.classList.add('uxv-sheet'); renderMotion(); }; });
+    motionCards();
     editor();
+  }
+
+  const eligibility = f => f.isHeroShot ? KIND.hero : f.beforeUrl && f.isBeforeAfter ? 'Pair: Room Reveal eligible' : f.beforeUrl ? 'Pair: using single photo' : 'Single photo';
+  const isAiMove = f => f.motion === 'ltx' || f.motion === 'kling';
+  const revealOf = f => !!(f.useRevealEffect && f.beforeUrl);
+  // What a scene shows moving: the Room Reveal and its finishing move, a Ken Burns move, or nothing for AI movement (made at render time).
+  const moveOf = f => revealOf(f) ? f.endMotion : isAiMove(f) ? null : effectiveKenBurnsPreset(f);
+  const pictures = f => `<img class="uxv-after" src="${thumbOf(f)}" alt="">` + (revealOf(f) ? `<img class="uxv-orig" src="${esc(f.beforeUrl)}" alt=""><i>Original</i>` : '')
+    + (!revealOf(f) && isAiMove(f) ? '<i>AI movement: shown after render</i>' : '');
+
+  // Cards are kept and only the ones that changed are redrawn, so the other previews keep moving.
+  function motionCards() {
+    const grid = $('uxvGrid'), have = new Map([...grid.children].map(el => [el.dataset.id, el]));
+    frames.forEach((f, i) => {
+      const sig = [i, displayRoomName(f), resolveMotionLabel(f), eligibility(f), moveOf(f), revealOf(f), isAiMove(f), frameUsesAiMotion(f), thumbOf(f)].join('|');
+      let el = have.get(String(f.id));
+      if (!el || el.dataset.sig !== sig) {
+        const box = document.createElement('div');
+        box.innerHTML = `<div class="uxv-card" data-id="${f.id}">
+          <button type="button" class="uxv-open" data-open="${f.id}" aria-label="Edit motion for scene ${i + 1}, ${esc(displayRoomName(f))}"><span class="uxv-live">${pictures(f)}</span><span class="uxv-num">${i + 1}</span></button>
+          <div class="uxv-meta"><b>${esc(displayRoomName(f))}</b><span class="uxv-move-name">${esc(resolveMotionLabel(f))}</span><span>${esc(eligibility(f))}${frameUsesAiMotion(f) ? ' &middot; AI Motion' : ''}</span></div>
+          <button type="button" class="uxv-btn uxv-edit" data-open="${f.id}">Edit Motion</button></div>`;
+        const fresh = box.firstElementChild;
+        fresh.dataset.sig = sig;
+        if (el) { unwatch(el); el.replaceWith(fresh); }
+        el = fresh;
+        el.querySelectorAll('[data-open]').forEach(b => { b.onclick = () => openEdit(Number(b.dataset.open)); });
+        grid.appendChild(el);
+        animate(el.querySelector('.uxv-live'), moveOf(f), revealOf(f));
+      }
+      have.delete(String(f.id));
+      if (grid.children[i] !== el) grid.insertBefore(el, grid.children[i] || null);
+      el.classList.toggle('current', f.id === sel);
+    });
+    have.forEach(el => { unwatch(el); el.remove(); });
+  }
+
+  function openEdit(id) {
+    sel = id;
+    document.body.classList.add('uxv-sheet');
+    renderMotion();
+    $('uxvEditor').focus();
   }
 
   function editor() {
     const box = $('uxvEditor'), i = frames.findIndex(f => f.id === sel), f = frames[i];
-    if (!f) { box.innerHTML = ''; return; }
+    if (!f || !document.body.classList.contains('uxv-sheet')) { box.innerHTML = ''; return; }
     let controls;
     try { controls = renderMotionFrameCard(f, i); }
     catch (e) { console.error('[uxv] editor:', e.message); controls = '<div class="uxv-error">This scene could not be displayed. The others are unaffected.</div>'; }
-    const top = box.scrollTop;
-    box.innerHTML = `<div class="uxv-editor-bar"><button type="button" class="uxv-btn" id="uxvPrev" ${i ? '' : 'disabled'}>&#8592; Previous</button>
+    const scroller = box.querySelector('.uxv-controls'), top = scroller ? scroller.scrollTop : 0;
+    box.innerHTML = `<div class="uxv-editor-bar"><button type="button" class="uxv-btn" data-step="-1" id="uxvPrev" ${i ? '' : 'disabled'}>&#8592; Previous</button>
         <span>Scene ${i + 1} of ${frames.length}</span>
-        <button type="button" class="uxv-btn" id="uxvNext" ${i < frames.length - 1 ? '' : 'disabled'}>Next &#8594;</button>
+        <button type="button" class="uxv-btn" data-step="1" id="uxvNext" ${i < frames.length - 1 ? '' : 'disabled'}>Next &#8594;</button>
         <button type="button" class="uxv-btn uxv-close" id="uxvDone">Done</button></div>
-      <div class="uxv-stage" id="uxvStage"></div><div class="uxv-preview-note" id="uxvPreviewNote"></div>${controls}`;
-    box.scrollTop = top;
-    $('uxvPrev').onclick = () => { sel = frames[i - 1].id; renderMotion(); };
-    $('uxvNext').onclick = () => { sel = frames[i + 1].id; renderMotion(); };
+      <div class="uxv-body"><div class="uxv-view"><div class="uxv-stage" id="uxvStage"></div><div class="uxv-preview-note" id="uxvPreviewNote"></div></div><div class="uxv-controls">${controls}</div></div>`;
+    box.querySelector('.uxv-controls').scrollTop = top;
+    $('uxvPrev').onclick = () => { sel = frames[i - 1].id; renderMotion(); $('uxvEditor').focus(); };
+    $('uxvNext').onclick = () => { sel = frames[i + 1].id; renderMotion(); $('uxvEditor').focus(); };
     $('uxvDone').onclick = closeSheet;
     preview(f);
   }
-  function closeSheet() { document.body.classList.remove('uxv-sheet'); }
+  function closeSheet() {
+    if (!document.body.classList.contains('uxv-sheet')) return;
+    document.body.classList.remove('uxv-sheet');
+    $('uxvEditor').innerHTML = '';
+    const back = $('uxvGrid').querySelector(`.uxv-edit[data-open="${sel}"]`);
+    if (back) back.focus({ preventScroll: true });
+  }
 
-  // A browser approximation of the chosen Ken Burns move on the subscriber's own photo. Nothing is rendered or charged.
-  function preview(f) {
-    const stage = $('uxvStage'), note = $('uxvPreviewNote'), reveal = !!(f.useRevealEffect && f.beforeUrl);
-    const ai = f.motion === 'ltx' || f.motion === 'kling';
-    stage.innerHTML = `<img id="uxvAfter" src="${thumbOf(f)}" alt="${esc(displayRoomName(f))}">` + (reveal ? `<img id="uxvBefore" src="${esc(f.beforeUrl)}" alt="Original"><span id="uxvLabel">Original</span>` : '');
-    if (ai && !reveal) { note.textContent = 'AI movement is created when the video renders. Use Preview beside the movement to see a sample clip.'; return; }
-    const move = reveal ? f.endMotion : effectiveKenBurnsPreset(f);
-    note.textContent = 'Approximate preview in your browser. The rendered video may differ slightly.';
+  // A browser approximation of the chosen movement on the subscriber's own photo. Nothing is rendered or charged.
+  const still = () => !!(root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  // Previews off screen are paused, so a long storyboard stays light.
+  const watcher = root.IntersectionObserver ? new IntersectionObserver(list => list.forEach(x => {
+    x.target.getAnimations({ subtree: true }).forEach(a => x.isIntersecting ? a.play() : a.pause());
+  }), { rootMargin: '120px' }) : null;
+  const unwatch = el => { const live = el.querySelector('.uxv-live'); if (live && watcher) watcher.unobserve(live); };
+  function animate(box, move, reveal) {
+    const after = box.querySelector('.uxv-after');
+    if (!move || !after || !after.animate || still()) return;
     const points = reelMotionWaypoints(move);
-    const after = $('uxvAfter');
-    if (after.animate && !(root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches)) {
-      after.animate(points.map(([s, x, y]) => ({ transform: `translate(${x}%,${y}%) scale(${s})`, easing: 'ease-in-out' })),
-        { duration: Math.max(4000, points.length * 1600), iterations: Infinity, direction: 'alternate' });
-      if (reveal) {
-        const hold = { duration: 6000, iterations: Infinity };
-        $('uxvBefore').animate([{ clipPath: 'inset(0 0 0 0)', offset: 0 }, { clipPath: 'inset(0 0 0 0)', offset: .25 }, { clipPath: 'inset(0 100% 0 0)', offset: .32 }, { clipPath: 'inset(0 100% 0 0)', offset: 1 }], hold);
-        $('uxvLabel').animate([{ opacity: 1, offset: 0 }, { opacity: 1, offset: .25 }, { opacity: 0, offset: .32 }, { opacity: 0, offset: 1 }], hold);
-      }
+    after.animate(points.map(([s, x, y]) => ({ transform: `translate(${x}%,${y}%) scale(${s})`, easing: 'ease-in-out' })),
+      { duration: Math.max(4000, points.length * 1600), iterations: Infinity, direction: 'alternate' });
+    if (reveal) {
+      const hold = { duration: 6000, iterations: Infinity };
+      box.querySelector('.uxv-orig').animate([{ clipPath: 'inset(0 0 0 0)', offset: 0 }, { clipPath: 'inset(0 0 0 0)', offset: .25 }, { clipPath: 'inset(0 100% 0 0)', offset: .32 }, { clipPath: 'inset(0 100% 0 0)', offset: 1 }], hold);
+      box.querySelector('i').animate([{ opacity: 1, offset: 0 }, { opacity: 1, offset: .25 }, { opacity: 0, offset: .32 }, { opacity: 0, offset: 1 }], hold);
     }
+    if (watcher && box.classList.contains('uxv-live')) watcher.observe(box);
+  }
+  function preview(f) {
+    const stage = $('uxvStage'), note = $('uxvPreviewNote');
+    stage.innerHTML = pictures(f);
+    stage.querySelector('.uxv-after').alt = displayRoomName(f);
+    if (!moveOf(f)) { note.textContent = 'AI movement is created when the video renders. Use Preview beside the movement to see a sample clip.'; return; }
+    note.textContent = 'Approximate preview in your browser. The rendered video may differ slightly.';
+    animate(stage, moveOf(f), revealOf(f));
   }
 
   // ── Listing Reel: compact scene cards beside one scene editor ──────────────
@@ -332,8 +401,10 @@
       split = document.createElement('div');
       split.className = 'uxv-reel';
       board.before(split);
-      split.innerHTML = '<div class="uxv-reel-cards"></div>';
+      split.innerHTML = '<div class="uxv-reel-cards"></div><div class="uxv-backdrop"></div>';
       split.appendChild(board);
+      board.setAttribute('role', 'dialog'); board.setAttribute('aria-modal', 'true'); board.setAttribute('aria-label', kind === 'story' ? 'Scene editor' : 'Motion editor'); board.tabIndex = -1;
+      split.querySelector('.uxv-backdrop').onclick = () => closeReel(split);
       board.addEventListener('input', () => reelCards(boardId, kind));
       board.addEventListener('change', () => reelCards(boardId, kind));
     }
@@ -349,18 +420,45 @@
     const all = reelAllPhotos();
     const label = s => kind === 'story' ? (s.captionKey ? (s.caption || 'No caption') : 'Text from your details')
       : ((reelPlan.photoReveal[s.photoId] || 'none') !== 'none' ? 'Room Reveal' : (KEN_BURNS_PRESETS[reelPlan.photoMotion[s.photoId]] || KEN_BURNS_PRESETS.auto).label);
-    cards.innerHTML = slots.map((s, i) => {
-      const p = all.find(x => x.id === s.photoId) || {};
-      return `<button type="button" class="uxv-rcard" data-i="${i}" aria-pressed="${i === at}"><img src="${esc(p.url || '')}" alt=""><span class="uxv-num">${i + 1}</span><b>${esc(s.role)}</b><span>${esc(label(s))}</span></button>`;
-    }).join('');
-    cards.querySelectorAll('[data-i]').forEach(b => { b.onclick = () => { reelSel[kind] = slots[Number(b.dataset.i)].photoId; reelCards(boardId, kind); }; });
+    const motionOf = slot => {
+      const p = all.find(x => x.id === slot.photoId) || {};
+      const reveal = (reelPlan.photoReveal[slot.photoId] || 'none') !== 'none' && !!p.beforeUrl;
+      const chosen = reelPlan.photoMotion[slot.photoId] || 'auto';
+      return { p, reveal, move: chosen === 'auto' ? 'push_in' : chosen };
+    };
+    const have = [...cards.children];
+    slots.forEach((s, i) => {
+      const m = motionOf(s), pair = !!m.p.beforeUrl;
+      const sig = [s.photoId, i, s.role, label(s), m.move, m.reveal, pair, m.p.url].join('|');
+      let el = have[i];
+      if (!el || el.dataset.sig !== sig) {
+        const box = document.createElement('div');
+        box.innerHTML = `<div class="uxv-rcard"><button type="button" class="uxv-open" data-i="${i}" aria-label="Edit scene ${i + 1}, ${esc(s.role)}"><span class="uxv-live"><img class="uxv-after" src="${esc(m.p.url || '')}" alt="">${m.reveal ? `<img class="uxv-orig" src="${esc(m.p.beforeUrl)}" alt=""><i>Original</i>` : ''}</span><span class="uxv-num">${i + 1}</span></button>
+          <div class="uxv-meta"><b>${esc(s.role)}</b><span class="uxv-move-name">${esc(label(s))}</span><span>${pair ? 'Pair: Room Reveal eligible' : 'Single photo'}</span></div>
+          <button type="button" class="uxv-btn uxv-edit" data-i="${i}">${kind === 'story' ? 'Edit Scene' : 'Edit Motion'}</button></div>`;
+        const fresh = box.firstElementChild;
+        fresh.dataset.sig = sig;
+        if (el) { unwatch(el); el.replaceWith(fresh); } else cards.appendChild(fresh);
+        el = fresh;
+        el.querySelectorAll('[data-i]').forEach(b => { b.onclick = () => { reelSel[kind] = slots[i].photoId; split.classList.add('open'); reelCards(boardId, kind); board.focus(); }; });
+        animate(el.querySelector('.uxv-live'), m.move, m.reveal);
+      }
+      el.classList.toggle('current', i === at);
+    });
+    have.slice(slots.length).forEach(el => { unwatch(el); el.remove(); });
     rows.forEach((r, i) => r.classList.toggle('uxv-current', i === at));
     let head = board.querySelector('.uxv-reel-head');
     if (!head) { head = document.createElement('div'); head.className = 'uxv-editor-bar uxv-reel-head'; board.prepend(head); }
-    const go = i => { reelSel[kind] = slots[i].photoId; reelCards(boardId, kind); };
-    head.innerHTML = `<button type="button" class="uxv-btn" data-go="${at - 1}" ${at ? '' : 'disabled'}>&#8592; Previous</button><span>Scene ${at + 1} of ${slots.length}</span><button type="button" class="uxv-btn" data-go="${at + 1}" ${at < slots.length - 1 ? '' : 'disabled'}>Next &#8594;</button>`;
+    const go = i => { reelSel[kind] = slots[i].photoId; reelCards(boardId, kind); board.focus(); };
+    head.innerHTML = `<button type="button" class="uxv-btn" data-step="-1" data-go="${at - 1}" ${at ? '' : 'disabled'}>&#8592; Previous</button><span>Scene ${at + 1} of ${slots.length}</span><button type="button" class="uxv-btn" data-step="1" data-go="${at + 1}" ${at < slots.length - 1 ? '' : 'disabled'}>Next &#8594;</button><button type="button" class="uxv-btn uxv-close">Done</button>`;
     head.querySelectorAll('[data-go]').forEach(b => { b.onclick = () => go(Number(b.dataset.go)); });
+    head.querySelector('.uxv-close').onclick = () => closeReel(split);
     reelStage(board, head, all, slots[at], kind);
+  }
+  function closeReel(split) {
+    split.classList.remove('open');
+    const back = split.querySelector('.uxv-rcard.current .uxv-edit');
+    if (back) back.focus({ preventScroll: true });
   }
   // The selected scene's photo in the 9:16 frame, moving as chosen. An approximation; nothing renders.
   function reelStage(board, head, all, slot, kind) {

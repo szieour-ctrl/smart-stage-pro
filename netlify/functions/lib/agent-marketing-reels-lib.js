@@ -1,6 +1,7 @@
 // agent-marketing-reels-lib.js — UX-001 Phase 5: the My Projects workspace and the My Reels library (Dec 24, 2026).
 // Pure functions over the existing project and job rows. Nothing is stored or copied here: the projects and jobs are the source of truth.
 
+const finalsLib = require("./agent-marketing-finals-lib");
 const listLib = require("./agent-marketing-projects-list-lib");
 
 const CATEGORIES = ["market", "events", "branding"];
@@ -36,7 +37,7 @@ function entries(rows, done, family, labelFor) {
     const series = category === "branding" && g && g.total > 1 ? { rootId: g.root, title: g.title || labelFor(g.template), episode: f.episode } : null;
     const location = category === "branding" ? null : (r.market || null);
     const title = r.title || (location ? location + (category === "events" ? " local event" : " market update") : labelFor(r.template));
-    return { id: r.id, jobId: job.id, category, title, label: labelFor(r.template), location, series, completedAt: job.updated_at || job.created_at, formats: job.formats || [], keys: Object.values((job.result && job.result.keys) || {}), followup: category === "branding" && !!r.latestDone };
+    return { id: r.id, jobId: job.id, category, title, label: labelFor(r.template), location, series, completedAt: job.updated_at || job.created_at, formats: job.formats || [], keys: Object.values(finalsLib.keysFor(job)), followup: category === "branding" && !!r.latestDone };
   });
   const groups = {}, out = [];
   items.forEach((i) => { if (i.series) (groups[i.series.rootId] = groups[i.series.rootId] || []).push(i); else out.push({ type: "reel", completedAt: i.completedAt, item: i }); });
@@ -69,6 +70,7 @@ async function available(item, head, now = Date.now()) {
   for (const key of item.keys) {
     try { await head(key); return true; } catch (e) {
       if (e && (e.name === "NotFound" || e.name === "NoSuchKey")) continue;
+      if (finalsLib.isFinal(key)) return true;   // a permanent copy does not age out
       return now - Date.parse(item.completedAt) < DRAFT_DAYS * 86400000;
     }
   }

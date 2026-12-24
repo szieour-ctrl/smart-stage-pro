@@ -69,7 +69,8 @@ body.uxa .uxa-new button { min-height: 48px; border-color: var(--gold); font-siz
 body.uxa .uxa-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 body.uxa .uxa-tabs span { opacity: 0.65; margin-left: 2px; }
 body.uxa .uxa-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 12px; color: var(--muted); font-size: 0.8rem; }
-body.uxa .uxa-bar input { flex: 1 1 260px; max-width: 460px; }
+body.uxa .uxa-bar input { flex: 1 1 260px; max-width: 460px; min-height: 40px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: #fff; color: var(--ink); font: 0.88rem 'DM Sans', sans-serif; }
+body.uxa .uxa-grid.reels { grid-auto-flow: row dense; }
 body.uxa .uxa-note { color: var(--muted); margin: 18px 0; }
 body.uxa .uxa-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 10px; align-items: start; }
 body.uxa .uxa-pj { background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 3px; min-width: 0; align-self: stretch; }

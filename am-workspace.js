@@ -143,9 +143,11 @@
   }
 
   function seriesGroup(e) {
-    const open = !!rl.open[e.rootId];
-    return `<section class="uxa-series"><button type="button" class="uxa-series-head" data-series="${esc(e.rootId)}" aria-expanded="${open}">${thumb(e.episodes[e.episodes.length - 1])}<span><b>${esc(e.title)}</b><span class="uxa-meta">Series · ${e.episodes.length} finished episodes · latest ${day(e.completedAt)}</span></span><span class="uxa-chev" aria-hidden="true">${open ? 'Hide episodes' : 'Show episodes'}</span></button>
-      ${open ? '<div class="uxa-episodes">' + e.episodes.map(i => `<div class="uxa-episode">${thumb(i)}<div><b>Episode ${i.series.episode}. ${esc(i.title)}</b><div class="uxa-meta">Completed ${day(i.completedAt)}</div></div><div class="uxa-actions">${reelActions(i)}</div></div>`).join('') + '</div>' : ''}</section>`;
+    const open = !!rl.open[e.rootId], last = e.episodes[e.episodes.length - 1];
+    // Closed, a series takes one place in the grid like any Reel; opened, it takes the full row.
+    if (!open) return `<article class="uxa-reel">${thumb(last)}<div class="uxa-reel-body"><h3>${esc(e.title)}</h3><div class="uxa-meta">Series · ${e.episodes.length} finished episodes</div><div class="uxa-meta">Latest ${day(e.completedAt)}</div><div class="uxa-actions"><button type="button" class="uxa-btn main" data-series="${esc(e.rootId)}" aria-expanded="false">Show episodes</button></div></div></article>`;
+    return `<section class="uxa-series"><button type="button" class="uxa-series-head" data-series="${esc(e.rootId)}" aria-expanded="${open}">${thumb(last)}<span><b>${esc(e.title)}</b><span class="uxa-meta">Series · ${e.episodes.length} finished episodes · latest ${day(e.completedAt)}</span></span><span class="uxa-chev" aria-hidden="true">Hide episodes</span></button>
+      <div class="uxa-episodes">${e.episodes.map(i => `<div class="uxa-episode">${thumb(i)}<div><b>Episode ${i.series.episode}. ${esc(i.title)}</b><div class="uxa-meta">Completed ${day(i.completedAt)}</div></div><div class="uxa-actions">${reelActions(i)}</div></div>`).join('')}</div></section>`;
   }
 
   function paintReels() {

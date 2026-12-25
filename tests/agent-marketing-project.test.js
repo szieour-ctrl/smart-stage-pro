@@ -1,4 +1,5 @@
 // End-to-end test of the project endpoint with an in-memory fake database (no network).
+require("./support/no-charges");
 const test = require("node:test");
 const assert = require("node:assert");
 const path = require("node:path");

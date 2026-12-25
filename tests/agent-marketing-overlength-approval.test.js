@@ -1,4 +1,5 @@
 // Nov 12, 2026 (Sam): word count never blocks approval. A 162- or 177-word 60-second Test script is approved when the content checks pass.
+require("./support/no-charges");
 const test = require("node:test");
 const assert = require("node:assert");
 const path = require("node:path");

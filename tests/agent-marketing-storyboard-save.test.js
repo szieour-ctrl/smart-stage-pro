@@ -1,4 +1,5 @@
 // Nov 14, 2026 (Sam, Option 2 beta): save_narrative keeps the AI plan only for the words it was planned for (handler level, stubbed storage).
+require("./support/no-charges");
 const test = require("node:test");
 const assert = require("node:assert");
 const path = require("node:path");

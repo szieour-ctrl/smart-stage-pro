@@ -4,13 +4,15 @@
 //   GET  ?projectId=... -> the project's most recent render in the same shape (plus jobId), or { status: "none" }
 //   GET  ?jobId=...  -> { status, step, error?, formats, usage?, videos?: { "9x16": url, "16x9": url }, checks?, warnings? }
 // The durable record is the agent_marketing_jobs row. Railway keeps only a status cache; if it forgot the job, the row says what is left to do.
-// Beta: nothing is charged here.
+// Charges: see lib/agent-marketing-charge-lib.js. Taken when a Reel is started, returned if that render fails.
+//   GET  ?quote=1&projectId=...&formats=9x16,16x9&lipSync=1 -> { total }   what Make my Reel would cost now
 const https = require("https");
 const { selfBase } = require("./lib/self-dispatch-lib");   // Nov 5, 2026: background jobs stay on the deploy that received the request
 const { S3Client, GetObjectCommand } = require("@aws-sdk/client-s3");
 const { getSignedUrl } = require("@aws-sdk/s3-request-presigner");
 const { supabase } = require("./lib/marketing-profile-lib");
 const am = require("./lib/agent-marketing-lib");
+const charges = require("./lib/agent-marketing-charge-lib");
 const sceneCard = require("./lib/agent-marketing-scene-card-lib");
 const { requireUser } = require("./lib/reel-auth-lib");
 
@@ -18,6 +20,16 @@ const headers = { "Access-Control-Allow-Origin": "*", "Content-Type": "applicati
 const reply = (statusCode, obj) => ({ statusCode, headers, body: JSON.stringify(obj) });
 const DRAFT_PREFIX = "smart-stage-reel-drafts/";
 const s3 = new S3Client({ region: process.env.S3_REGION, credentials: { accessKeyId: process.env.S3_ACCESS_KEY_ID, secretAccessKey: process.env.S3_SECRET_ACCESS_KEY } });
+const chargeRefused = (c) => c.status === 402
+  ? reply(402, { error: c.code === "NO_SUB" ? "An active plan is needed to make this Reel." : `This Reel needs ${c.required} Images and you have ${c.balance}. Add Images and try again.`, code: "insufficient_credits", required: c.required })
+  : reply(502, { error: "Could not process the charge. Please try again." });
+// A failed render returns its charge; a finished one keeps it. Never stops the status check.
+async function settle(job, userId) {
+  try {
+    if (job.status === "error") await charges.refund(userId, job.id);
+    else if (job.status === "done") await charges.delivered(job.id);
+  } catch (e) { console.error("agent-marketing settle failed:", e.message); }
+}
 async function presignDraft(key, secs) {
   if (!key || !String(key).startsWith(DRAFT_PREFIX)) return null;
   try { return await getSignedUrl(s3, new GetObjectCommand({ Bucket: process.env.S3_BUCKET_NAME, Key: key }), { expiresIn: secs }); } catch (e) { console.error("agent-marketing presign failed:", e.message); return null; }
@@ -61,6 +73,15 @@ exports.handler = async (event) => {
   if (event.httpMethod === "GET") {
     const qs = event.queryStringParameters || {};
     let job, err;
+    if (qs.quote) {
+      if (!am.UUID_RE.test(String(qs.projectId || ""))) return reply(400, { error: "Missing or invalid projectId" });
+      const own = await supabase("GET", "agent_marketing_projects", null, `?id=eq.${qs.projectId}&user_id=eq.${userId}&select=formats,voice&limit=1`);
+      const proj = Array.isArray(own.data) ? own.data[0] : null;
+      if (!proj) return reply(404, { error: "Project not found" });
+      const chosen = String(qs.formats || "").split(",").filter((f) => (proj.formats || []).includes(f));
+      try { return reply(200, { total: (await charges.quote(qs.projectId, charges.itemsFor({ formats: chosen, voice: proj.voice, lipSync: qs.lipSync === "1" }))).total }); }
+      catch (e) { console.error("agent-marketing quote failed:", e.message); return reply(500, { error: "Could not work out the price" }); }
+    }
     if (qs.projectId && !qs.jobId) {
       // The page asks for a project's latest render when it opens, so a finished or running Reel is still there on return.
       if (!am.UUID_RE.test(String(qs.projectId))) return reply(400, { error: "Missing or invalid projectId" });
@@ -77,6 +98,7 @@ exports.handler = async (event) => {
         else if (r.json && r.json.status === "done") { const result = { keys: r.json.result.keys || {}, checks: r.json.result.checks || {}, warnings: r.json.result.warnings || [], durationSec: r.json.result.durationSec }; await patchJob(job.id, { status: "done", result, step: "Done" }); job.status = "done"; job.result = result; }
         else if (r.json) job.step = r.json.step || job.step;
       }
+      await settle(job, userId);
       const out = { jobId: job.id, status: job.status, step: job.step, error: job.error || null, formats: job.formats, usage: job.usage || {}, validation: job.validation ? { ok: job.validation.ok, warnings: job.validation.warnings } : null };
       if (job.status === "done" && job.result) {
         out.videos = {}; for (const [f, k] of Object.entries(job.result.keys || {})) out.videos[f] = await presignDraft(k, 3600);
@@ -96,13 +118,19 @@ exports.handler = async (event) => {
     const pageQueued = job.status === "queued" && require("./lib/self-dispatch-lib").pageDispatch(event);
     const rerun = b.rerender === true && job.status === "done"; // re-render a finished Reel from its saved images, narration and lip sync clips (nothing paid is made again)
     if (job.status !== "error" && !pageQueued && !rerun) return reply(409, { error: "Only a stopped render can be retried." });
+    if (!rerun) { // a re-render of a finished Reel is free; a retry takes back what the failure returned
+      let paid;
+      try { paid = await charges.recharge(userId, job.id); } catch (e) { console.error("agent-marketing recharge failed:", e.message); paid = { ok: false, status: 502 }; }
+      if (!paid.ok) return chargeRefused(paid);
+    }
+    else await settle(job, userId); // the finished Reel stays paid even if this re-render fails
     let page = false;
-    try { page = await dispatchPrepare(job.id, true, event, rerun); } catch (e) { console.error("agent-marketing retry dispatch failed:", e.message); return reply(502, { error: "Could not restart the render" }); }
+    try { page = await dispatchPrepare(job.id, true, event, rerun); } catch (e) { console.error("agent-marketing retry dispatch failed:", e.message); if (!rerun) await settle({ id: job.id, status: "error" }, userId); return reply(502, { error: "Could not restart the render" }); }
     return reply(200, { jobId: job.id, ...(page ? { dispatch: true } : {}) });
   }
 
   if (!am.UUID_RE.test(String(b.projectId || ""))) return reply(400, { error: "Missing projectId" });
-  const pr = await supabase("GET", "agent_marketing_projects", null, `?id=eq.${b.projectId}&user_id=eq.${userId}&select=id,template,formats,music,narrative_approved_at,status,narrative_approved,intake&limit=1`);
+  const pr = await supabase("GET", "agent_marketing_projects", null, `?id=eq.${b.projectId}&user_id=eq.${userId}&select=id,template,formats,music,narrative_approved_at,voice,status,narrative_approved,intake&limit=1`);
   const project = Array.isArray(pr.data) ? pr.data[0] : null;
   if (!project) return reply(404, { error: "Project not found" });
   // The confirmation keeps one field for every template; only its wording follows the Reel (a professional introduction or education Reel states no market statistics).
@@ -127,6 +155,10 @@ exports.handler = async (event) => {
     for (const role of sceneRoles) { const e = sceneCard.eligible({ narrative: narr, assets: Array.isArray(arows.data) ? arows.data : [], role, formats }); if (!e.ok) return reply(409, { error: e.reason }); }
   }
   const jobId = `amj-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  let paid;
+  try { paid = await charges.charge(userId, project.id, jobId, charges.itemsFor({ formats, voice: project.voice, lipSync: b.lipSync === true })); }
+  catch (e) { console.error("agent-marketing charge failed:", e.message); await settle({ id: jobId, status: "error" }, userId); return reply(502, { error: "Could not process the charge. Please try again." }); }
+  if (!paid.ok) return chargeRefused(paid);
   const ins = await supabase("POST", "agent_marketing_jobs", { id: jobId, project_id: project.id, user_id: userId, formats, status: "queued", step: "Queued", ...(() => {
     // Nov 29, 2026 (Sam): per card, the headshot circle (default) or the seated-at-desk picture. Anything else is ignored.
     const cards = sceneCard.cleanCards(b.cards);
@@ -135,8 +167,8 @@ exports.handler = async (event) => {
     if (Object.keys(opening).length) assets.opening = opening;
     return Object.keys(assets).length ? { assets } : {};
   })() });
-  if (ins.status >= 300) { console.error("agent_marketing_jobs insert failed:", ins.status, JSON.stringify(ins.data).slice(0, 200)); return reply(500, { error: "Could not start the render" }); }
+  if (ins.status >= 300) { console.error("agent_marketing_jobs insert failed:", ins.status, JSON.stringify(ins.data).slice(0, 200)); await settle({ id: jobId, status: "error" }, userId); return reply(500, { error: "Could not start the render" }); }
   let page = false;
-  try { page = await dispatchPrepare(jobId, false, event); } catch (e) { console.error("agent-marketing dispatch failed:", e.message); await patchJob(jobId, { status: "error", error: "Could not start preparation", step: "Stopped" }); return reply(502, { error: "Could not start the render" }); }
-  return reply(200, { jobId, formats, ...(page ? { dispatch: true } : {}) });
+  try { page = await dispatchPrepare(jobId, false, event); } catch (e) { console.error("agent-marketing dispatch failed:", e.message); await settle({ id: jobId, status: "error" }, userId); await patchJob(jobId, { status: "error", error: "Could not start preparation", step: "Stopped" }); return reply(502, { error: "Could not start the render" }); }
+  return reply(200, { jobId, formats, charged: paid.images, ...(page ? { dispatch: true } : {}) });
 };

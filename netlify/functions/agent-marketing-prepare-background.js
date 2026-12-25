@@ -7,7 +7,7 @@
 //                                                                           (assets.images["<scene>_<format>"])
 //   3. manifest   am-manifest-2 built from the approved narrative and the verified figures, then validated; blocking errors stop the job
 //   4. dispatch   presigned asset links + manifest -> Railway POST /render-agent-marketing
-// Beta: nothing is charged. Usage (images made, narration characters) is logged on the job.
+// Charges are taken and returned through lib/agent-marketing-charge-lib.js. Usage (images made, narration characters) is logged on the job.
 const https = require("https");
 const crypto = require("crypto");
 const sharp = require("sharp");
@@ -52,6 +52,7 @@ async function patchJob(id, fields) {
 async function fail(job, message) {
   console.error(`[agent-marketing-prepare] ${job.id}: ${message}`);
   await patchJob(job.id, { status: "error", error: String(message).slice(0, 900), step: "Stopped" });
+  try { await require("./lib/agent-marketing-charge-lib").refund(job.user_id, job.id); } catch (e) { console.error("agent-marketing refund failed:", e.message); }
 }
 
 // ── 1. narration ──────────────────────────────────────────────────────────────────────────────────────────────

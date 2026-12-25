@@ -79,8 +79,10 @@ test("an expired file is recorded as missing and not tried again; another failur
 
 test("the scheduled job finishes an unwatched render and preserves it", async () => {
   const w = world([{ id: "j9", project_id: "p1", status: "rendering", updated_at: "2026-12-01", result: null }], new Set([draft("j9", "9x16")]));
-  const out = await run({ db: w.db, store: w.store, status: async () => ({ status: "done", result: { keys: { "9x16": draft("j9", "9x16") } } }), now: Date.parse("2026-12-02") });
+  const marked = [];
+  const out = await run({ db: w.db, store: w.store, status: async () => ({ status: "done", result: { keys: { "9x16": draft("j9", "9x16") } } }), now: Date.parse("2026-12-02"), delivered: async (id) => marked.push(id) });
   assert.deepStrictEqual(out, { finished: 1, checked: 1, copied: 1, missing: 0 });
+  assert.deepStrictEqual(marked, ["j9"]); // a Reel finished with the page closed keeps its charge
 });
 
 test("a permanent copy stays available however old the Reel is", async () => {

@@ -1,4 +1,5 @@
 // Run with: npm test — create_followup and series lineage through the project endpoint, with an in-memory fake database (no network). Nov 28, 2026.
+require("./support/no-charges");
 const test = require("node:test");
 const assert = require("node:assert");
 

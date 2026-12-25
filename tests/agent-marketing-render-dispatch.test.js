@@ -2,6 +2,7 @@
 // Development deploys sit behind Netlify team login, so the render endpoint cannot call agent-marketing-prepare-background itself there:
 // the page starts it with the subscriber's own login token (Nov 9, 2026). Production keeps its server-to-server dispatch unchanged.
 "use strict";
+require("./support/no-charges");
 const test = require("node:test");
 const assert = require("node:assert");
 

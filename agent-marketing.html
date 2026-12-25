@@ -397,6 +397,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
       <label class="lbl" for="musicSelect">Music</label>
       <select id="musicSelect" aria-describedby="musicHint"></select>
       <div class="hint" id="musicHint">Plays softly under the narration. You can pick "No music (silent)".</div>
+      <div class="note">Choosing both formats adds <b>1 Image</b>, charged when you continue. A Reel costs 3 Images, plus narration (3 in an SSP voice, 1 in your own ElevenLabs voice) and Lip sync (5), charged when you press Make my Reel and returned if it cannot be made. The second-format Image is also returned if that format fails to render.</div>
       <div class="actions"><button class="btn gold" type="button" id="createBtn">Continue</button></div>
       <div class="msg" id="setupMsg" role="status"></div>
     </section>
@@ -733,7 +734,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
       <div class="reel" id="reelPanel">
         <div class="eyebrow">07 / Your Reel</div>
         <div class="panel-title">Make your Reel</div>
-        <div class="panel-sub" id="reelSub">We create the narration, add any images still needed, and put it together with your captions, your headshot and name, music, and either the MetroList notice (report data) or your research source line. It takes a few minutes and you can leave this page; your Reel will be here when you come back. Nothing is charged during the beta.</div>
+        <div class="panel-sub" id="reelSub">We create the narration, add any images still needed, and put it together with your captions, your headshot and name, music, and either the MetroList notice (report data) or your research source line. It takes a few minutes and you can leave this page; your Reel will be here when you come back.</div>
         <div class="reel-formats" id="reelFormats" role="group" aria-label="Reel formats"></div>
         <div class="note hidden" id="reelNote"></div>
         <details id="reelOpeningBox" style="margin:10px 0">
@@ -751,6 +752,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
           <div class="note" style="margin-top:6px">Seated at desk is the picture from your Appearance Sheet. My scene image is the Image of you you approved for that scene, filling the whole card. It appears once you approve an Image of you for the opening or closing scene, and it needs lip sync turned on. Each extra picture that speaks adds a lip sync clip.</div>
         </div>
         <label class="reel-ok"><input type="checkbox" id="reelOk"> <span id="reelOkText">I confirm the market statistics and claims in this Reel are accurate and comply with applicable advertising requirements.</span></label>
+        <div class="note hidden" id="reelPrice"></div>
         <div class="actions"><button class="btn gold" type="button" id="reelGo">Make my Reel</button><button class="btn ghost hidden" type="button" id="reelRetry">Retry</button><button class="btn ghost hidden" type="button" id="reelRerender">Re-render</button></div>
         <div class="msg" id="reelMsg" role="status"></div>
         <div id="reelOut" class="reel-out hidden"></div>
@@ -1812,7 +1814,18 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
     Array.prototype.forEach.call(box.querySelectorAll("input"), function (c) { c.addEventListener("change", paintReelNote); });
   }
   // 16:9 uses the images approved above; any scene without one gets a new image made for the Reel.
+  var priceAsk = 0;
+  function paintReelPrice() {
+    var box = $("reelPrice"), f = selectedReelFormats(), ask = ++priceAsk;
+    if (!state.project || !f.length) return box.classList.add("hidden");
+    rapi("GET", "?quote=1&projectId=" + encodeURIComponent(state.project.id) + "&formats=" + f.join(",") + "&lipSync=" + ($("reelLip").checked ? 1 : 0)).then(function (r) {
+      if (ask !== priceAsk || !r.ok) return;
+      box.classList.remove("hidden");
+      box.textContent = r.json.total ? "Make my Reel will use " + r.json.total + (r.json.total === 1 ? " Image" : " Images") + ". They are returned if the Reel cannot be made." : "No further Images: this project's Reel is already paid for.";
+    }).catch(function () { /* the server still checks the price when the Reel is started */ });
+  }
   function paintReelNote() {
+    paintReelPrice();
     var note = $("reelNote"), missing = [], seen = {}, chosen = selectedReelFormats();
     if (im && im.slots) {
       // only scenes whose image the Reel would make itself: not re-framed copies, brand cards, or scenes with your own photo
@@ -1870,8 +1883,8 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
     var ser = isSeries(state.project);
     if (window.reelSubLmi == null) window.reelSubLmi = $("reelSub").textContent;
     $("reelOkText").textContent = ser ? "I confirm the statements in this Reel are accurate and I approve it for publication." : "I confirm the market statistics and claims in this Reel are accurate and comply with applicable advertising requirements.";
-    $("reelSub").textContent = ser ? "We create the narration, add any images still needed, and put it together with your captions, your headshot and name, and music. It takes a few minutes and you can leave this page; your Reel will be here when you come back. Nothing is charged during the beta." : window.reelSubLmi;
-    paintReelFormats(); paintReelNote();
+    $("reelSub").textContent = ser ? "We create the narration, add any images still needed, and put it together with your captions, your headshot and name, and music. It takes a few minutes and you can leave this page; your Reel will be here when you come back." : window.reelSubLmi;
+    paintReelFormats(); paintReelNote(); $("reelLip").onchange = paintReelPrice;
     $("reelRetry").classList.add("hidden"); $("reelOut").classList.add("hidden"); $("reelOut").innerHTML = ""; say("reelMsg", "");
     reelBusyUi(false); reel.job = null;
     try {
@@ -1897,7 +1910,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
       var r = await rapi("POST", "", { projectId: state.project.id, formats: formats, advertisingConfirmed: true, lipSync: !!$("reelLip").checked, cards: cardsPick, recompose: recomposeOn() || undefined, opening: { place: $("reelPlace").value, label: $("reelLabel").value, headline: $("reelHeadline").value } });
       if (r.status === 409 && r.json.jobId) { reel.job = r.json.jobId; say("reelMsg", "A Reel is already being made for this project; following it …"); return pollReel(); }
       if (!r.ok) { reelBusyUi(false); return say("reelMsg", r.json.error || "Could not start your Reel.", "err"); }
-      reel.job = r.json.jobId;
+      reel.job = r.json.jobId; paintReelPrice();
       if (r.json.dispatch && !(await startPrepare(reel.job, false))) return;
       pollReel();
     } catch (e) { reelBusyUi(false); say("reelMsg", e.message, "err"); }

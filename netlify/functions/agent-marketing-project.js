@@ -258,6 +258,16 @@ exports.handler = async (event) => {
       const ins = await supabase("POST", "agent_marketing_projects", { ...v.row, user_id: userId });
       const row = Array.isArray(ins.data) ? ins.data[0] : null;
       if (ins.status >= 300 || !row) { console.error("agent-marketing create failed:", ins.status, JSON.stringify(ins.data).slice(0, 200)); return reply(500, { error: "Could not start the project" }); }
+      // Both formats: the second one is charged here, when the formats are confirmed and before any image is made.
+      if ((row.formats || []).length > 1) {
+        let paid;
+        try { paid = await require("./lib/agent-marketing-charge-lib").charge(userId, row.id, null, ["second_format"]); }
+        catch (e) { console.error("agent-marketing second format charge failed:", e.message); paid = { ok: false, status: 502 }; }
+        if (!paid.ok) {
+          await supabase("DELETE", "agent_marketing_projects", null, `?id=eq.${row.id}&user_id=eq.${userId}`);
+          return reply(paid.status, { error: paid.status === 402 ? "The second format costs 1 Image. Add Images, or choose one format." : "Could not process the charge. Please try again." });
+        }
+      }
       return reply(200, { project: forClient(row) });
     }
 

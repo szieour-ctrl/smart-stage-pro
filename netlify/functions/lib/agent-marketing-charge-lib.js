@@ -1,7 +1,7 @@
 // agent-marketing-charge-lib.js — Image charges for Agent Marketing Reels (Sam, Dec 24, 2026).
 //   Reel 3; second format 1 (when formats are confirmed); narration 3 in an SSP voice, 1 in the subscriber's own
-//   ElevenLabs voice; Avatar (lip sync) 5. Everything but the second format is charged at Make my Reel and returned
-//   if that render fails. Each project is charged once per item: retries and re-renders are free.
+//   ElevenLabs voice; Avatar (lip sync) 5. The second format is returned if it fails to render and taken again by the
+//   render or retry that makes it; the rest is charged at Make my Reel and returned if that render fails. Each project is charged once per item: retries and re-renders are free.
 const { supabase } = require("./marketing-profile-lib");
 
 const PRICES = { reel: 3, second_format: 1, narration: 1, narration_ssp: 2, avatar: 5 }; // SSP voice narration = 1 + 2
@@ -16,16 +16,9 @@ function itemsFor({ formats, voice, lipSync }) {
   return items;
 }
 const sum = (rows) => rows.reduce((n, r) => n + r.images, 0);
-const stamp = (fields) => ({ ...fields, updated_at: new Date().toISOString() });
 async function rowsFor(filter) {
   const r = await supabase("GET", TABLE, null, `?${filter}&select=*`);
   if (r.status >= 300) throw new Error(`charge lookup failed (${r.status})`);
-  return Array.isArray(r.data) ? r.data : [];
-}
-// Flips rows from one state to another; only the rows this call actually changed come back.
-async function flip(filter, from, fields) {
-  const r = await supabase("PATCH", TABLE, stamp(fields), `?${filter}&state=eq.${from}`);
-  if (r.status >= 300) throw new Error(`charge update failed (${r.status})`);
   return Array.isArray(r.data) ? r.data : [];
 }
 async function rpc(name, args) {
@@ -71,7 +64,16 @@ async function recharge(userId, jobId) {
 // The render failed: return what was charged for it. The database refuses for a running or finished render.
 const refund = (userId, jobId) => rpc("am_refund", { p_user: userId, p_job: jobId });
 
-// The Reel was made: its charges can no longer be returned (a failed re-render keeps them).
-const delivered = (jobId) => flip(`job_id=eq.${encodeURIComponent(jobId)}`, "charged", { state: "delivered" });
+// The Reel was made: its charges are settled (a failed re-render keeps them). A second format that was not produced is returned.
+const delivered = (jobId) => rpc("am_delivered", { p_job: jobId });
 
-module.exports = { PRICES, itemsFor, quote, charge, recharge, refund, delivered };
+// The formats a render counts for pricing: its own, plus any this project already received. A second, different format
+// costs 1 Image whether both are rendered together or one after the other.
+async function formatsFor(projectId, chosen) {
+  const r = await supabase("GET", "agent_marketing_jobs", null, `?project_id=eq.${projectId}&status=eq.done&select=result`);
+  if (r.status >= 300) throw new Error(`render lookup failed (${r.status})`);
+  const made = (Array.isArray(r.data) ? r.data : []).flatMap((j) => Object.keys((j.result && j.result.keys) || {}));
+  return [...new Set([...(chosen || []), ...made])];
+}
+
+module.exports = { PRICES, itemsFor, formatsFor, quote, charge, recharge, refund, delivered };

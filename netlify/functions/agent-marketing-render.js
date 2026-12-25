@@ -80,7 +80,7 @@ exports.handler = async (event) => {
       const proj = Array.isArray(own.data) ? own.data[0] : null;
       if (!proj) return reply(404, { error: "Project not found" });
       const chosen = String(qs.formats || "").split(",").filter((f) => (proj.formats || []).includes(f));
-      try { return reply(200, { total: (await charges.quote(qs.projectId, charges.itemsFor({ formats: chosen, voice: proj.voice, lipSync: qs.lipSync === "1" }))).total }); }
+      try { return reply(200, { total: (await charges.quote(qs.projectId, charges.itemsFor({ formats: await charges.formatsFor(qs.projectId, chosen), voice: proj.voice, lipSync: qs.lipSync === "1" }))).total }); }
       catch (e) { console.error("agent-marketing quote failed:", e.message); return reply(500, { error: "Could not work out the price" }); }
     }
     if (qs.projectId && !qs.jobId) {
@@ -161,7 +161,7 @@ exports.handler = async (event) => {
   }
   const jobId = `amj-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   let paid;
-  try { paid = await charges.charge(userId, project.id, jobId, charges.itemsFor({ formats, voice: project.voice, lipSync: b.lipSync === true })); }
+  try { paid = await charges.charge(userId, project.id, jobId, charges.itemsFor({ formats: await charges.formatsFor(project.id, formats), voice: project.voice, lipSync: b.lipSync === true })); }
   catch (e) { console.error("agent-marketing charge failed:", e.message); await settle({ id: jobId, status: "error" }, userId); return reply(502, { error: "Could not process the charge. Please try again." }); }
   if (!paid.ok) return chargeRefused(paid);
   const ins = await supabase("POST", "agent_marketing_jobs", { id: jobId, project_id: project.id, user_id: userId, formats, status: "queued", step: "Queued", ...(() => {

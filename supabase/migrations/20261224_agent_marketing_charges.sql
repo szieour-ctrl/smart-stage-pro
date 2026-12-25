@@ -5,7 +5,7 @@ create table if not exists public.agent_marketing_charges (
   project_id uuid not null references public.agent_marketing_projects(id) on delete cascade,
   item text not null check (item in ('reel','second_format','narration','narration_ssp','avatar')),
   user_id uuid not null references public.users(id),
-  job_id text,                       -- the render that must succeed; null for the second format (charged when formats are confirmed)
+  job_id text,                       -- the render that must succeed; null until a render needs the second format
   images integer not null check (images > 0),
   state text not null default 'charged' check (state in ('charged','returned','delivered')),
   created_at timestamptz not null default now(),
@@ -29,6 +29,14 @@ begin
   return v_bal;
 end $$;
 
+-- How many different formats this project has actually received.
+create or replace function public.am_formats_made(p_project uuid)
+returns int language sql stable set search_path = public, pg_temp as $$
+  select count(distinct k)::int from agent_marketing_jobs j
+   cross join lateral jsonb_object_keys(coalesce(j.result->'keys', '{}'::jsonb)) k
+   where j.project_id = p_project and j.status = 'done';
+$$;
+
 -- Charge the items this project has not paid for. p_items: [{"item":"reel","images":3}]. All or nothing.
 create or replace function public.am_charge(p_user uuid, p_project uuid, p_job text, p_items jsonb, p_opening int)
 returns jsonb language plpgsql set search_path = public, pg_temp as $$
@@ -46,17 +54,18 @@ begin
   end if;
   for x in select item, images from jsonb_to_recordset(p_items) as t(item text, images int) loop
     insert into agent_marketing_charges as c (project_id, item, user_id, job_id, images)
-    values (p_project, x.item, p_user, case when x.item = 'second_format' then null else p_job end, x.images)
+    values (p_project, x.item, p_user, p_job, x.images)
     on conflict (project_id, item) do update
       set state = 'charged', job_id = excluded.job_id, images = excluded.images, user_id = excluded.user_id, updated_at = now()
       where c.state = 'returned';
     -- Paid earlier and not yet settled: a finished render keeps it, otherwise the payment moves to this render.
-    if x.item <> 'second_format' and p_job is not null then
+    if p_job is not null then
       update agent_marketing_charges c set state = 'delivered', updated_at = now()
         where c.project_id = p_project and c.item = x.item and c.state = 'charged' and c.job_id <> p_job
-          and exists (select 1 from agent_marketing_jobs j where j.id::text = c.job_id and j.status = 'done');
+          and exists (select 1 from agent_marketing_jobs j where j.id::text = c.job_id and j.status = 'done')
+          and (x.item <> 'second_format' or am_formats_made(p_project) >= 2);   -- one format made does not deliver the second
       update agent_marketing_charges set job_id = p_job, updated_at = now()
-        where project_id = p_project and item = x.item and state = 'charged' and job_id <> p_job;
+        where project_id = p_project and item = x.item and state = 'charged' and job_id is distinct from p_job;
     end if;
   end loop;
   if v_total > 0 then v_bal := am_ledger_add(p_user, -v_total, 'usage', 'agent_marketing_reel', p_opening); end if;
@@ -94,6 +103,9 @@ begin
   perform pg_advisory_xact_lock(hashtext('hero:' || p_user::text));
   select status into v_status from agent_marketing_jobs where id::text = p_job;
   if found and v_status <> 'error' then return 0; end if;
+  -- A second format the project already received stays paid, whatever happened to this later render.
+  update agent_marketing_charges set state = 'delivered', updated_at = now()
+   where job_id = p_job and user_id = p_user and state = 'charged' and item = 'second_format' and am_formats_made(project_id) >= 2;
   with gone as (
     update agent_marketing_charges set state = 'returned', updated_at = now()
      where job_id = p_job and user_id = p_user and state = 'charged' returning images)
@@ -102,6 +114,29 @@ begin
   return v_total;
 end $$;
 
+-- The render finished: its charges are settled. The second format is kept only if the project really has two formats,
+-- otherwise it is returned. Safe to call any number of times. Returns the number of Images returned.
+create or replace function public.am_delivered(p_job text)
+returns int language plpgsql set search_path = public, pg_temp as $$
+declare v_user uuid; v_total int := 0; v_part int;
+begin
+  for v_user in select distinct user_id from agent_marketing_charges where job_id = p_job and state = 'charged' loop
+    perform pg_advisory_xact_lock(hashtext('hero:' || v_user::text));
+    if not exists (select 1 from agent_marketing_jobs where id::text = p_job and status = 'done') then continue; end if;
+    with gone as (
+      update agent_marketing_charges set state = 'returned', updated_at = now()
+       where job_id = p_job and user_id = v_user and state = 'charged' and item = 'second_format' and am_formats_made(project_id) < 2
+      returning images)
+    select coalesce(sum(images), 0) into v_part from gone;
+    if v_part > 0 then perform am_ledger_add(v_user, v_part, 'refund', 'agent_marketing_reel_refund', 0); v_total := v_total + v_part; end if;
+    update agent_marketing_charges set state = 'delivered', updated_at = now() where job_id = p_job and user_id = v_user and state = 'charged';
+  end loop;
+  return v_total;
+end $$;
+
+revoke all on function public.am_formats_made(uuid) from public, anon, authenticated;
+revoke all on function public.am_delivered(text) from public, anon, authenticated;
+grant execute on function public.am_formats_made(uuid), public.am_delivered(text) to service_role;
 revoke all on function public.am_ledger_add(uuid, int, text, text, int) from public, anon, authenticated;
 revoke all on function public.am_charge(uuid, uuid, text, jsonb, int) from public, anon, authenticated;
 revoke all on function public.am_recharge(uuid, text, int) from public, anon, authenticated;

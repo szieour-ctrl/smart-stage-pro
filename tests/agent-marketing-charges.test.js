@@ -55,7 +55,7 @@ test.before(() => {
   sh(`create table users(id uuid primary key, role text, subscription_status text, created_at timestamptz default now(), package_access_expires_at timestamptz);
       create table credit_ledger(id uuid primary key default gen_random_uuid(), user_id uuid not null, team_id uuid, type text not null, amount int not null, balance_after int not null, reason text, description text, created_at timestamptz not null default now());
       create table agent_marketing_projects(id uuid primary key);
-      create table agent_marketing_jobs(id text primary key, project_id uuid, user_id uuid, status text, error text, step text, updated_at timestamptz default now());
+      create table agent_marketing_jobs(id text primary key, project_id uuid, user_id uuid, status text, error text, step text, updated_at timestamptz default now(), result jsonb);
       insert into users values ('${U}','individual_agent','active'); insert into agent_marketing_projects values ('${P}');`);
   const migration = path.join(__dirname, "..", "supabase", "migrations", "20261224_agent_marketing_charges.sql");
   psql(DB, "-f", migration); psql(DB, "-f", migration);   // safe to run twice
@@ -72,15 +72,68 @@ pg("prices: one format, both, own voice and Avatar", async () => {
   assert.strictEqual(await total({ formats: both, voice: "custom", lipSync: true }), 10);
 });
 
-pg("second format charged at confirmation is not charged or returned again", async () => {
+pg("second format charged at confirmation: not charged again, returned if it fails to render, taken again on retry", async () => {
   reset(); job("job1", "queued");
   await c.charge(U, P, null, ["second_format"]);
   assert.strictEqual(balance(), 99);
   await c.charge(U, P, "job1", items({ formats: both }));
   assert.strictEqual(balance(), 93);
   setStatus("job1", "error");
-  assert.strictEqual(await c.refund(U, "job1"), 6);
-  assert.strictEqual(balance(), 99);
+  assert.strictEqual(await c.refund(U, "job1"), 7);
+  assert.strictEqual(await c.refund(U, "job1"), 0);
+  assert.strictEqual(balance(), 100);
+  assert.strictEqual((await c.recharge(U, "job1")).images, 7);
+  assert.strictEqual(balance(), 93);
+});
+
+const made = (id, ...formats) => sh(`update agent_marketing_jobs set status='done', result=${lit({ keys: Object.fromEntries(formats.map((f) => [f, "k/" + f])) })} where id='${id}'`);
+const second = () => sh(`select state from agent_marketing_charges where item='second_format'`);
+
+pg("closed page: a failed two-format render returns the second format once; the next render takes it again", async () => {
+  reset(); job("job1", "queued");
+  await c.charge(U, P, null, ["second_format"]);
+  await c.charge(U, P, "job1", items({ formats: both }));
+  setStatus("job1", "error");
+  assert.deepStrictEqual(await sweep(), { returned: 7, failed: 0 });
+  assert.deepStrictEqual(await sweep(), { returned: 0, failed: 0 });
+  assert.strictEqual(balance(), 100);
+  job("job2", "queued");
+  assert.strictEqual((await c.charge(U, P, "job2", items({ formats: both }))).images, 7);
+  made("job2", ...both);
+  assert.strictEqual(await c.delivered("job2"), 0);
+  assert.deepStrictEqual([second(), balance()], ["delivered", 93]);
+});
+
+pg("formats rendered one at a time: the second costs 1, and is returned alone with its failed render", async () => {
+  reset(); job("job1", "queued");
+  await c.charge(U, P, null, ["second_format"]);
+  await c.charge(U, P, "job1", items({ formats: await c.formatsFor(P, ["9x16"]) }));
+  made("job1", "9x16"); await c.delivered("job1");
+  assert.deepStrictEqual([second(), balance()], ["charged", 93]);   // not yet rendered, not failed
+  job("job2", "queued");
+  const formats = await c.formatsFor(P, ["16x9"]);
+  assert.deepStrictEqual(formats.sort(), ["16x9", "9x16"]);
+  assert.strictEqual((await c.charge(U, P, "job2", items({ formats }))).images, 0);
+  setStatus("job2", "error");
+  assert.strictEqual(await c.refund(U, "job2"), 1);
+  assert.deepStrictEqual([second(), balance()], ["returned", 94]);
+  job("job3", "queued");
+  assert.strictEqual((await c.charge(U, P, "job3", items({ formats: await c.formatsFor(P, ["16x9"]) }))).images, 1);   // not free the second time
+  made("job3", "16x9"); await c.delivered("job3");
+  assert.deepStrictEqual([second(), balance()], ["delivered", 93]);
+  job("job4", "error");
+  await c.charge(U, P, "job4", items({ formats: both }));
+  assert.strictEqual(await c.refund(U, "job4"), 0);   // both formats already delivered: nothing to return
+  assert.strictEqual(balance(), 93);
+});
+
+pg("a render that finishes without the second format returns its Image", async () => {
+  reset(); job("job1", "queued");
+  await c.charge(U, P, "job1", items({ formats: both }));
+  made("job1", "9x16");
+  assert.strictEqual(await c.delivered("job1"), 1);
+  assert.strictEqual(await c.delivered("job1"), 0);
+  assert.deepStrictEqual([second(), balance()], ["returned", 94]);
 });
 
 pg("a failed render is returned once; retry takes it again and queues the job", async () => {

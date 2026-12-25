@@ -114,7 +114,7 @@ test("video: the renderer, its focal-point call, migrations and motion pricing a
   const reviewed = ["supabase/migrations/20261217_hero_orders.sql", "supabase/migrations/20261223_ux001_phase2_smart_correct.sql", "supabase/rollback/20261223_ux001_phase2_smart_correct_rollback.sql",
     "supabase/migrations/20261224_hero_compliance_claim.sql", "supabase/rollback/20261224_hero_compliance_claim_rollback.sql",   // Hero recovery duplicate fix
     "supabase/migrations/20261225_ux001_session_drafts.sql", "supabase/rollback/20261225_ux001_session_drafts_rollback.sql",   // UX-001 Phase 3 drafts
-    "supabase/migrations/20261223_video_reel_pricing.sql"];   // Video and Listing Reel pricing (not applied; awaiting release approval)
+    "supabase/migrations/20261223_video_reel_pricing.sql", "supabase/rollback/20261223_video_reel_pricing_rollback.sql"];   // Video and Listing Reel pricing (not applied; awaiting release approval)
   for (const f of diff.filter(f => !reviewed.includes(f) && !/^tests\/sql\//.test(f))) assert.ok(!/migration|\.sql$|motionRenderer|focalPoint/.test(f), f + " must not change");
 });
 

@@ -130,7 +130,7 @@ exports.handler = async (event) => {
     }
     else await settle(job, userId); // the finished Reel stays paid even if this re-render fails
     let page = false;
-    try { page = await dispatchPrepare(job.id, true, event, rerun); } catch (e) { console.error("agent-marketing retry dispatch failed:", e.message); if (!rerun) await settle({ id: job.id, status: "error" }, userId); return reply(502, { error: "Could not restart the render" }); }
+    try { page = await dispatchPrepare(job.id, true, event, rerun); } catch (e) { console.error("agent-marketing retry dispatch failed:", e.message); if (!rerun) { await patchJob(job.id, { status: "error", error: "Could not restart the render", step: "Stopped" }); await settle({ id: job.id, status: "error" }, userId); } return reply(502, { error: "Could not restart the render" }); }
     return reply(200, { jobId: job.id, ...(page ? { dispatch: true } : {}) });
   }
 
@@ -174,6 +174,6 @@ exports.handler = async (event) => {
   })() });
   if (ins.status >= 300) { console.error("agent_marketing_jobs insert failed:", ins.status, JSON.stringify(ins.data).slice(0, 200)); await settle({ id: jobId, status: "error" }, userId); return reply(500, { error: "Could not start the render" }); }
   let page = false;
-  try { page = await dispatchPrepare(jobId, false, event); } catch (e) { console.error("agent-marketing dispatch failed:", e.message); await settle({ id: jobId, status: "error" }, userId); await patchJob(jobId, { status: "error", error: "Could not start preparation", step: "Stopped" }); return reply(502, { error: "Could not start the render" }); }
+  try { page = await dispatchPrepare(jobId, false, event); } catch (e) { console.error("agent-marketing dispatch failed:", e.message); await patchJob(jobId, { status: "error", error: "Could not start preparation", step: "Stopped" }); await settle({ id: jobId, status: "error" }, userId); return reply(502, { error: "Could not start the render" }); }
   return reply(200, { jobId, formats, charged: paid.images, ...(page ? { dispatch: true } : {}) });
 };

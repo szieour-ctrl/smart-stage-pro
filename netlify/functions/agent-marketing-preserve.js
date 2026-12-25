@@ -1,6 +1,7 @@
 // agent-marketing-preserve.js — scheduled: keeps a permanent copy of every completed Agent Marketing Reel, including one
 // whose page was closed before it finished. It also preserves earlier completed Reels whose files still exist. It never
-// renders, takes or returns a charge, or deletes anything. A Reel it records as finished has its charge marked delivered.
+// renders, takes a charge or deletes anything. It returns the Images for a render that failed, and marks the charge of a
+// Reel it records as finished as delivered.
 "use strict";
 const https = require("https");
 const { supabase } = require("./lib/marketing-profile-lib");
@@ -13,7 +14,7 @@ function railwayStatus(id) {
     try {
       const url = new URL(`${process.env.RAILWAY_RENDER_URL}/agent-marketing-status/${encodeURIComponent(id)}`);
       const req = https.request({ hostname: url.hostname, path: url.pathname, method: "GET", headers: { "x-railway-secret": process.env.RAILWAY_SECRET } }, (res) => {
-        let d = ""; res.setEncoding("utf8"); res.on("data", (c) => (d += c)); res.on("end", () => { try { resolve(JSON.parse(d)); } catch { resolve(null); } });
+        let d = ""; res.setEncoding("utf8"); res.on("data", (c) => (d += c)); res.on("end", () => { try { const j = JSON.parse(d); resolve(res.statusCode === 404 ? { notFound: true } : j); } catch { resolve(null); } });
       });
       req.setTimeout(8000, () => req.destroy(new Error("timeout")));
       req.on("error", () => resolve(null)); req.end();
@@ -21,8 +22,11 @@ function railwayStatus(id) {
   });
 }
 
-async function run({ db = supabase, store = finals.s3Store(), status = railwayStatus, now = Date.now(), delivered = (id) => require("./lib/agent-marketing-charge-lib").delivered(id) } = {}) {
+async function run({ db = supabase, store = finals.s3Store(), status = railwayStatus, now = Date.now(), delivered = (id) => require("./lib/agent-marketing-charge-lib").delivered(id), recover = (o) => require("./lib/agent-marketing-recovery-lib").recover(o) } = {}) {
   const out = { finished: 0, checked: 0, copied: 0, missing: 0 };
+  // 0. Return the Images for renders that failed with no page open. A problem here never stops the copies below.
+  try { const r = await recover({ db, status, now }); if (r.returned || r.failed) console.log("agent-marketing recovery:", JSON.stringify(r)); }
+  catch (e) { console.warn("agent-marketing recovery:", e.message); }
   // 1. A render nobody was watching: record it as finished when the renderer says so. Errors are left to the page.
   const stale = new Date(now - 2 * 60000).toISOString();
   const r = await db("GET", "agent_marketing_jobs", null, `?status=eq.rendering&updated_at=lt.${stale}&select=id&order=updated_at.desc&limit=${BATCH}`);

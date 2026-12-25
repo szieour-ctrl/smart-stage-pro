@@ -3,7 +3,6 @@
 //   ElevenLabs voice; Avatar (lip sync) 5. Everything but the second format is charged at Make my Reel and returned
 //   if that render fails. Each project is charged once per item: retries and re-renders are free.
 const { supabase } = require("./marketing-profile-lib");
-const quota = require("./reel-quota-lib");
 
 const PRICES = { reel: 3, second_format: 1, narration: 1, narration_ssp: 2, avatar: 5 }; // SSP voice narration = 1 + 2
 const TABLE = "agent_marketing_charges";
@@ -23,13 +22,17 @@ async function rowsFor(filter) {
   if (r.status >= 300) throw new Error(`charge lookup failed (${r.status})`);
   return Array.isArray(r.data) ? r.data : [];
 }
-// Flips rows from one state to another; only the rows this call actually changed come back, so two callers never both act.
+// Flips rows from one state to another; only the rows this call actually changed come back.
 async function flip(filter, from, fields) {
   const r = await supabase("PATCH", TABLE, stamp(fields), `?${filter}&state=eq.${from}`);
   if (r.status >= 300) throw new Error(`charge update failed (${r.status})`);
   return Array.isArray(r.data) ? r.data : [];
 }
-const one = (row) => `project_id=eq.${row.project_id}&item=eq.${row.item}`;
+async function rpc(name, args) {
+  const r = await supabase("POST", `rpc/${name}`, args);
+  if (r.status >= 300) throw new Error(`${name} failed (${r.status})`);
+  return r.data;
+}
 
 // What these items would cost this project now (already charged items cost nothing).
 async function quote(projectId, items) {
@@ -38,62 +41,35 @@ async function quote(projectId, items) {
   return { due, total: sum(due) };
 }
 
-// Reserve the rows, then take one debit for all of them. Nothing is kept if the debit fails.
-async function debit(userId, reserved) {
-  if (!reserved.length) return { ok: true, images: 0 };
-  const total = sum(reserved);
-  let d;
-  try { d = await quota.callDebitCredit(userId, total, "agent_marketing_reel"); }
-  catch (e) { d = { status: 500, data: { error: e.message } }; }
-  if (d.status === 200) return { ok: true, images: total };
-  for (const row of reserved) await flip(one(row), "charged", { state: "returned" });
-  return { ok: false, status: d.status === 402 ? 402 : 502, required: total, balance: d.data && d.data.balance, code: d.data && d.data.code };
+// Who may spend, and the balance of an account with no ledger row yet: the same rules debit-credit applies.
+async function spender(userId) {
+  const r = await supabase("GET", "users", null, `?id=eq.${userId}&select=role,subscription_status,created_at,package_access_expires_at&limit=1`);
+  if (r.status >= 300) throw new Error(`account lookup failed (${r.status})`);
+  const user = Array.isArray(r.data) && r.data[0];
+  const { spendAccess, openingBalance } = require("../debit-credit");
+  return { ok: !!user && spendAccess(user).ok, opening: openingBalance(user) };
 }
+const refused = (d) => ({ ok: false, status: 402, code: d.code, required: d.required, balance: d.balance });
 
+// The database takes the Images and records what they paid for in one step, so one never exists without the other.
 async function charge(userId, projectId, jobId, items) {
-  const reserved = [];
-  for (const item of items) {
-    const row = { project_id: projectId, item, user_id: userId, job_id: item === "second_format" ? null : jobId, images: PRICES[item], state: "charged" };
-    const ins = await supabase("POST", TABLE, row);
-    if (ins.status < 300) { reserved.push(row); continue; }
-    if (ins.status !== 409) throw new Error(`charge insert failed (${ins.status})`);
-    const again = await flip(one(row), "returned", { state: "charged", job_id: row.job_id, images: row.images, user_id: userId });
-    if (again.length) { reserved.push(again[0]); continue; }
-    // Already paid and not yet settled: if that render finished it stays paid; otherwise the payment moves to this one,
-    // so a failure still returns it.
-    if (item !== "second_format") await carry(row, jobId);
-  }
-  return debit(userId, reserved);
-}
-
-async function carry(row, jobId) {
-  const held = (await rowsFor(`project_id=eq.${row.project_id}&item=eq.${row.item}`))[0];
-  if (!held || held.state !== "charged") return;
-  const j = await supabase("GET", "agent_marketing_jobs", null, `?id=eq.${encodeURIComponent(held.job_id)}&select=status&limit=1`);
-  const done = Array.isArray(j.data) && j.data[0] && j.data[0].status === "done";
-  await flip(one(row), "charged", done ? { state: "delivered" } : { job_id: jobId });
+  const who = await spender(userId);
+  if (!who.ok && (await quote(projectId, items)).total) return { ok: false, status: 402, code: "NO_SUB" };
+  const d = await rpc("am_charge", { p_user: userId, p_project: projectId, p_job: jobId, p_items: items.map((item) => ({ item, images: PRICES[item] })), p_opening: who.opening });
+  return d.ok ? { ok: true, images: d.images } : refused(d);
 }
 
 // Retry of a failed render: take back exactly what was returned for it.
 async function recharge(userId, jobId) {
-  return debit(userId, await flip(`job_id=eq.${encodeURIComponent(jobId)}&user_id=eq.${userId}`, "returned", { state: "charged" }));
+  const who = await spender(userId);
+  const due = await rowsFor(`job_id=eq.${encodeURIComponent(jobId)}&user_id=eq.${userId}&state=eq.returned`);
+  if (!who.ok && due.length) return { ok: false, status: 402, code: "NO_SUB" };
+  const d = await rpc("am_recharge", { p_user: userId, p_job: jobId, p_opening: who.opening });
+  return d.ok ? { ok: true, images: d.images } : refused(d);
 }
 
-// The render failed: return what was charged for it. Safe to call any number of times.
-async function refund(userId, jobId) {
-  const rows = await flip(`job_id=eq.${encodeURIComponent(jobId)}&user_id=eq.${userId}`, "charged", { state: "returned" });
-  if (!rows.length) return 0;
-  const total = sum(rows);
-  let d;
-  try { d = await quota.callDebitCredit(userId, total, "agent_marketing_reel_refund", true); }
-  catch (e) { d = { status: 500, data: { error: e.message } }; }
-  if (d.status !== 200) {
-    console.error(`[agent-marketing-charge] refund of ${total} Images for ${jobId} failed (${d.status}); it will be tried again.`);
-    for (const row of rows) await flip(one(row), "returned", { state: "charged" });
-    return 0;
-  }
-  return total;
-}
+// The render failed: return what was charged for it. The database refuses for a running or finished render.
+const refund = (userId, jobId) => rpc("am_refund", { p_user: userId, p_job: jobId });
 
 // The Reel was made: its charges can no longer be returned (a failed re-render keeps them).
 const delivered = (jobId) => flip(`job_id=eq.${encodeURIComponent(jobId)}`, "charged", { state: "delivered" });

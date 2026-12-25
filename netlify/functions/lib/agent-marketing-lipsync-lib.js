@@ -117,8 +117,8 @@ async function prepareLipSync({ job, manifest, audio, headshotKey, presenter, sc
           await save();
           return;
         }
-        if (g.status === "failed") { rec.status = "failed"; rec.error = String(g.failure || "HeyGen could not make this clip").slice(0, 200); await save(); return; }
-        if (now() - started > MAX_WAIT_MS) { rec.status = "pending"; rec.error = "HeyGen had not finished in time"; await save(); return; }
+        if (g.status === "failed") { rec.status = "failed"; rec.error = String(g.failure || "The lip sync service could not make this clip").slice(0, 200); await save(); return; }
+        if (now() - started > MAX_WAIT_MS) { rec.status = "pending"; rec.error = "The lip sync service had not finished in time"; await save(); return; }
         await sleep(POLL_MS);
       }
     } catch (e) {

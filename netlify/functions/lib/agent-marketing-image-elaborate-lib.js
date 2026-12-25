@@ -19,7 +19,7 @@ const clean = (v, n) => String(v == null ? "" : v).replace(/[\u0000-\u001f]+/g, 
 const cleanNote = (v) => clean(v, MAX_NOTE);
 const cleanDescription = (v) => clean(v, MAX_DESC);
 
-const WIDE4 = "4. Compose ONE wide 16:9 frame that is also cropped to a tall 9:16 window from its middle: put the main subject and key details in the central third of the width, keep the left and right thirds as simple calm scenery, and keep the lower third uncluttered (captions go there).";
+const WIDE4 = "4. Compose ONE wide 16:9 frame: place the main subject clearly with calm, simple scenery around it, and keep the lower third uncluttered (captions go there).";
 const TALL4 = "4. Compose ONE tall 9:16 frame: keep the whole upper 45% calm and simple (soft sky, wall or blurred background, no objects or strong edges) because headline text is laid over it, put the main subject and key details in the band between 48% and 78% of the frame height, and keep the lower fifth uncluttered (captions go there).";
 function buildSystemPrompt(format) {
   return [

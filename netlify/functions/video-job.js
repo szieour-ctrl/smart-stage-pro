@@ -385,7 +385,7 @@ const BASE_VIDEO_COST = 1;
 // approximately 75-second video, per the locked spec. Enforced server-side
 // here, not just as a frontend UI limit, so a malformed or scripted request
 // can't bypass it and overload Railway.
-const MAX_FRAMES_PER_JOB = 20;
+const MAX_FRAMES_PER_JOB = 30; // UX-001: Listing Video scenes (was 20)
 
 // ── IMAGE ECONOMY v2 — KLING CHARGE MODEL ────────────────────────────────
 //
@@ -969,7 +969,7 @@ async function getFramesForListing(listingId) {
   // silent bypass of the filter.
   const [stagedResult, externalResult] = await Promise.all([
     supabase("GET", "staged_images", null,
-      `?listing_id=eq.${listingId}&hidden=eq.false&select=id,mode,room_type,cloudinary_original_url,cloudinary_staged_url,created_at,is_hero_shot,parent_room_label,badge_type&order=created_at.asc`
+      `?listing_id=eq.${listingId}&hidden=eq.false&select=id,mode,room_type,cloudinary_original_url,cloudinary_staged_url,created_at,is_hero_shot,parent_room_label,badge_type,source_asset_id&order=created_at.asc`
     ),
     supabase("GET", "external_photos", null,
       `?listing_id=eq.${listingId}&select=id,image_url,room_type,source_label,created_at&order=created_at.asc`
@@ -2619,7 +2619,7 @@ exports.handler = async (event) => {
       // CHANGED (this session — real bug found via browser console:
       // "Unexpected token '<', <HE... is not valid JSON"). This used to
       // call generateAutoSelection() inline and await it here — a single
-      // Claude Vision call analyzing every photo in the listing (up to 20,
+      // Claude Vision call analyzing every photo in the listing (up to 30,
       // MAX_FRAMES) and reasoning through order/grouping/structure/motion
       // for each one is genuinely slow, and real-world testing (11 photos)
       // blew past Netlify's synchronous function timeout. Netlify itself

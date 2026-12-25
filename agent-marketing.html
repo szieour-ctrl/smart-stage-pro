@@ -295,6 +295,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
 .pj-note{font-size:0.82rem;color:#625e51;margin-top:14px;}
 @media(max-width:560px){.pj-tab{padding:8px;font-size:0.8rem;}.pj-bar,.pj-card{align-items:flex-start;flex-direction:column;}.pj-bar{gap:9px;}.pj-actions{align-self:flex-end;}.pj-card,.pj-series{padding:12px;}.pj-meta{font-size:0.78rem;}}
 </style>
+<link rel="stylesheet" href="/am-studio.css">
 </head>
 <body>
 <div class="banner">Smart Stage PRO Plus · Agent Marketing · <b>Private beta</b></div>
@@ -381,7 +382,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
     <section class="panel hidden" id="stepSetup">
       <div class="eyebrow">01 / Setup</div>
       <div class="panel-title">How long, and where will it play?</div>
-      <div class="panel-sub">One story. Each scene gets one wide 16:9 image, and the vertical 9:16 version is cropped from the best part of that same image, so you get both formats without paying twice.</div>
+      <div class="panel-sub">One story. Each scene gets its own image for every format you order: the 16:9 image is composed wide and the 9:16 image is composed for a vertical screen. You review and approve each one.</div>
       <div id="tplWrap" class="hidden">
         <label class="lbl">Reel template</label>
         <div class="choices row" id="tplChoices"></div>
@@ -747,7 +748,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
           <div class="reel-cards-title">Picture on your opening and closing cards</div>
           <label class="reel-cards-row"><span>Opening card</span><select id="reelCardOpening"><option value="headshot">Headshot in a circle</option></select></label>
           <label class="reel-cards-row"><span>Closing card</span><select id="reelCardClosing"><option value="headshot">Headshot in a circle</option></select></label>
-          <div class="note" style="margin-top:6px">Seated at desk is the picture from your Appearance Sheet. My scene image is the Image of you you approved for that scene, filling the whole card. It appears once you approve an Image of you for the opening or closing scene, and it needs lip sync turned on. Each extra picture that speaks adds a HeyGen clip.</div>
+          <div class="note" style="margin-top:6px">Seated at desk is the picture from your Appearance Sheet. My scene image is the Image of you you approved for that scene, filling the whole card. It appears once you approve an Image of you for the opening or closing scene, and it needs lip sync turned on. Each extra picture that speaks adds a lip sync clip.</div>
         </div>
         <label class="reel-ok"><input type="checkbox" id="reelOk"> <span id="reelOkText">I confirm the market statistics and claims in this Reel are accurate and comply with applicable advertising requirements.</span></label>
         <div class="actions"><button class="btn gold" type="button" id="reelGo">Make my Reel</button><button class="btn ghost hidden" type="button" id="reelRetry">Retry</button><button class="btn ghost hidden" type="button" id="reelRerender">Re-render</button></div>
@@ -837,7 +838,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
     return { status: res.status, ok: res.ok, json: json };
   }
   function say(id, text, kind) { var el = $(id); el.textContent = text || ""; el.className = "msg" + (kind ? " " + kind : ""); }
-  function show(ids) { var tt = document.querySelector(".app-title"); if (tt) tt.innerHTML = ids.indexOf("stepProjects") >= 0 ? "Agent <em>Marketing</em> · My Projects" : "Agent <em>Marketing</em> · Local Market Insider"; ["stepProjects", "stepSetup", "stepSeries", "stepResearch", "stepScript", "stepBoard", "stepImages"].forEach(function (s) { $(s).classList.toggle("hidden", ids.indexOf(s) < 0); }); var st = document.querySelector(".stage"); if (st) st.classList.toggle("wide", ids.indexOf("stepResearch") >= 0); }
+  function show(ids) { var tt = document.querySelector(".app-title"); if (tt) tt.innerHTML = ids.indexOf("stepProjects") >= 0 ? "Agent <em>Marketing</em> · My Projects" : "Agent <em>Marketing</em> · Local Market Insider"; ["stepProjects", "stepSetup", "stepSeries", "stepResearch", "stepScript", "stepBoard", "stepImages"].forEach(function (s) { $(s).classList.toggle("hidden", ids.indexOf(s) < 0); }); var st = document.querySelector(".stage"); if (st) st.classList.toggle("wide", ids.indexOf("stepResearch") >= 0); if (window.amWorkspace) window.amWorkspace.shown(ids); }
 
   // ── Progress pills ──
   function stage(pp) {
@@ -1042,7 +1043,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
       document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !$("resNext").classList.contains("hidden")) closeCta(); });
     }
     closeCta();
-    try { await researchUI.start(state.project.id, state.project.selectedTopic || null); }
+    try { await researchUI.start(state.project.id, state.project.selectedTopic || null); if (window.amWorkspace) window.amWorkspace.researchShown(state.project); }
     catch (e) { say("startMsg", e.message, "err"); }
   }
 
@@ -1396,7 +1397,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
       var dirRows = (dr.objective ? "<dt>Visual goal</dt><dd>" + esc(dr.objective) + "</dd>" : "") + (dr.direction ? "<dt>Camera and light</dt><dd>" + esc(dr.direction) + "</dd>" : "") + (dr.contrast ? "<dt>Different from the last scene</dt><dd>" + esc(dr.contrast) + "</dd>" : "");
       return '<div class="scene"><h4>Scene ' + (i + 1) + ' · ' + esc(String(s.role || "").replace(/_/g, " ")) + ' <span class="pill ' + (real || vs === "AGENT_PROFILE" ? "real" : "concept") + '">' + label + '</span><span class="pill">about ' + esc(s.provisionalSeconds) + 's</span></h4>' +
         '<div class="q">“' + esc(s.narrationExcerpt) + '”</div><dl>' + rows + dirRows +
-        (fr["9x16"] ? "<dt>Vertical crop</dt><dd>" + esc(fr["9x16"]) + "</dd>" : "") + (fr["16x9"] ? "<dt>Wide frame</dt><dd>" + esc(fr["16x9"]) + "</dd>" : "") + testRows(s) + "</dl>" + repeatNote(i) + (real ? '<div class="pick" id="pick' + i + '"></div>' : "") + "</div>";
+        (fr["9x16"] ? "<dt>Vertical composition</dt><dd>" + esc(fr["9x16"]) + "</dd>" : "") + (fr["16x9"] ? "<dt>Wide frame</dt><dd>" + esc(fr["16x9"]) + "</dd>" : "") + testRows(s) + "</dl>" + repeatNote(i) + (real ? '<div class="pick" id="pick' + i + '"></div>' : "") + "</div>";
     }).join("") || '<div class="hint">' + (state.boardBuilding ? "Building your scene plan… this takes a minute or two." : "No scene plan yet.") + '</div>';
     $("toImagesBtn").disabled = !!state.boardBuilding;
     renderOverlays();
@@ -1611,14 +1612,18 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
     if (a === "remove") { $("photoView").classList.add("hidden"); var c = document.querySelector('#ipick' + i + " [data-clear], #pick" + i + " [data-clear]"); if (c) c.click(); }
   }
   function slotOf(si, f) { return im.slots.filter(function (x) { return x.sceneIndex === si && x.format === f; })[0]; }
+  // Vertical recomposition (the redesigned screens): the 9:16 image of a both-formats project is composed from the approved 16:9 image.
+  function recomposeOn() { return document.body.classList.contains("uxa") && ["9x16", "16x9"].every(function (f) { return ((state.project && state.project.formats) || []).indexOf(f) >= 0; }); }
+  function wideApproved(si) { var w = slotOf(si, "16x9"); return w && w.approved ? w.approved : null; }
   function slotState(s, src) {
     var kind = KIND_OF[src], both = (state.project.formats || []).length > 1, L = s.latest, A = s.approved;
     var generating = !!(L && L.state === "generating");
     var draft = L && L.status === "proposed" && L.state === "done" ? L : null;
     var failed = L && L.state === "error" ? L : null;
-    var portraitApproved = false, portraitOk = true; // one wide image per scene: nothing has to be approved first
+    // With recomposition a first 9:16 image waits for the approved 16:9 image. An image that already exists can always be opened, revised and kept.
+    var portraitApproved = false, needsWide = recomposeOn() && s.format === "9x16" && !!kind && !draft && !A && !wideApproved(s.sceneIndex), portraitOk = !needsWide;
     var needDesc = false; // Create writes a description itself when the scene has no prompt of its own
-    return { kind: kind, generating: generating, draft: draft, failed: failed, A: A, shown: draft || A, portraitOk: portraitOk, needDesc: needDesc,
+    return { needsWide: needsWide, kind: kind, generating: generating, draft: draft, failed: failed, A: A, shown: draft || A, portraitOk: portraitOk, needDesc: needDesc,
       blocked: !portraitOk || (s.capReached && !generating) || needDesc, charged: s.nextCredits > 0 };
   }
   function kindLabel(v) { return v && v.kind === "agent_scene" ? "Image of you" : (v && v.kind === "concept" ? "Concept image" : ""); }
@@ -1637,7 +1642,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
   // Slot card: a thumbnail (or compact status while the image is being made). Click it to open the full-size window.
   function slotView(s, src) {
     var k = slotKey(s), st = slotState(s, src), shown = st.shown, both = (state.project.formats || []).length > 1;
-    var html = '<div class="slot"><h5><span>' + fmtName(s.format) + (kindLabel(shown) ? " · " + kindLabel(shown) : "") + "</span>" +
+    var html = '<div class="slot" data-format="' + s.format + '"><h5><span>' + fmtName(s.format) + (kindLabel(shown) ? " · " + kindLabel(shown) : "") + "</span>" +
       (st.generating ? '<span class="pill">Creating…</span>' : (st.draft ? '<span class="pill concept">Complete</span>' : (st.A ? '<span class="pill ok">Approved</span>' : ""))) + "</h5>";
     var open = ' data-open="1" data-scene="' + s.sceneIndex + '" data-format="' + s.format + '"';
     var starting = !!im.busy[k] && !st.generating;
@@ -1655,6 +1660,9 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
       else if (st.A) row += '<button type="button" class="btn sm ghost"' + open + ">Revise…</button>" + dlLink(shown, "btn sm ghost") + actBtn("keep", im.kept[st.A.id] ? "Saved ✓" : "Save to My Marketing Photos", "ghost", s, ' data-asset="' + esc(st.A.id) + '"' + (im.kept[st.A.id] ? " disabled" : ""));
       else row += actBtn("generate", st.charged ? "Create image (" + plural(s.nextCredits) + ")" : "Create image", "gold", s, st.blocked ? " disabled" : "") + '<button type="button" class="btn sm ghost"' + open + ">Add a note…</button>";
       html += '<div class="row">' + row + "</div>";
+      if (st.needsWide) html += '<div class="smsg">Approve the 16:9 image first. The vertical image is composed from it.</div>';
+      var wideNow = recomposeOn() && s.format === "9x16" ? wideApproved(s.sceneIndex) : null;
+      if (wideNow && shown && shown.recomposedFrom && shown.recomposedFrom !== wideNow.id) html += '<div class="smsg">This vertical image was composed from an earlier 16:9 image. Keep it, or re-create it to match.</div>';
       if (st.failed && !st.draft) html += '<div class="smsg err">The last try did not finish' + (st.failed.error ? " (" + esc(st.failed.error) + ")" : "") + ". It was not counted or charged.</div>";
       if (s.capReached) html += '<div class="smsg err">This project has reached its limit of ' + im.cap + " generated images.</div>";
     }
@@ -1686,7 +1694,8 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
   }
   function sceneBlock(idx, slots) {
     var sc = sceneAt(idx), src = activeSrc(idx);
-    var sorted = slots.slice().sort(function (a, b) { return a.format === "9x16" ? -1 : (b.format === "9x16" ? 1 : 0); });
+    var tallLast = recomposeOn() ? -1 : 1; // the 16:9 image is approved first when the vertical one is composed from it
+    var sorted = slots.slice().sort(function (a, b) { return a.format === "9x16" ? -tallLast : (b.format === "9x16" ? tallLast : 0); });
     var h = '<div class="img-scene" id="imgscene' + idx + '"><h4>Scene ' + (idx + 1) + " · " + esc(String(sc.role || "").replace(/_/g, " ")) + ' <span class="pill">Planned: ' + esc(PLANNED_NAME[sc.visualSource] || "a scene") + "</span></h4>" +
       '<div class="q" style="font-style:italic;color:#4a423a;font-size:0.88rem;margin:4px 0 2px">“' + esc(sc.narrationExcerpt) + "”</div>" +
       wordLine(idx, sc) +
@@ -1885,7 +1894,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
     try {
       var cardsPick = chosenCards();
       if ((cardsPick.opening === "scene" || cardsPick.closing === "scene") && !$("reelLip").checked) { reelBusyUi(false); return say("reelMsg", "My scene image is animated with lip sync. Turn lip sync on, or choose another picture for that card.", "err"); }
-      var r = await rapi("POST", "", { projectId: state.project.id, formats: formats, advertisingConfirmed: true, lipSync: !!$("reelLip").checked, cards: cardsPick, opening: { place: $("reelPlace").value, label: $("reelLabel").value, headline: $("reelHeadline").value } });
+      var r = await rapi("POST", "", { projectId: state.project.id, formats: formats, advertisingConfirmed: true, lipSync: !!$("reelLip").checked, cards: cardsPick, recompose: recomposeOn() || undefined, opening: { place: $("reelPlace").value, label: $("reelLabel").value, headline: $("reelHeadline").value } });
       if (r.status === 409 && r.json.jobId) { reel.job = r.json.jobId; say("reelMsg", "A Reel is already being made for this project; following it …"); return pollReel(); }
       if (!r.ok) { reelBusyUi(false); return say("reelMsg", r.json.error || "Could not start your Reel.", "err"); }
       reel.job = r.json.jobId;
@@ -1919,7 +1928,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
     var s = slotOf(m.scene, m.format); if (!s) return closeModal();
     var src = activeSrc(m.scene), st = slotState(s, src), k = slotKey(s), sc = sceneAt(m.scene), d = descFor(m.scene, src, m.format), working = !!im.working[m.scene];
     $("imgmTitle").textContent = "Scene " + (m.scene + 1) + " · " + fmtName(s.format) + " · " + (src === "agent" ? "Image of you" : "Concept image");
-    $("imgmSub").textContent = briefFor(sc) + (st.shown ? "" : " (No image yet. Add an optional note, or just create it.)");
+    $("imgmSub").textContent = briefFor(sc) + (st.needsWide ? " (Approve the 16:9 image first. The vertical image is composed from it.)" : st.shown ? "" : " (No image yet. Add an optional note, or just create it.)");
     var wrap = $("imgmWrap");
     var want = st.generating ? "g" : (st.shown && st.shown.url ? "i:" + st.shown.url : "n");
     if (wrap.getAttribute("data-w") !== want) {
@@ -1971,8 +1980,8 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
     if (!im.lipOn || !v) { box.innerHTML = ""; return; }
     var t = im.lip[v.id] || {}, h = "", sc = im.modal ? sceneAt(im.modal.scene) : null;
     var line = t.line != null ? t.line : String((sc && sc.narrationExcerpt) || "").replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ").trim().split(" ").slice(0, 20).join(" ");
-    h += '<div class="confirm" style="background:#f3efe8"><b>Try lip sync on this image</b><br>Sends this picture to HeyGen with a short line, spoken in your Reel\'s voice, so you can see how it moves before making a Reel. Each try uses one HeyGen clip.';
-    if (t.status === "pending") h += '<br><span class="spinner"></span> HeyGen is making your clip. This usually takes a few minutes. You can close this window and come back.';
+    h += '<div class="confirm" style="background:#f3efe8"><b>Try lip sync on this image</b><br>Sends this picture to our lip sync provider with a short line, spoken in your Reel\'s voice, so you can see how it moves before making a Reel. Each try uses one lip sync clip.';
+    if (t.status === "pending") h += '<br><span class="spinner"></span> Your clip is being made. This usually takes a few minutes. You can close this window and come back.';
     else {
       h += '<textarea id="imgmLipLine" maxlength="200" rows="2" style="width:100%;margin-top:6px">' + esc(line) + '</textarea>';
       h += '<br><button type="button" class="btn sm ghost" data-lip="start">' + (t.status ? "Try again" : "Try lip sync") + "</button>";
@@ -2029,7 +2038,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
     im.busy[k] = true; delete im.confirming[k]; setSlotMsg(k, "Sending…"); repaint();
     try {
       var et = (im.edit[sceneIndex] && im.edit[sceneIndex].kind === kind) ? String(im.edit[sceneIndex].text || "").trim() : "";
-      if (!d && !et && !(im.note[sceneIndex] || "").trim() && sl && sl.plannedKind !== kind && !slotState(sl, src).portraitApproved) {
+      if (!d && !et && !(im.note[sceneIndex] || "").trim() && sl && sl.plannedKind !== kind && !slotState(sl, src).portraitApproved && !(recomposeOn() && format === "9x16" && wideApproved(sceneIndex))) {
         // Scene has no image prompt of its own (re-used or brand-card scene): write one from the narration, scrubbed, then create.
         setSlotMsg(k, "Writing the image description…"); repaint();
         var er = await api("POST", "", { action: "elaborate", projectId: state.project.id, sceneIndex: sceneIndex, kind: kind, note: "", format: format }, IMG);
@@ -2039,6 +2048,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
       if (!d && !et && (im.note[sceneIndex] || "").trim()) { setSlotMsg("n" + sceneIndex, "Click Elaborate with AI first, so your note is checked before anything is created.", "err"); setSlotMsg(k, ""); return; }
       setSlotMsg(k, "Starting your image…"); repaint();
       var body = { action: "generate", projectId: state.project.id, sceneIndex: sceneIndex, format: format, kind: kind, confirmCharge: confirmCharge === true };
+      if (recomposeOn() && format === "9x16") body.recompose = true;
       if (kind === "agent_scene" && im.pose && im.pose[sceneIndex]) body.pose = im.pose[sceneIndex];   // a pose id, or "none"; unset = the planner's suggestion
       if (d) { body.description = d.description; body.note = d.note; if (d.revise) body.reviseAssetId = d.revise; }
       if (et) { body.description = et; body.note = d ? d.note : (im.note[sceneIndex] || "").trim(); }
@@ -2094,7 +2104,8 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
     if (also) { try { await applyToWide(also.si, also.note); } catch (e) { say("imagesMsg", e.message, "err"); } }
   }
   function startIfEmpty(si) {
-    var first = im.slots.filter(function (x) { return x.sceneIndex === si; }).sort(function (a, b) { return a.format === "9x16" ? -1 : (b.format === "9x16" ? 1 : 0); })[0];
+    var tallLast = recomposeOn() ? -1 : 1;
+    var first = im.slots.filter(function (x) { return x.sceneIndex === si; }).sort(function (a, b) { return a.format === "9x16" ? -tallLast : (b.format === "9x16" ? tallLast : 0); })[0];
     if (!first) return;
     var src = activeSrc(si), st = slotState(first, src), k = slotKey(first);
     if (st.shown || st.generating || st.blocked || im.busy[k]) return;
@@ -2329,6 +2340,7 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
     root.addEventListener("toggle", function (ev) { if (ev.target.classList && ev.target.classList.contains("pj-menu") && ev.target.open) pjCloseMenus(ev.target); }, true);
   }
   async function showProjects() {
+    if (window.amWorkspace && window.amWorkspace.on()) return window.amWorkspace.projects();
     pjWire();
     var r = await api("GET", "");
     var all = (r.ok && r.json.projects) || [];
@@ -2663,8 +2675,12 @@ html{scroll-padding-bottom:calc(var(--rs-bar-h,96px) + 20px);}
     if (l.ok && l.json.projects && l.json.projects.length) return showProjects();
     go(1);
   }
+  // UX-001 Phase 5: what am-workspace.js may use. It draws the new screens; creating, saving, rendering and charging stay the functions above.
+  window.amPage = { api: api, state: state, setProject: setProject, go: go, stage: stage, show: show, createFollowup: createFollowup, tplSchema: tplSchema, pickedValue: pickedValue, renderSeries: renderSeries, serAnswers: function () { return Object.assign({}, serVals, serRead()); }, pjState: pjState, pjTitle: pjTitle, showPhotos: function () { $("myPhotosBtn").click(); }, showVoice: showVoice };
   init();
 })();
 </script>
+<script src="/am-workspace.js"></script>
+<script src="/am-studio.js"></script>
 </body>
 </html>

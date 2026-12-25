@@ -90,6 +90,9 @@ async function resolveScenes(listingId, slots, userId) {
     sources.push({ id: s.photoId, kind: hit.kind });
     if (hit.kind === "external" || hit.kind === "inventory") {   // never altered: no overlay badge, no Room Reveal
       scenes.push({ imageUrl: hit.r.image_url, motion: s.motion || "auto", badgeType: "none", roomLabel: label });
+    } else if (s.use === "original" && !hit.r.is_hero_shot && /^https?:\/\//.test(hit.r.cloudinary_original_url || "")) {
+      // the subscriber chose this pair's Original on its own: the unaltered photo, so no badge and no Room Reveal
+      scenes.push({ imageUrl: hit.r.cloudinary_original_url, motion: s.motion || "auto", badgeType: "none", roomLabel: label });
     } else if (hit.r.clean_s3_key && hit.r.badge_type) {
       const url = await presignAny(hit.r.clean_s3_key, 12 * 3600);
       if (!url) throw new Error("Could not prepare a staged photo for rendering");

@@ -5,6 +5,8 @@
 //   GET  ?schema=1                          → intake schema for the page (no project needed)
 //   GET  ?id=<uuid>                         → one of the caller's projects
 //   GET                                     → the caller's latest projects
+//   GET  ?active=1                          → every unfinished project (My Projects, Dec 24, 2026)
+//   GET  ?reels=1&view=&q=&offset=          → one page of finished Reels (My Reels)
 //   POST { action: "create", template?, durationSec?, formats?, voice?, music? }
 //   POST { action: "save_intake", id, intake }          → validates + runs the content gate
 //   POST { action: "save_narrative", id, narrative }    → the agent's own edit of the script (Claude's plan is saved by the planner)
@@ -60,6 +62,7 @@ function reelTypeOf(row) {
   const sc = row && seriesLib.schemaFor(row.template);
   if (sc) return sc.label;   // series templates show their own name
   const t = row && row.selected_topic;
+  if (!t && row && row.intake && row.intake.content_kind === "local_events") return "Local Event";   // started from "New Local Event", no topic yet
   return t && typeof t === "object" && (t.kind === "local_events" || (t.event && typeof t.event === "object")) ? "Local Event" : "Local Market Update";
 }
 
@@ -106,6 +109,84 @@ function gateSummary(result) {
   return { ok: result.ok, version: result.version, blocks: result.blocks, warnings: result.warnings, agentSuppliedClaims: result.agentSuppliedClaims, sourcedFacts: result.sourcedFacts || [] };
 }
 
+// ── My Projects and My Reels (UX-001 Phase 5) ─────────────────────────────────────────────────────────────────
+const reelsLib = require("./lib/agent-marketing-reels-lib");
+const CARD_COLS = encodeURIComponent("id,template,status,hidden_at,created_at,updated_at,duration_sec,source_project_id,series_root_project_id,title:intake->>publicTitle,market:intake->>market,angle:intake->>angle,audience:intake->>audience,recap:intake->series_recap,contentKind:intake->>content_kind,topicKind:selected_topic->>kind,topicEvent:selected_topic->event,topicQuestion:selected_topic->>question,reportOutdated:selected_topic->reportOutdated");
+const labelFor = (t) => (seriesLib.schemaFor(t) || {}).label || "Local Market Insider";
+
+// Every row of a query, a thousand at a time, so an old finished Reel is never cut off by a list limit.
+async function everyRow(table, query) {
+  const all = [];
+  for (let offset = 0; offset < 20000; offset += 1000) {
+    const r = await supabase("GET", table, null, `${query}&limit=1000&offset=${offset}`);
+    if (r.status >= 300 || !Array.isArray(r.data)) throw new Error(`could not read ${table}`);
+    all.push(...r.data);
+    if (r.data.length < 1000) break;
+  }
+  return all;
+}
+const loadCards = (userId) => everyRow("agent_marketing_projects", `?user_id=eq.${userId}&select=${CARD_COLS}&order=created_at.desc,id.asc`);
+const loadJobs = (userId) => everyRow("agent_marketing_jobs", `?user_id=eq.${userId}&select=id,project_id,status,formats,result,created_at,updated_at&order=created_at.desc,id.asc`);
+
+function storage() {
+  const { S3Client, HeadObjectCommand, GetObjectCommand } = require("@aws-sdk/client-s3");
+  const { getSignedUrl } = require("@aws-sdk/s3-request-presigner");
+  const s3 = new S3Client({ region: process.env.S3_REGION, credentials: { accessKeyId: process.env.S3_ACCESS_KEY_ID, secretAccessKey: process.env.S3_SECRET_ACCESS_KEY } });
+  return {
+    head: (Key) => s3.send(new HeadObjectCommand({ Bucket: process.env.S3_BUCKET_NAME, Key })),
+    sign: (Key) => getSignedUrl(s3, new GetObjectCommand({ Bucket: process.env.S3_BUCKET_NAME, Key }), { expiresIn: 3600 }),
+  };
+}
+
+async function reelLibrary(userId, qs, store = storage()) {
+  const [cards, jobs] = await Promise.all([loadCards(userId), loadJobs(userId)]);
+  const done = reelsLib.finishedJobs(jobs), state = require("./lib/agent-marketing-projects-list-lib").reelStates(jobs);
+  const rows = cards.map((c) => ({ ...c, latestDone: state[c.id] === "done" }));
+  const out = reelsLib.page(reelsLib.entries(rows, done, cards, labelFor), qs);
+  // Only the page on screen is checked against storage and given thumbnails.
+  const shown = out.entries.flatMap(reelsLib.itemsOf);
+  const assets = [];
+  for (let i = 0; i < shown.length; i += 40) {
+    const a = await supabase("GET", "agent_marketing_assets", null, `?user_id=eq.${userId}&project_id=in.(${shown.slice(i, i + 40).map((x) => x.id).join(",")})&status=eq.approved&asset_key=not.is.null&select=project_id,asset_key,scene_index&order=scene_index.asc&limit=1000`);
+    if (Array.isArray(a.data)) assets.push(...a.data);
+  }
+  await Promise.all(shown.map(async (item) => {
+    item.available = await reelsLib.available(item, store.head);
+    const thumb = assets.find((a) => a.project_id === item.id);
+    item.thumbUrl = null;
+    if (thumb) { try { item.thumbUrl = await store.sign(thumb.asset_key); } catch (e) { /* the card shows a placeholder */ } }
+    delete item.keys;
+  }));
+  return out;
+}
+
+async function activeProjects(userId) {
+  const listLib = require("./lib/agent-marketing-projects-list-lib");
+  const [cards, jobs] = await Promise.all([loadCards(userId), loadJobs(userId)]);
+  const reel = listLib.reelStates(jobs), done = reelsLib.finishedJobs(jobs);
+  const fam = listLib.familyInfo(cards, reel);
+  // A project with a finished Reel lives in My Reels; it comes back here only while a newer render is running or has failed.
+  const open = cards.filter((c) => !done[c.id] || reel[c.id] !== "done");
+  return {
+    projects: open.map((c) => {
+      const intake = {};
+      if (c.market) intake.market = c.market;
+      if (c.angle) intake.angle = c.angle;
+      if (c.audience) intake.audience = c.audience;
+      if (c.recap) intake.series_recap = c.recap;
+      const row = { ...c, intake };
+      return {
+        id: c.id, template: c.template, status: c.status, durationSec: c.duration_sec, title: c.title || null, hidden: !!c.hidden_at, createdAt: c.created_at, updatedAt: c.updated_at,
+        sourceProjectId: c.source_project_id || null, seriesRootProjectId: c.series_root_project_id || null, intake, category: reelsLib.categoryOf(c),
+        reelType: c.template === "local_market_insider" ? (reelsLib.categoryOf(c) === "events" ? "Local Event" : "Local Market Update") : labelFor(c.template),
+        selectedTopic: c.topicQuestion ? { question: c.topicQuestion, ...(c.reportOutdated ? { reportOutdated: true } : {}) } : null,
+        ...listLib.decorate(row, fam, reel[c.id]),
+      };
+    }),
+  };
+}
+exports._library = { reelLibrary, activeProjects };
+
 exports.handler = async (event) => {
   if (event.httpMethod === "OPTIONS") return { statusCode: 204, headers: { ...headers, "Access-Control-Allow-Headers": "Content-Type, Authorization", "Access-Control-Allow-Methods": "GET, POST, OPTIONS" }, body: "" };
   const auth = await requireUser(event);
@@ -130,6 +211,8 @@ exports.handler = async (event) => {
         const o = await loadOwned(qs.id, userId);
         return o.error || reply(200, { project: forClient(o.row) });
       }
+      if (qs.reels) return reply(200, await reelLibrary(userId, qs));
+      if (qs.active) return reply(200, await activeProjects(userId));
       const LIST_LIMIT = 60;
       const r = await supabase("GET", "agent_marketing_projects", null, `?user_id=eq.${userId}&select=${PUBLIC_COLS}&order=created_at.desc&limit=${LIST_LIMIT}`);
       const rows = Array.isArray(r.data) ? r.data : [];
@@ -168,7 +251,9 @@ exports.handler = async (event) => {
     if (action === "create") {
       const v = am.validateCreate(b, { customVoice: await hasOwnVoice(userId) });
       if (v.error) return reply(400, { error: v.error });
-      const g = gate.evaluate({ template: v.row.template, payload: b });
+      // Which entry point started a researched piece, so a draft with no topic yet is listed under Local Events (save_intake replaces it later).
+      if (v.row.template === "local_market_insider" && b.contentKind === "local_events") v.row.intake = { ...(v.row.intake || {}), content_kind: "local_events" };
+      const g = gate.evaluate({ template: v.row.template, payload: { ...b, contentKind: undefined } });
       if (!g.ok) return reply(422, { error: gate.explain(g), gate: gateSummary(g) });
       const ins = await supabase("POST", "agent_marketing_projects", { ...v.row, user_id: userId });
       const row = Array.isArray(ins.data) ? ins.data[0] : null;

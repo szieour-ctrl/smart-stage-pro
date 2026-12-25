@@ -189,6 +189,15 @@ async function prepareImages(job, project, narrative, brand, formats, profile) {
     todo.push({ slot, n, f });
   }
   if (todo.some((t) => !t.plate) && !process.env.OPENAI_API_KEY) throw new Error("Image generation is not configured.");
+  // Vertical recomposition applies to a newly generated 9:16 image when the project has both formats and there is a 16:9 image to compose from.
+  const recompose = !!(job.assets && job.assets.recompose);
+  const wideFor = (scene) => {
+    const approved = existing.find((r) => r.scene_index === scene && r.generation.format === "16x9");
+    if (approved) return approved.asset_key;
+    const made = images[`${scene}_16x9`];
+    return made && made.key && made.source === "gpt_image_2" ? made.key : null;
+  };
+  const isRecompose = (t) => recompose && t.f === "9x16" && !t.own && !t.plate && (project.formats || []).includes("16x9");
   const usage = { ...(job.usage || {}) };
   let done = 0;
   const worker = async (t) => {
@@ -203,6 +212,20 @@ async function prepareImages(job, project, narrative, brand, formats, profile) {
       const [w, h] = t.f === "9x16" ? [1080, 1920] : [1920, 1080];
       const src = t.own.asset_key ? await objectBuffer(t.own.asset_key) : await fetchPhoto(t.own.original_url);
       buf = await sharp(src).rotate().resize(w, h, { fit: "cover", position: t.f === "9x16" ? sharp.strategy.attention : "centre" }).png().toBuffer(); source = "own_photo";
+    }
+    else if (isRecompose(t) && wideFor(t.n.scene)) {
+      // Vertical recomposition: composed from the 16:9 image of this scene (approved earlier, or made just before this one in this run).
+      const wide = wideFor(t.n.scene), kind = t.n.imageKind;
+      const mimeOf = (k) => (/\.jpe?g$/i.test(k) ? "image/jpeg" : /\.webp$/i.test(k) ? "image/webp" : "image/png");
+      let reference = { buffer: await objectBuffer(wide), mime: mimeOf(wide) };
+      if (kind === "agent_scene") {
+        const refKey = img.pickReferenceKey(profile);
+        if (!refKey) throw new Error("Add a headshot or full-body photo to your Marketing Profile first, so the image of you can be made.");
+        reference = { refs: [reference, { buffer: await objectBuffer(refKey), mime: mimeOf(refKey) }] };
+      }
+      const prompt = img.buildRecomposePrompt({ kind, scenePrompt: t.n.prompt, framing: t.n.framing && t.n.framing[t.f], people: img.peopleAllowedFor(project), facing: require("./lib/agent-marketing-series-lib").isSeriesTemplate(project.template) && img.isEdgeScene(narrative, t.n.scene) });
+      buf = await generateImage(prompt, img.tallSize(), reference);
+      source = "gpt_image_2"; usage.images_generated = (usage.images_generated || 0) + 1; usage.images_recomposed = (usage.images_recomposed || 0) + 1; usage.image_model = "gpt-image-2"; usage.image_quality = img.settings().quality;
     }
     else {
       let prompt = img.buildFormatPrompt({ kind: t.n.imageKind, scenePrompt: t.n.prompt, format: t.f, framing: t.n.framing && t.n.framing[t.f], people: img.peopleAllowedFor(project), facing: require("./lib/agent-marketing-series-lib").isSeriesTemplate(project.template) && img.isEdgeScene(narrative, t.n.scene) });
@@ -232,10 +255,11 @@ async function prepareImages(job, project, narrative, brand, formats, profile) {
     job.assets = { ...(job.assets || {}), images }; job.usage = usage;
     await patchJob(job.id, { assets: job.assets, usage, step: `Images ${done} of ${todo.length}` });
   };
-  // pictures first; plates built from them go last
-  const queue = todo.filter((t) => !t.plate), plates = todo.filter((t) => t.plate);
-  const runners = Array.from({ length: Math.min(3, queue.length) }, async () => { for (let t = queue.shift(); t; t = queue.shift()) await worker(t); });
-  await Promise.all(runners);
+  // pictures first, then the vertical recompositions that are built from the wide ones; plates built from pictures go last
+  const runAll = async (queue) => { const runners = Array.from({ length: Math.min(3, queue.length) }, async () => { for (let t = queue.shift(); t; t = queue.shift()) await worker(t); }); await Promise.all(runners); };
+  const plates = todo.filter((t) => t.plate);
+  await runAll(todo.filter((t) => !t.plate && !isRecompose(t)));
+  await runAll(todo.filter((t) => !t.plate && isRecompose(t)));
   for (const t of plates) await worker(t);
   // final selections, each format on its own: the images that will actually be used (generated this run or approved earlier)
   repeatGate(Object.entries(images).filter(([, v]) => v && v.key && (v.source === "gpt_image_2" || v.source === "existing_project_image")).map(([slot, v]) => { const [sc, f] = slot.split("_"); return { scene_index: Number(sc), format: f, asset_key: v.key }; }));

@@ -541,8 +541,10 @@ body{font-family:'DM Sans',sans-serif;background:var(--cream);color:var(--ink);m
 </div>
 
 <script src="/reel-intake.js"></script>
+<script src="/ssp-video.js"></script>
 <script src="/ssp-public-config.js"></script>
 <script src="/ssp-api-auth.js"></script>  <!-- keeps the sign-in renewed and sends it with function calls -->
+<link rel="stylesheet" href="/ssp-video.css">
 <script>
 // Real sample clips captured against 234 Bent Tree Ct during Playground/
 // verification testing this session — see Notion for the source doc. Two
@@ -852,7 +854,7 @@ const ROOM_ICONS = {
 };
 const UNTAGGED_ICON = "&#128247;"; // generic camera — shown until a room is picked
 
-const MAX_FRAMES = 20;
+let MAX_FRAMES = 20; // ssp-video.js raises this to 30 where the new video screens are on
 const KLING_IMAGE_COST_PER_FRAME = 5; // mirrors the same constant in video-job.js — every Kling frame once the monthly pool is exhausted
 const NARRATION_IMAGE_COST = 3; // mirrors NARRATION_IMAGE_COST in video-job.js
 
@@ -1197,6 +1199,41 @@ function setNarrationPreference(wantsNarration) {
   if (noBtn) noBtn.classList.toggle("kenburns", !wantsNarration);
 }
 
+// The AI's proposal for this set of photos: order, room grouping and a motion per photo. Callers decide which part to apply.
+async function requestAutoSelectPlan(narrationEnabled, hasExteriorEnhancement, btn, original) {
+  const dispatchRes = await fetch(`${API_BASE}?action=autoSelect`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      userId: REAL_USER_ID,
+      narrationEnabled,
+      hasExteriorEnhancement,
+      frames: frames.map(f => ({
+        frameId: String(f.id),
+        stagedImageUrl: f.realUrl,
+        beforeImageUrl: f.isBeforeAfter ? f.beforeUrl : undefined,
+        userProvidedRoomLabel: f.room ? (f.room === "Other" ? (f.roomOther || undefined) : f.room) : undefined,
+        // Exactly what this photo's AI Motion dropdown offers.
+        aiMotionOptions: eligiblePresetsFor(f, LTX_PRESETS).map(([key]) => key),
+        // NEW (Hero Shot B-Roll tagging) — the actual ground truth
+        // autoSelect.js's grouping rule keys off. userProvidedRoomLabel
+        // above is just a hint for Vision's ordinary judgment; these two
+        // are exact match fields for the deterministic merge (see
+        // autoSelect.js's applyHeroShotGrouping()).
+        isHeroShot: !!f.isHeroShot,
+        parentRoomLabel: f.isHeroShot ? (f.parentRoomLabel || undefined) : undefined,
+      })),
+    }),
+  });
+  const dispatchData = await dispatchRes.json();
+  if (!dispatchRes.ok || dispatchData.error) throw new Error(dispatchData.error || "Auto-select failed to start");
+  if (!dispatchData.jobId) throw new Error("Auto-select didn't return a jobId");
+
+  const plan = await pollAutoSelectJob(dispatchData.jobId, btn, original);
+  if (!Array.isArray(plan) || plan.length === 0) throw new Error("Auto-select returned no plan");
+  return plan;
+}
+
 let lastAutoSelectFrameSig = null; // signature of the frame set the last plan was actually generated from
 
 // Every camera-ready upload is saved to the listing as soon as it is hosted, so
@@ -1275,36 +1312,7 @@ async function runAutoSelectAndAdvance() {
   // Background Function, 15-minute ceiling). This polls check-autoSelect.js
   // for the result, same shape pollJobStatus() already uses for render jobs.
   try {
-    const dispatchRes = await fetch(`${API_BASE}?action=autoSelect`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        userId: REAL_USER_ID,
-        narrationEnabled,
-        hasExteriorEnhancement,
-        frames: frames.map(f => ({
-          frameId: String(f.id),
-          stagedImageUrl: f.realUrl,
-          beforeImageUrl: f.isBeforeAfter ? f.beforeUrl : undefined,
-          userProvidedRoomLabel: f.room ? (f.room === "Other" ? (f.roomOther || undefined) : f.room) : undefined,
-          // Exactly what this photo's AI Motion dropdown offers.
-          aiMotionOptions: eligiblePresetsFor(f, LTX_PRESETS).map(([key]) => key),
-          // NEW (Hero Shot B-Roll tagging) — the actual ground truth
-          // autoSelect.js's grouping rule keys off. userProvidedRoomLabel
-          // above is just a hint for Vision's ordinary judgment; these two
-          // are exact match fields for the deterministic merge (see
-          // autoSelect.js's applyHeroShotGrouping()).
-          isHeroShot: !!f.isHeroShot,
-          parentRoomLabel: f.isHeroShot ? (f.parentRoomLabel || undefined) : undefined,
-        })),
-      }),
-    });
-    const dispatchData = await dispatchRes.json();
-    if (!dispatchRes.ok || dispatchData.error) throw new Error(dispatchData.error || "Auto-select failed to start");
-    if (!dispatchData.jobId) throw new Error("Auto-select didn't return a jobId");
-
-    const plan = await pollAutoSelectJob(dispatchData.jobId, btn, original);
-    if (!Array.isArray(plan) || plan.length === 0) throw new Error("Auto-select returned no plan");
+    const plan = await requestAutoSelectPlan(narrationEnabled, hasExteriorEnhancement, btn, original);
     applyAutoSelectionPlanClient(plan);
     enforceBookendRuleClientSide();
     window._autoSelectFailed = false;
@@ -1328,7 +1336,7 @@ async function runAutoSelectAndAdvance() {
 // waiting longer than it has to for a job that usually finishes quickly.
 function pollAutoSelectJob(jobId, btn, btnOriginalText) {
   const startedAt = Date.now();
-  const MAX_WAIT_MS = 120000;
+  const MAX_WAIT_MS = 300000; // 30 photos take longer to analyse than 20
   return new Promise((resolve, reject) => {
     const tick = async () => {
       if (Date.now() - startedAt > MAX_WAIT_MS) {
@@ -1798,7 +1806,7 @@ function toggleGalleryItem(itemId) {
     gallerySelectedIds.delete(itemId);
     frames = frames.filter(f => f.galleryId !== itemId);
   } else {
-    if (frames.length >= MAX_FRAMES) { alert("20 photo max per video reached."); return; }
+    if (frames.length >= MAX_FRAMES) { alert(`${MAX_FRAMES} photo max per video reached.`); return; }
     gallerySelectedIds.add(itemId);
     const isStaged = item.source === "staged";
     const matchedRoom = matchToRoomType(item.roomType);
@@ -1868,10 +1876,10 @@ function handleFiles(fileList) {
   if (!files.length) { alert("No image files found in that selection."); return; }
 
   const room = frames.length;
-  if (room >= MAX_FRAMES) { alert("20 photo max per video reached."); return; }
+  if (room >= MAX_FRAMES) { alert(`${MAX_FRAMES} photo max per video reached.`); return; }
   const toAdd = files.slice(0, MAX_FRAMES - room);
   if (toAdd.length < files.length) {
-    alert(`Only added ${toAdd.length} of ${files.length} — that's the 20-photo cap for this video.`);
+    alert(`Only added ${toAdd.length} of ${files.length} — that's the ${MAX_FRAMES}-photo cap for this video.`);
   }
 
   toAdd.forEach(file => {
@@ -4442,7 +4450,7 @@ async function startReelRender() {
       body: JSON.stringify({
         listingId: REAL_LISTING_ID, projectId: REAL_PROJECT_ID, event: i.event, lengthSec: i.lengthSec, intake, advertisingConfirmed: true,
         musicStyle: document.getElementById("reelMusic").value,
-        plan: { slots: reelPlan.slots.map(s => ({ photoId: s.photoId, motion: s.motion || "auto", role: s.role, reveal: s.reveal || "none" })), highlights: reelPlan.highlights, supporting: reelPlan.supporting },
+        plan: { slots: reelPlan.slots.map(s => ({ photoId: s.photoId, motion: s.motion || "auto", role: s.role, reveal: s.reveal || "none", use: window.sspReelUse ? window.sspReelUse(s.photoId) : undefined })), highlights: reelPlan.highlights, supporting: reelPlan.supporting },
       }),
     });
     const data = await res.json();
@@ -4499,6 +4507,7 @@ if (narrationCostYesEl) narrationCostYesEl.textContent = `Free the first time, $
 setNarrationPreference(true);
 goToStep(1);
 resumePendingVideo();
+if (window.sspVideo) sspVideo.start(); // UX-001 Phase 4: new screens, only for accounts with the switch on
 if (urlParams.get("reels") === "1" && urlParams.get("start") === "reel") enterReelMode(); // UX-001: "Create Listing Reel"
 
 if (!REAL_LISTING_ID || !REAL_USER_ID) {

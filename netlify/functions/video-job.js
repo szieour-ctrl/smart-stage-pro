@@ -385,7 +385,19 @@ const BASE_VIDEO_COST = 1;
 // approximately 75-second video, per the locked spec. Enforced server-side
 // here, not just as a frontend UI limit, so a malformed or scripted request
 // can't bypass it and overload Railway.
-const MAX_FRAMES_PER_JOB = 30; // UX-001: Listing Video scenes (was 20)
+const STANDARD_MAX_FRAMES = 20;
+// UX-001: 30 scenes is limited to the demo account until a full 30-scene render is validated in production (Sam, Dec 25, 2026).
+const MAX_FRAMES_PER_JOB = 30;
+const EXPANDED_FRAMES_ACCOUNT = "demo@smartstagepro.com";
+// The account is read from Supabase Auth, never from the request. Anything unreadable gets the standard limit.
+async function frameLimit(userId) {
+  try {
+    const r = await require("./lib/hero-auth").getJson(`/auth/v1/admin/users/${encodeURIComponent(userId)}`);
+    const u = r.status === 200 && r.body;
+    if (u && u.email === EXPANDED_FRAMES_ACCOUNT && u.app_metadata && u.app_metadata.ux001 === true) return MAX_FRAMES_PER_JOB;
+  } catch (err) { console.error("frame limit check failed:", err.message); }
+  return STANDARD_MAX_FRAMES;
+}
 
 // ── IMAGE ECONOMY v2 — KLING CHARGE MODEL ────────────────────────────────
 //
@@ -1206,9 +1218,10 @@ async function createVideoJob({ listingId, projectId, userId, frames, formats, m
 
   // Reject oversized jobs before anything else touches Supabase, Railway,
   // or the Image balance — cheapest possible rejection point.
-  if (frames.length > MAX_FRAMES_PER_JOB) {
+  const maxFrames = frames.length > STANDARD_MAX_FRAMES ? await frameLimit(userId) : STANDARD_MAX_FRAMES;
+  if (frames.length > maxFrames) {
     throw new Error(
-      `Too many frames: ${frames.length} requested, ${MAX_FRAMES_PER_JOB} max per video.`
+      `Too many frames: ${frames.length} requested, ${maxFrames} max per video.`
     );
   }
 
@@ -1692,9 +1705,10 @@ async function regenerateVideoJob({ jobId, userId, frames, formats, musicStyle, 
   if (!frames || frames.length === 0) throw new Error("No frames provided");
   frames = stripRevealIneligible(heroKenBurnsOnly(frames)); // Hero Shots are Ken Burns only; neither Hero Shots nor AI Recomposed photos use Room Reveal
 
-  if (frames.length > MAX_FRAMES_PER_JOB) {
+  const maxFrames = frames.length > STANDARD_MAX_FRAMES ? await frameLimit(userId) : STANDARD_MAX_FRAMES;
+  if (frames.length > maxFrames) {
     throw new Error(
-      `Too many frames: ${frames.length} requested, ${MAX_FRAMES_PER_JOB} max per video.`
+      `Too many frames: ${frames.length} requested, ${maxFrames} max per video.`
     );
   }
 
@@ -2843,3 +2857,6 @@ exports.handler = require("./lib/guard").protect(exports.handler, {
 });
 
 exports._getCleanCopyInfo = getCleanCopyInfo;   // for tests
+exports._frameLimit = frameLimit;
+exports._createVideoJob = createVideoJob;
+exports._regenerateVideoJob = regenerateVideoJob;

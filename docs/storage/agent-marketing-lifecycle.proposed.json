@@ -1,0 +1,18 @@
+{
+  "Rules": [
+    { "ID": " expire-scratch-files", "Status": "Enabled", "Filter": { "Prefix": "smart-stage-scratch/" }, "Expiration": { "Days": 2 } },
+    { "ID": "ssp-prospects-90-day-expiry", "Status": "Enabled", "Filter": { "Prefix": "ssp-prospects/" }, "Expiration": { "Days": 90 } },
+    { "ID": "am-superseded-drafts-7d", "Status": "Enabled",
+      "Filter": { "And": { "Prefix": "smart-stage-reel-drafts/agent-marketing/", "Tags": [ { "Key": "ssp-retention", "Value": "superseded" } ] } },
+      "Expiration": { "Days": 7 } },
+    { "ID": "am-drafts-old-versions-7d", "Status": "Enabled",
+      "Filter": { "Prefix": "smart-stage-reel-drafts/agent-marketing/" },
+      "NoncurrentVersionExpiration": { "NoncurrentDays": 7 },
+      "Expiration": { "ExpiredObjectDeleteMarker": true },
+      "AbortIncompleteMultipartUpload": { "DaysAfterInitiation": 7 } },
+    { "ID": "am-finals-old-versions-7d", "Status": "Enabled",
+      "Filter": { "Prefix": "smart-stage-reel-finals/agent-marketing/" },
+      "NoncurrentVersionExpiration": { "NoncurrentDays": 7 },
+      "AbortIncompleteMultipartUpload": { "DaysAfterInitiation": 7 } }
+  ]
+}

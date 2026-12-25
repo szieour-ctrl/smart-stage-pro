@@ -73,7 +73,7 @@ async function start({ asset, assets, scene, custom, deps }) {
   let videoId;
   try {
     ({ videoId } = await deps.heygen.create({ imageUrl: await deps.presign(asset.asset_key), audioUrl: await deps.presign(audioKey), aspect, title: `lip sync try ${id}`.slice(0, 80), idempotencyKey: `lipsync-test-${id}` }));
-  } catch (e) { return { error: { status: 502, message: String(e && e.message || "HeyGen could not start this clip.").slice(0, 200) } }; }
+  } catch (e) { return { error: { status: 502, message: String(e && e.message || "The lip sync service could not start this clip.").slice(0, 200) } }; }
 
   const rec = { id, status: "pending", line, aspect, face, videoId, audioKey, at: deps.now() };
   await deps.save([...tests, rec]);
@@ -88,10 +88,10 @@ async function status({ asset, testId, deps }) {
   const save = async (next) => { const all = tests.map((t) => (t.id === testId ? next : t)); await deps.save(all); return next; };
   if (rec.status === "done" && rec.clipKey) return { test: publicTest(rec, await deps.presign(rec.clipKey)) };
   if (rec.status === "failed") return { test: publicTest(rec) };
-  if (deps.now() - rec.at > MAX_WAIT_MS) return { test: publicTest(await save({ ...rec, status: "failed", error: "HeyGen took too long. This try was not completed." })) };
+  if (deps.now() - rec.at > MAX_WAIT_MS) return { test: publicTest(await save({ ...rec, status: "failed", error: "The lip sync service took too long. This try was not completed." })) };
   let g;
   try { g = await deps.heygen.get(rec.videoId); } catch (e) { return { test: publicTest(rec) }; }   // a hiccup: ask again on the next check
-  if (g.status === "failed") return { test: publicTest(await save({ ...rec, status: "failed", error: String(g.failure || "HeyGen could not make this clip.").slice(0, 200) })) };
+  if (g.status === "failed") return { test: publicTest(await save({ ...rec, status: "failed", error: String(g.failure || "The lip sync service could not make this clip.").slice(0, 200) })) };
   if (g.status === "completed" && g.videoUrl) {
     const clipKey = deps.keys.clip(rec.id);
     await deps.put(clipKey, await deps.heygen.download(g.videoUrl), "video/mp4");

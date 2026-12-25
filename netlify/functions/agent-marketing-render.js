@@ -18,6 +18,7 @@ const { requireUser } = require("./lib/reel-auth-lib");
 
 const headers = { "Access-Control-Allow-Origin": "*", "Content-Type": "application/json", "Cache-Control": "no-store" };
 const reply = (statusCode, obj) => ({ statusCode, headers, body: JSON.stringify(obj) });
+const finals = require("./lib/agent-marketing-finals-lib");   // Dec 24, 2026: completed Reels are kept in a permanent private area
 const DRAFT_PREFIX = "smart-stage-reel-drafts/";
 const s3 = new S3Client({ region: process.env.S3_REGION, credentials: { accessKeyId: process.env.S3_ACCESS_KEY_ID, secretAccessKey: process.env.S3_SECRET_ACCESS_KEY } });
 const chargeRefused = (c) => c.status === 402
@@ -30,9 +31,9 @@ async function settle(job, userId) {
     else if (job.status === "done") await charges.delivered(job.id);
   } catch (e) { console.error("agent-marketing settle failed:", e.message); }
 }
-async function presignDraft(key, secs) {
-  if (!key || !String(key).startsWith(DRAFT_PREFIX)) return null;
-  try { return await getSignedUrl(s3, new GetObjectCommand({ Bucket: process.env.S3_BUCKET_NAME, Key: key }), { expiresIn: secs }); } catch (e) { console.error("agent-marketing presign failed:", e.message); return null; }
+async function presignDraft(key, secs, download) {
+  if (!key || !(String(key).startsWith(DRAFT_PREFIX) || finals.isFinal(key))) return null;
+  try { return await getSignedUrl(s3, new GetObjectCommand({ Bucket: process.env.S3_BUCKET_NAME, Key: key, ...(download ? { ResponseContentDisposition: "attachment" } : {}) }), { expiresIn: secs }); } catch (e) { console.error("agent-marketing presign failed:", e.message); return null; }
 }
 function railwayGet(pathname) {
   return new Promise((resolve, reject) => {
@@ -99,9 +100,13 @@ exports.handler = async (event) => {
         else if (r.json) job.step = r.json.step || job.step;
       }
       await settle(job, userId);
+      // Kept on the first look at a finished Reel; later looks find it recorded and copy nothing. The scheduled job covers closed pages.
+      if (job.status === "done" && job.result && !job.result.preservedAt) {
+        try { await finals.preserve(job, { store: finals.s3Store(), db: supabase }); } catch (e) { console.error("agent-marketing preserve (status) failed:", e.message); }
+      }
       const out = { jobId: job.id, status: job.status, step: job.step, error: job.error || null, formats: job.formats, usage: job.usage || {}, validation: job.validation ? { ok: job.validation.ok, warnings: job.validation.warnings } : null };
       if (job.status === "done" && job.result) {
-        out.videos = {}; for (const [f, k] of Object.entries(job.result.keys || {})) out.videos[f] = await presignDraft(k, 3600);
+        out.videos = {}; for (const [f, k] of Object.entries(finals.keysFor(job))) out.videos[f] = await presignDraft(k, 3600, !!(event.queryStringParameters || {}).download);
         out.checks = job.result.checks; out.warnings = job.result.warnings; out.durationSec = job.result.durationSec;
       }
       return reply(200, out);
@@ -162,7 +167,7 @@ exports.handler = async (event) => {
   const ins = await supabase("POST", "agent_marketing_jobs", { id: jobId, project_id: project.id, user_id: userId, formats, status: "queued", step: "Queued", ...(() => {
     // Nov 29, 2026 (Sam): per card, the headshot circle (default) or the seated-at-desk picture. Anything else is ignored.
     const cards = sceneCard.cleanCards(b.cards);
-    const assets = { ...(b.lipSync === true ? { lipsync: { requested: true } } : {}), ...(Object.keys(cards).length ? { cards } : {}) };
+    const assets = { ...(b.recompose === true ? { recompose: true } : {}), ...(b.lipSync === true ? { lipsync: { requested: true } } : {}), ...(Object.keys(cards).length ? { cards } : {}) };
     const opening = require("./lib/agent-marketing-director-lib").cleanOpening(b.opening);
     if (Object.keys(opening).length) assets.opening = opening;
     return Object.keys(assets).length ? { assets } : {};

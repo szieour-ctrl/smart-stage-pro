@@ -218,7 +218,7 @@ Brokerage: $75 per 100 staged images
 Overage packs are available immediately. They do NOT roll over — expire end of current billing period.
 
 ## AI Motion Pool — Monthly Allotment (Smart Stage PRO Plus)
-Each subscription includes a monthly AI Motion allowance for premium AI Motion video frames: Solo 10 frames, Team 24, Brokerage 80 (team and brokerage allowances are shared). Each frame beyond it costs 5 images.
+Each subscription includes a monthly AI Motion allowance for premium AI Motion video frames: Solo 10 frames, Team 24, Brokerage 80 (team and brokerage allowances are shared). Each frame beyond it costs 5 images, except the short speed-ramp AI Motion clip in a Room Reveal that is not the first or last scene, which costs 3.
 Unused AI Motion Pool images do NOT roll over — use them or lose them, they reset at the start of each billing period. This is different from staged images, which do roll over up to the plan's cap (see Rollover Policy above).
 Ken Burns motion frames do not use AI Motion. A video is charged when first downloaded: 1 image within the monthly video allotment (Solo 5, Team 12, Brokerage 40; team and brokerage allotments are shared), 2 images beyond it. Narration is free the first time on a video, then 3 images.
 

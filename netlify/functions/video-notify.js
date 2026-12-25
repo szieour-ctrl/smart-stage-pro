@@ -251,17 +251,19 @@ exports.handler = async (event) => {
           // charged in the first place, so refunding it would be a phantom
           // credit, not a correction.
           const framesRes = await supabase("GET", "video_job_frames", null,
-            `?job_id=eq.${jobId}&select=sequence_order,kling_billed`);
+            `?job_id=eq.${jobId}&select=sequence_order,kling_billed,kling_images`);
           const billedBySequenceOrder = new Map(
-            (framesRes.data || []).map(f => [f.sequence_order, f.kling_billed])
+            (framesRes.data || []).map(f => [f.sequence_order, f])
           );
 
-          const billedFallbackCount = fallbackSequenceOrders
-            .filter(seq => billedBySequenceOrder.get(seq) === true)
-            .length;
+          const billed = fallbackSequenceOrders
+            .map(seq => billedBySequenceOrder.get(seq))
+            .filter(f => f && f.kling_billed === true);
+          const billedFallbackCount = billed.length;
 
           if (billedFallbackCount > 0) {
-            const refundAmount = billedFallbackCount * KLING_IMAGE_COST_PER_FRAME;
+            // What each frame was charged. A row written before the price was recorded was charged the full-clip price.
+            const refundAmount = billed.reduce((sum, f) => sum + (f.kling_images || KLING_IMAGE_COST_PER_FRAME), 0);
             const refundResult = await callDebitCredit(
               existingJob.user_id,
               refundAmount,

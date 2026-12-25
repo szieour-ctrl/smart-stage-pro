@@ -855,7 +855,7 @@ const ROOM_ICONS = {
 const UNTAGGED_ICON = "&#128247;"; // generic camera — shown until a room is picked
 
 let MAX_FRAMES = 20; // ssp-video.js raises this to 30 where the new video screens are on
-const KLING_IMAGE_COST_PER_FRAME = 5; // mirrors the same constant in video-job.js — every Kling frame once the monthly pool is exhausted
+const KLING_IMAGE_COST_PER_FRAME = 5; // full-length clip; the quote sends each frame's own price (frameCosts)
 const NARRATION_IMAGE_COST = 3; // mirrors NARRATION_IMAGE_COST in video-job.js
 
 // Keys here MUST match SUNO_TRACK_LIBRARY (Railway musicGen.js) exactly.
@@ -3136,14 +3136,14 @@ async function renderConfirmStep() {
   // math will still be wrong end-to-end. That server file needs the
   // identical "count both engines" fix before this is actually correct,
   // not just correctly displayed.
-  document.getElementById("frameList").innerHTML = frames.map(f => {
+  document.getElementById("frameList").innerHTML = frames.map((f, frameIndex) => {
     try {
       const isAiMotionFrame = frameUsesAiMotion(f);
       let badge;
       if (isAiMotionFrame) {
         aiMotionSeen++;
         const isFromPool = aiMotionSeen <= quote.framesFromPool;
-        badge = isFromPool ? `<span class="frame-badge badge-included">Free (pool)</span>` : `<span class="frame-badge badge-billable">${KLING_IMAGE_COST_PER_FRAME} Images</span>`;
+        badge = isFromPool ? `<span class="frame-badge badge-included">Free (pool)</span>` : `<span class="frame-badge badge-billable">${(quote.frameCosts && quote.frameCosts[frameIndex]) || KLING_IMAGE_COST_PER_FRAME} Images</span>`;
       } else {
         badge = `<span class="frame-badge badge-kenburns">Ken Burns</span>`;
       }
@@ -3192,7 +3192,7 @@ async function renderConfirmStep() {
   if (quote.klingFrameCount > 0) {
     rows += `<div class="cost-line muted"><span>Monthly AI Motion Pool remaining (before this)</span><span class="val">${quote.poolRemainingBefore} of ${quote.poolLimit}</span></div>`;
     rows += `<div class="cost-line muted"><span>Frames covered by pool</span><span class="val">${quote.framesFromPool} free</span></div>`;
-    rows += `<div class="cost-line"><span>Billable AI Motion frames (${quote.billableKlingFrames} \u00d7 ${KLING_IMAGE_COST_PER_FRAME} Images)</span><span class="val">${quote.klingImageCost} Images</span></div>`;
+    rows += `<div class="cost-line"><span>Billable AI Motion frames (${quote.billableKlingFrames})</span><span class="val">${quote.klingImageCost} Images</span></div>`;
   } else {
     rows += `<div class="cost-line muted"><span>No AI Motion frames in this video</span><span class="val">0 Images</span></div>`;
   }

@@ -110,3 +110,13 @@ test("Listing Reels are offered to subscribers without a special address", () =>
   assert.doesNotMatch(b, /get\("reels"\) === "1"\) document/);
   assert.match(b, /onclick="enterReelMode\(\)">Listing Reel</);
 });
+
+test("AI Motion: 3 Images for the short speed-ramp reveal clip, 5 for a full-length clip", () => {
+  const ctx = {};
+  vm.createContext(ctx);
+  vm.runInContext([piece(/const KLING_IMAGE_COST_PER_FRAME = 5;/), piece(/const KLING_SHORT_CLIP_IMAGE_COST = 3;/), piece(/function aiClipPrice\([\s\S]*?\n}/), "this.price = aiClipPrice;"].join("\n"), ctx);
+  const reveal = { useRevealEffect: true, revealEngine: "kling", isBeforeAfter: true, beforeUrl: "https://x/b.jpg" };
+  const full = { useAiMotion: true };
+  const frames = [reveal, reveal, full, { ...reveal, beforeUrl: null }, reveal];
+  assert.deepStrictEqual(frames.map((_, i) => ctx.price(frames, i)), [5, 3, 5, 5, 5]);
+});

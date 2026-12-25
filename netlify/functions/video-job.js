@@ -47,7 +47,7 @@ const { selfBase } = require("./lib/self-dispatch-lib");   // Nov 5, 2026: backg
 //     frame in ANY generation event (action=create OR action=regenerate),
 //     for ANY video that subscriber creates that month, in request order.
 //     Once it's empty, every further Kling frame that billing period
-//     costs KLING_IMAGE_COST_PER_FRAME (5) Images — charged the moment
+//     costs 5 Images (3 for a short speed-ramp Room Reveal clip) — charged the moment
 //     Generate/Regenerate is clicked, synchronously, before the job is
 //     dispatched to Railway. Never refundable for user-side reasons, only
 //     for genuine platform failures (see calculateKlingCharge and its
@@ -553,7 +553,15 @@ function planGateError(ctx, frames) {
   }
   return null;
 }
-const KLING_IMAGE_COST_PER_FRAME = 5; // every Kling frame once the monthly pool is exhausted, no exceptions
+const KLING_IMAGE_COST_PER_FRAME = 5; // a full-length AI Motion clip once the monthly pool is exhausted
+// Sam, Dec 2026: the short AI Motion clip inside a speed-ramp Room Reveal costs 3. The renderer makes that clip only for a
+// Room Reveal with AI Motion that is neither the first nor the last scene (planRevealTransitions), so the price follows it.
+const KLING_SHORT_CLIP_IMAGE_COST = 3;
+function aiClipPrice(frames, i) {
+  const f = frames[i];
+  const short = !f.useAiMotion && !!f.useRevealEffect && f.revealEngine === "kling" && !!f.isBeforeAfter && !!f.beforeUrl && i > 0 && i < frames.length - 1;
+  return short ? KLING_SHORT_CLIP_IMAGE_COST : KLING_IMAGE_COST_PER_FRAME;
+}
 
 // Per-frame cost for the DOWNLOAD-TIME charge only. Kling frames are
 // deliberately absent from this map now — they're charged at generation,
@@ -713,15 +721,19 @@ async function calculateKlingCharge(frames, userId) {
   // charge across both engines, matching Sam's explicit instruction.
   const klingFrameCount = frames.filter(usesAiMotion).length;
   if (klingFrameCount === 0) {
-    return { imageCost: 0, framesFromPool: 0, framesBilled: 0, poolRemainingBefore: null, poolLimit: null };
+    return { imageCost: 0, framesFromPool: 0, framesBilled: 0, frameCosts: frames.map(() => 0), poolRemainingBefore: null, poolLimit: null };
   }
 
   const pool = await getKlingPoolStatus(userId);
   const framesFromPool = Math.min(klingFrameCount, pool.remaining);
   const framesBilled = klingFrameCount - framesFromPool;
 
+  // What each frame costs, 0 for Ken Burns and pool-covered frames: the pool covers the first AI Motion frames in order.
+  const billed = computeKlingBilledFlags(frames, framesFromPool);
+  const frameCosts = frames.map((f, i) => (billed[i] ? aiClipPrice(frames, i) : 0));
   return {
-    imageCost:           framesBilled * KLING_IMAGE_COST_PER_FRAME,
+    imageCost:           frameCosts.reduce((a, b) => a + b, 0),
+    frameCosts,
     framesFromPool,
     framesBilled,
     poolRemainingBefore: pool.remaining,
@@ -1446,6 +1458,7 @@ async function createVideoJob({ listingId, projectId, userId, frames, formats, m
       // frames that fell back to Ken Burns without re-deriving billing
       // order after the fact. See computeKlingBilledFlags above.
       kling_billed:     klingBilledFlags[i],
+      kling_images:     klingCharge.frameCosts[i],   // what this frame was charged, so a fallback returns exactly that
       // NEW — carries the real, already-working Kling continuation feature
       // (confirmed present and correct in klingMotion.js this session,
       // validated on real footage in a past session: "seamless
@@ -1892,6 +1905,7 @@ async function regenerateVideoJob({ jobId, userId, frames, formats, musicStyle, 
       duration_seconds: f.durationSeconds || null, // FIX (real render, duration fix had zero effect): was || 4.5, a hardcoded fallback that pre-empted Railway's resolveDuration()/DEFAULT_DURATIONS (real per-roomType defaults) before it ever ran, since resolveDuration only falls through when frame.durationSeconds is falsy. The frontend deliberately never sends durationSeconds (see build-video-demo.html's comment on that field) specifically so this backend default applies -- this fallback was silently overriding that intent. null now correctly reaches Railway as "no override," letting DEFAULT_DURATIONS actually take effect.
       sequence_order:   i,
       kling_billed:     klingBilledFlags[i],
+      kling_images:     klingCharge.frameCosts[i],   // what this frame was charged, so a fallback returns exactly that
       add_continuation_motion:       !!f.addContinuationMotion,
       continuation_preset:           f.continuationPreset || null,
       continuation_duration_seconds: f.continuationDurationSeconds || null,
@@ -2456,6 +2470,7 @@ async function quoteGeneration({ jobId, userId, frames, wantsNarration }) {
     framesFromPool:     klingCharge.framesFromPool,
     billableKlingFrames: klingCharge.framesBilled,
     klingImageCost:      klingCharge.imageCost,
+    frameCosts:          klingCharge.frameCosts,
     poolRemainingBefore: klingCharge.poolRemainingBefore,
     poolLimit:           klingCharge.poolLimit,
     narrationRequested:   wantsNarration,

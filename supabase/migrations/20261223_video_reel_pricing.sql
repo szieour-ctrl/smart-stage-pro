@@ -95,3 +95,7 @@ grant execute on function public.video_claim_slot(uuid, date) to service_role;
 grant execute on function public.video_release_slot(uuid) to service_role;
 grant execute on function public.reel_consume_download_v2(text, uuid, uuid, date, integer, integer, integer) to service_role;
 grant execute on function public.reel_revert_download_v2(text, uuid, integer, uuid, date) to service_role;
+
+-- What each AI Motion frame was charged (5 full-length, 3 short speed-ramp clip), so a fallback returns exactly that.
+-- Older rows stay null and are returned at 5, the only price they could have been charged.
+alter table public.video_job_frames add column if not exists kling_images integer;

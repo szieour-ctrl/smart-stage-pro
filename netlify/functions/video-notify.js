@@ -63,7 +63,7 @@ function safeEqual(a, b) {
 // exactly — same duplication pattern already accepted elsewhere in this
 // codebase (see SINGLE_IMAGE_INTERIOR_ALLOWED_PRESETS in video-job.js /
 // klingMotion.js). If the per-frame Kling cost ever changes, update both.
-const KLING_IMAGE_COST_PER_FRAME = 5;
+const KLING_IMAGE_COST_PER_FRAME = 3;
 
 // Same HTTP call video-job.js uses to charge — reused here in reverse
 // (isRefund: true) so refunds get the exact same ledger write path, active-

@@ -22,7 +22,7 @@ const { selfBase } = require("./lib/self-dispatch-lib");   // Nov 5, 2026: backg
 //   - Trial is Ken Burns only: TRIAL_KLING_ALLOTMENT is 0 AND create/
 //     regenerate reject any AI Motion frame for a trial account
 //     (ai_motion_not_in_trial). Previously a trial user could buy extra
-//     AI Motion frames at 3 Images each.
+//     AI Motion frames at 5 Images each.
 //   - Listing Package ($59): each package adds 1 included video (free at
 //     download, via the same trial_video_free flag) and 2 AI Motion frames.
 //     Package pools are LIFETIME, not monthly — stored in the same
@@ -47,7 +47,7 @@ const { selfBase } = require("./lib/self-dispatch-lib");   // Nov 5, 2026: backg
 //     frame in ANY generation event (action=create OR action=regenerate),
 //     for ANY video that subscriber creates that month, in request order.
 //     Once it's empty, every further Kling frame that billing period
-//     costs KLING_IMAGE_COST_PER_FRAME (3) Images — charged the moment
+//     costs KLING_IMAGE_COST_PER_FRAME (5) Images — charged the moment
 //     Generate/Regenerate is clicked, synchronously, before the job is
 //     dispatched to Railway. Never refundable for user-side reasons, only
 //     for genuine platform failures (see calculateKlingCharge and its
@@ -526,7 +526,7 @@ function planGateError(ctx, frames) {
   }
   return null;
 }
-const KLING_IMAGE_COST_PER_FRAME = 3; // every Kling frame once the monthly pool is exhausted, no exceptions
+const KLING_IMAGE_COST_PER_FRAME = 5; // every Kling frame once the monthly pool is exhausted, no exceptions
 
 // Per-frame cost for the DOWNLOAD-TIME charge only. Kling frames are
 // deliberately absent from this map now — they're charged at generation,
@@ -850,7 +850,7 @@ function calculateDownloadCost(frames, isTrial = false) {
 // Real-cost basis (see July 13 pricing conversation): a single narration
 // generation costs Sam roughly $0.13–$0.40 in real ElevenLabs character
 // spend — meaningfully LESS than a single Kling frame (~$0.42).
-// NARRATION_IMAGE_COST is priced accordingly: priced level with the 3-Image
+// NARRATION_IMAGE_COST is priced accordingly: cheaper than the 5-Images
 // Kling rate, not more expensive, unlike VideoTour.ai's ratio.
 const NARRATION_IMAGE_COST = 3;
 

@@ -535,11 +535,12 @@
       const ready = galleryKind === 'finished' ? [] : gallery.assets.filter(a => a.listingId === l.id);
       const done = galleryKind === 'ready' ? [] : (l.thumbnails || []).filter(t => t.stagedUrl);
       if (!ready.length && !done.length) return '';
-      const tile = (src, full, name, kind, dl) => `<div class="ux-photo"><div class="ux-photo-img"><button type="button" class="ux-photo-open" data-lib="g-open" data-full="${esc(full)}" data-name="${esc(name)}" data-dl="${esc(dl || '')}">${img(src, name)}</button></div>
-        <div class="ux-photo-body"><b>${esc(name)}</b><span class="ux-photo-note">${kind}</span></div></div>`;
+      const hero = window.sspHero;
+      const tile = (src, full, name, kind, dl, badge = '') => `<div class="ux-photo"><div class="ux-photo-img"><button type="button" class="ux-photo-open" data-lib="g-open" data-full="${esc(full)}" data-name="${esc(name)}" data-dl="${esc(dl || '')}">${img(src, name)}</button></div>
+        <div class="ux-photo-body"><b>${esc(name)}</b><span class="ux-photo-note">${kind}${badge}</span></div></div>`;
       return `<section class="ux-gsec"><h2 class="ux-h2">${esc(l.address)} <button type="button" class="ux-btn ux-btn-small" data-act="open" data-id="${l.id}">Open property</button></h2>
-        <div class="ux-photos">${ready.map(a => tile(a.thumbUrl, a.processingUrl, a.room || 'Photo', a.corrected ? 'Camera Ready, Smart Corrected' : 'Camera Ready', a.downloadUrl)).join('')}
-        ${done.map(t => tile(t.thumbnailUrl || t.stagedUrl, t.stagedUrl, t.roomName || 'Room', t.tier === 'hero_shot' ? 'Hero Shot' : 'Finished', '')).join('')}</div></section>`;
+        <div class="ux-photos">${ready.map(a => tile(a.thumbUrl, a.processingUrl, (hero ? hero.compactRoom(a.room) : a.room) || 'Photo', a.corrected ? 'Camera Ready, Smart Corrected' : 'Camera Ready', a.downloadUrl)).join('')}
+        ${done.map(t => tile(t.thumbnailUrl || t.stagedUrl, t.stagedUrl, hero ? (t.heroAsset ? hero.title(t.heroAsset, t.roomName) : hero.compactRoom(t.roomName || 'Room')) : t.roomName || 'Room', t.tier === 'hero_shot' ? 'Hero Shot' : 'Finished', '', hero ? hero.badgeHtml(t.heroAsset) : '')).join('')}</div></section>`;
     }).join('');
     const chip = (k, t) => `<button type="button" class="ux-chip" data-lib="g-kind" data-value="${k}" aria-pressed="${galleryKind === k}">${t}</button>`;
     el.innerHTML = `<div class="ux-head"><div><h1 class="ux-title">My Gallery</h1><p class="ux-muted">Every property, from the same photo library.</p></div>

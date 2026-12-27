@@ -216,6 +216,7 @@ body.ux-on.ux-intent-video label:has(>#prospecting-toggle){display:none !importa
 .ux-shot img{width:100%;aspect-ratio:3/2;object-fit:cover;display:block;}
 .ux-shot span{display:flex;justify-content:space-between;gap:var(--ux-s2);font-size:.78rem;padding:var(--ux-s1) var(--ux-s2) var(--ux-s2);}
 .ux-shot small{color:var(--ux-muted);white-space:nowrap;}
+.ux-shot-name{font-style:normal;min-width:0;}
 .ux-shot{min-width:0;display:flex;flex-direction:column;justify-content:flex-start;}
 .ux-cats{display:flex;gap:var(--ux-s3);justify-content:space-between;align-items:center;margin-bottom:var(--ux-s2);min-width:0;}
 .ux-cats .ux-chips{margin:0;padding:0;}

@@ -253,7 +253,8 @@ exports.handler = async (event) => {
       if (!raw) return { statusCode: 404, headers, body: JSON.stringify({ error: "Project not found" }) };
 
       const project = JSON.parse(raw);
-      const visibleImages = (project.images || []).filter(img => !img.hidden);
+      let visibleImages = (project.images || []).filter(img => !img.hidden);
+      visibleImages = await require("./lib/hero-meta").forProject(projectId, visibleImages);
 
       return {
         statusCode: 200, headers,

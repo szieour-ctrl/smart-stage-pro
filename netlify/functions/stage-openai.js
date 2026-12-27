@@ -406,6 +406,15 @@ exports.handler = async (event) => {
       return { statusCode: 500, headers, body: JSON.stringify({ error: `Background function trigger failed after 3 attempts: ${triggerStatus}` }) };
     }
 
+    // Administrator Hero Shots have no order, so what was actually rendered is recorded here for the final's metadata. Record only:
+    // the prompt, the image and the render are untouched, and a failure changes nothing.
+    if (heroAdmin) {
+      try {
+        await heroRpc("hero_render_record", { p_user: userId, p_job: jobId, p_style: heroStyleName,
+          p_ref: "admin:" + require("crypto").createHash("sha256").update(imageBase64).digest("hex") });
+      } catch (e) { console.warn("hero render not recorded:", e.message); }
+    }
+
     const out = heroSentDim ? { jobId, inputDim: heroSentDim } : { jobId };
     // ?heroDebug=1, admin only: return the image actually submitted, so the test view shows what the model received.
     if (heroAdmin && ctx && ctx.heroDebug && heroSubmitted) out.submitted = heroSubmitted;

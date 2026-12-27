@@ -246,6 +246,7 @@ exports.handler = async (event) => {
         thumbnails: images.map(img => ({
           roomName:  img.roomName || "Room",
           stagedUrl: img.stagedUrl || null,
+          ...(img.tier === "hero_shot" ? { tier: img.tier } : {}),
         })),
       };
     }));
@@ -261,6 +262,11 @@ exports.handler = async (event) => {
     // UX-001: ?include=media also lists properties that only have Camera Ready uploads or video work (the Videos & Reels
     // "New Address" path). Without the parameter the response is exactly as before.
     if (event.queryStringParameters?.include === "media" && enriched.length) await addMedia(enriched);
+    if (enriched.some((l) => l.thumbnails.some((t) => t.tier === "hero_shot"))) {
+      const heroMeta = require("./lib/hero-meta");
+      const index = await heroMeta.heroIndex(heroMeta.serviceGet, enriched.map((l) => l.id));
+      enriched.forEach((l) => { l.thumbnails = heroMeta.attach(l.thumbnails, index, l.id, (t) => t.stagedUrl); });
+    }
     const displayable = enriched.filter(l => l.imageCount > 0 || l.hiddenCount > 0 || l.hasMedia);
 
     // ── Stats ─────────────────────────────────────────────────────────────

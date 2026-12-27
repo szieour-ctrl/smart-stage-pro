@@ -103,6 +103,10 @@ async function resolveScenes(listingId, slots, userId) {
       scenes.push({ imageUrl: hit.r.cloudinary_staged_url, motion: s.motion || "auto", badgeType: "none", roomLabel: label, ...revealFor(hit.r, wantReveal, warnings) });
     }
   }
+  // Hero Shot metadata travels beside each scene; roomLabel (which the renderer reads) is unchanged.
+  const heroMeta = require("./lib/hero-meta");
+  const heroAssets = sources.some((s) => s.kind === "staged") ? await heroMeta.heroIndex(heroMeta.serviceGet, [listingId]) : new Map();
+  sources.forEach((s, i) => { const h = s.kind === "staged" && heroAssets.get(s.id); if (h) scenes[i].heroAsset = h; });
   return { scenes, warnings, sources };
 }
 

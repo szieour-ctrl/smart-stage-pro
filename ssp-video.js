@@ -183,9 +183,11 @@
       const img = x.asOriginal || (pair && chosen && use === 'original') ? x.originalUrl : x.thumb;
       const tag = x.asOriginal ? '' : pair ? `<span class="uxv-badge">${chosen ? USE[use] : KIND.pair}</span>` : x.kind === 'hero' || x.kind === 'smart' ? `<span class="uxv-badge">${x.kind === 'hero' ? 'Hero Shot' : KIND.smart}</span>` : '';
       const note = x.asOriginal ? 'Original &middot; from a pair' : `${esc(pair ? 'Room Reveal, Original or Enhanced' : KIND[x.kind])}${x.kind === 'original' || x.kind === 'single' ? ` &middot; ${esc(x.source)}` : ''}`;
+      const hl = window.sspHero;   // card text only; roomLabel itself is what the video receives, unchanged
+      const shownName = !hl ? x.roomLabel : x.heroAsset ? hl.title(x.heroAsset, x.roomLabel) : hl.compactRoom(x.roomLabel);
       return `<div class="uxv-scene ${picked ? 'selected' : ''}">
-        <button type="button" class="uxv-pick" aria-pressed="${picked}" ${pair ? `data-open-pair="${esc(x.id)}"` : x.asOriginal ? `data-original="${esc(x.id)}"` : `data-pick="${esc(x.id)}"`} aria-label="${pair ? 'Choose how to use' : picked ? 'Remove' : 'Add'} ${esc(x.roomLabel)}"><span class="uxv-one"><img src="${esc(img)}" alt="" loading="lazy"></span>${tag}<span class="uxv-check" aria-hidden="true">&#10003;</span></button>
-        <div class="uxv-meta"><b>${esc(x.roomLabel)}</b><span>${note}</span></div>
+        <button type="button" class="uxv-pick" aria-pressed="${picked}" ${pair ? `data-open-pair="${esc(x.id)}"` : x.asOriginal ? `data-original="${esc(x.id)}"` : `data-pick="${esc(x.id)}"`} aria-label="${pair ? 'Choose how to use' : picked ? 'Remove' : 'Add'} ${esc(shownName)}"><span class="uxv-one"><img src="${esc(img)}" alt="" loading="lazy"></span>${tag}<span class="uxv-check" aria-hidden="true">&#10003;</span></button>
+        <div class="uxv-meta"><b>${esc(shownName)}</b><span>${note}${hl ? hl.badgeHtml(x.heroAsset) : ''}</span></div>
         ${view.extra(x)}
       </div>`;
     }).join('');

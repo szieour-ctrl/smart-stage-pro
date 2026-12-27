@@ -1025,9 +1025,13 @@ async function getFramesForListing(listingId) {
     createdAt:      row.created_at,
   }));
 
+  const heroMeta = require("./lib/hero-meta");
+  const heroAssets = await heroMeta.heroIndex(heroMeta.serviceGet, [listingId]);
+  const withHero = heroMeta.attach(stagedFrames, heroAssets, listingId, (f) => f.id);
+
   // Saved Camera Ready photographs are NOT returned here: this action is unauthenticated, and private photos are only ever signed by the
   // authenticated listing-asset function.
-  return { stagedFrames, externalFrames };
+  return { stagedFrames: withHero, externalFrames };
 }
 
 // ── ACTION: ADD EXTERNAL PHOTO ───────────────────────────────────────────
@@ -1511,6 +1515,7 @@ async function createVideoJob({ listingId, projectId, userId, frames, formats, m
 
     // Dispatch to Railway.
     const cleanInfo = await getCleanCopyInfo(frameRows, listingId);
+    const heroAssets = await require("./lib/hero-meta").heroIndex(require("./lib/hero-meta").serviceGet, [listingId]);
     const invUrls = await resolveForDispatch(frameRows, listingId, invGet, (k, secs) => require("./lib/hero-store").signedGet(k, secs));   // GAP-001: re-validated, fresh 24h link at every dispatch
     const endCardPayload = await buildEndCardPayload({ userId, projectId, listingId, requestedVariant: endCardVariant });
     await dispatchToRailway({
@@ -1546,6 +1551,7 @@ async function createVideoJob({ listingId, projectId, userId, frames, formats, m
         // logic on the far side.
         isHeroShot:        !!f.is_hero_shot,
         parentRoomLabel:   f.parent_room_label,
+        ...(heroAssets.has(f.staged_image_id) ? { heroAsset: heroAssets.get(f.staged_image_id) } : {}),
         motionPreset:      f.motion_preset,    // Ken Burns reads this field name
         klingMotionPreset: f.motion_preset,    // FIX: Kling reads THIS name instead —
                                                  // confirmed via klingMotion.js's
@@ -1926,6 +1932,7 @@ async function regenerateVideoJob({ jobId, userId, frames, formats, musicStyle, 
     listingAddress = listingRes.data?.[0]?.address || null;
 
     const cleanInfo = await getCleanCopyInfo(frameRows, existing.listing_id);
+    const heroAssets = await require("./lib/hero-meta").heroIndex(require("./lib/hero-meta").serviceGet, [existing.listing_id]);
     const invUrls = await resolveForDispatch(frameRows, existing.listing_id, invGet, (k, secs) => require("./lib/hero-store").signedGet(k, secs));   // GAP-001: same on regenerate
     const endCardPayload = await buildEndCardPayload({ userId, projectId: existing.project_id, listingId: existing.listing_id, requestedVariant: endCardVariant });
     await dispatchToRailway({
@@ -1957,6 +1964,7 @@ async function regenerateVideoJob({ jobId, userId, frames, formats, musicStyle, 
         // logic on the far side.
         isHeroShot:        !!f.is_hero_shot,
         parentRoomLabel:   f.parent_room_label,
+        ...(heroAssets.has(f.staged_image_id) ? { heroAsset: heroAssets.get(f.staged_image_id) } : {}),
         motionPreset:      f.motion_preset,    // Ken Burns reads this field name
         klingMotionPreset: f.motion_preset,    // FIX: Kling reads THIS name — see
                                                  // matching comment in createVideoJob

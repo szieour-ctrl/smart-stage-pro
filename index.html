@@ -412,6 +412,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--cream);color:var(--ink);m
 <script src="/ssp-api-auth.js"></script>  <!-- keeps the sign-in renewed and sends it with function calls -->
 <script src="/hero-detector-input.js"></script>  <!-- Hero Shot detector image sizing (Vision limits) -->
 <script src="/hero-framing.js"></script>  <!-- Hero Shot composition geometry -->
+<script src="/hero-labels.js"></script>  <!-- Hero Shot card titles and EDOF/MDOF badges -->
 <script src="/hero-refine.js"></script>
 <script src="/hero-sub.js"></script>   <!-- Hero Shots: subscriber selector, free style examples, order flow, drafts view (Dec 17, 2026) -->   <!-- Hero Shot "Refine Composition" dialog -->
 <script src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js"></script>
@@ -7079,6 +7080,7 @@ async function _generateDraftCollageInner(roomId, sourceClean, selectedShots, op
         renderRecord,
         draftBase64: result.clean,
         draftStyle: styleName,
+        renderJobId: result.jobId || null,
         // ?heroDebug=1 (admin): the image the server actually submitted, after resizing and compression. Without the
         // server copy it falls back to the crop as the page cut it, before any server processing.
         sentCropBase64: result.submitted ? result.submitted.base64 : cropBase64,
@@ -7468,7 +7470,7 @@ async function _generateHeroShotFinalInner(roomId, shotId, qualityChoice, room, 
       }
     }
 
-    if (heroSubFinal) { heroStoreFinal(draftUid, badgedHeroBase64); if (!shot.complianceCtx && shot.heroOrder) HeroSub.post('context', { cropId: shot.heroOrder.cropId, context: heroComplianceContext(roomId) }).catch(() => {}); } // private copy so the purchased final survives a refresh; never blocks delivery
+    if (heroSubFinal) { heroStoreFinal(draftUid, badgedHeroBase64); if (!shot.complianceCtx && shot.heroOrder) HeroSub.post('context', { cropId: shot.heroOrder.cropId, context: heroComplianceContext(roomId, shot.sourceClean) }).catch(() => {}); } // private copy so the purchased final survives a refresh; never blocks delivery
     room.heroDetailShots[shotId] = {
       ...shot,
       status: 'final',
@@ -7498,11 +7500,17 @@ async function _generateHeroShotFinalInner(roomId, shotId, qualityChoice, room, 
     showToast(`${shot.name} error: ` + msg + (heroSubFinal ? (restored ? ' Your credit was restored. Your draft is safe; you can try again.' : ' If you were charged, the credit is restored automatically. Your draft is safe.') : ''), 'error');
   }
 }
+// The saved photograph a Hero Shot was cropped from, known only when the crop source IS that photo. Drafts and preset versions have no saved identity.
+function heroParentAssetId(roomId, sourceClean) {
+  const room = SESSION.rooms.find(r => r.id === roomId); const orig = SESSION.originals.find(o => o.id === room?.originalId);
+  return orig?.savedAssetId && sourceClean && sourceClean === orig.base64 ? orig.savedAssetId : null;
+}
 // The originating property and source image, recorded with each composition so a final bought later follows the same compliance workflow.
-function heroComplianceContext(roomId) {
+function heroComplianceContext(roomId, sourceClean) {
   const room = SESSION.rooms.find(r => r.id === roomId); const orig = SESSION.originals.find(o => o.id === room?.originalId);
   return { projectId: SESSION.projectId || null, projectAddress: SESSION.projectAddress || null, originalId: orig?.id || null, originalName: orig?.name || null, originalUrl: orig?.originalUrl || null,
-    roomName: room?.roomName || null, roomMode: room?.roomMode || 'stage', correctedOnly: !!room?.correctedOnly, prospecting: !!SESSION.isProspecting };
+    roomName: room?.roomName || null, roomMode: room?.roomMode || 'stage', correctedOnly: !!room?.correctedOnly, prospecting: !!SESSION.isProspecting,
+    parentAssetId: heroParentAssetId(roomId, sourceClean) };
 }
 // A purchased final found after a refresh or a later sign-in. Finishes anything the closed browser left undone, with no new charge:
 //   • saved clean photograph but no badged copy -> apply the disclosure badge here and store it;
@@ -7725,6 +7733,8 @@ async function attachHeroShotToProject(finalBase64, room, shot, shotId) {
             sourceSha256: orig?.sourceSha || null,        // GAP-001: if the save is still running, the server keeps the claim as 'pending' and completes it
             heroFraming: shot.framing || null, // Vision coordinates and subscriber framing, kept separately
             heroDraftId: heroSubDraft,          // lets the server refuse a second entry for the same purchased final
+            heroRenderJobId: heroSubDraft ? null : (shot.renderJobId || null),   // administrator drafts: the server looks up what it rendered
+            heroParentAssetId: (C ? C.parentAssetId : heroParentAssetId(room?.id, shot.sourceClean)) || null,   // verified server-side
           }
         })
       });

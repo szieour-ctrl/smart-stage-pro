@@ -79,6 +79,9 @@ button{font-family:inherit;}
 .tile-type.camera_ready{background:rgba(255,255,255,0.9);color:var(--ink);border:1px solid var(--gold);}
 .tile-over{position:absolute;inset:0;background:linear-gradient(180deg,rgba(26,23,20,0) 40%,rgba(26,23,20,0.82) 100%);opacity:0;transition:opacity .18s;display:flex;align-items:flex-end;justify-content:space-between;gap:8px;padding:12px;}
 .tile:hover .tile-over,.tile:focus-within .tile-over{opacity:1;}
+.tile-dof{position:absolute;top:10px;right:10px;font-size:0.6rem;font-weight:700;letter-spacing:0.06em;padding:3px 7px;border-radius:4px;background:rgba(26,23,20,0.78);color:#fff;}
+.tile-hero{position:absolute;left:0;right:0;bottom:0;padding:18px 10px 8px;font-size:0.74rem;color:#fff;background:linear-gradient(180deg,rgba(26,23,20,0),rgba(26,23,20,0.8));overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none;}
+.tile:hover .tile-hero,.tile:focus-within .tile-hero{bottom:44px;background:none;}
 .tile-name{color:#fff;font-size:0.76rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .tile-actions{display:flex;gap:6px;flex-shrink:0;}
 .tbtn{border:none;border-radius:4px;padding:6px 10px;font-size:0.7rem;font-weight:600;cursor:pointer;background:#fff;color:var(--ink);}
@@ -224,6 +227,7 @@ button{font-family:inherit;}
 
 <script src="/ssp-public-config.js"></script>
 <script src="/ssp-api-auth.js"></script>  <!-- keeps the sign-in renewed and sends it with function calls -->
+<script src="/hero-labels.js"></script>  <!-- Hero Shot card titles and EDOF/MDOF badges -->
 <script>
 const FN = '/.netlify/functions/media-gallery';
 const LA = '/.netlify/functions/listing-asset';   // GAP-001A: persistent photo library (Camera Ready photos), owner-signed, private
@@ -533,16 +537,20 @@ function fileKey(a) {
   return m ? m[1] : null;
 }
 
+// Display grouping only: a Hero Shot sits with the room it came from, and the long Open Plan label is shortened.
+const groupOf = a => window.sspHero ? window.sspHero.compactRoom((a.heroAsset && a.heroAsset.roomLabel) || a.room) : a.room;
+const titleOf = a => a.heroAsset && window.sspHero ? window.sspHero.title(a.heroAsset, a.room) : groupOf(a);
+
 function visibleAssets() {
   return _assets.filter(a =>
     (_typeFilter === 'all' || a.imageType === _typeFilter) &&
-    (_roomFilter === 'all' || a.room === _roomFilter));
+    (_roomFilter === 'all' || groupOf(a) === _roomFilter));
 }
 
 function renderChips() {
   const pool = _assets.filter(a => _typeFilter === 'all' || a.imageType === _typeFilter);
   const counts = {};
-  pool.forEach(a => { counts[a.room] = (counts[a.room] || 0) + 1; });
+  pool.forEach(a => { counts[groupOf(a)] = (counts[groupOf(a)] || 0) + 1; });
   const rooms = Object.keys(counts).sort();
   if (_roomFilter !== 'all' && !counts[_roomFilter]) _roomFilter = 'all';
   const chips = document.getElementById('roomChips');
@@ -566,7 +574,7 @@ function renderGallery() {
   }
   const typeOrder = { final: 0, original: 1, camera_ready: 1, marketing: 2 };
   const byRoom = {};
-  list.forEach(a => { (byRoom[a.room] = byRoom[a.room] || []).push(a); });
+  list.forEach(a => { (byRoom[groupOf(a)] = byRoom[groupOf(a)] || []).push(a); });
   const typeLabel = { final: 'Staged', original: 'Original', marketing: 'Marketing', camera_ready: 'Camera Ready' };
   galleryArea.innerHTML = Object.keys(byRoom).sort().map(room => {
     const items = byRoom[room].sort((x, y) => (typeOrder[x.imageType] ?? 9) - (typeOrder[y.imageType] ?? 9) || String(x.s3Key).localeCompare(String(y.s3Key)));
@@ -577,9 +585,11 @@ function renderGallery() {
           ${items.map(a => `
             <div class="tile" data-idx="${_assets.indexOf(a)}" tabindex="0">
               <img src="${escAttr(a.thumbnailUrl)}" alt="${escAttr(room)}" loading="lazy" />
-              <div class="tile-type ${escAttr(a.imageType)}">${a.isPrivate ? escHtml(a.label || 'Camera Ready') : (typeLabel[a.imageType] || escHtml(a.imageType))}</div>
+              <div class="tile-type ${escAttr(a.imageType)}">${a.isPrivate ? escHtml(a.label || 'Camera Ready') : (a.heroAsset ? 'Hero Shot' : typeLabel[a.imageType] || escHtml(a.imageType))}</div>
+              ${window.sspHero && window.sspHero.badge(a.heroAsset) ? `<div class="tile-dof">${window.sspHero.badge(a.heroAsset)}</div>` : ''}
+              ${a.heroAsset ? `<div class="tile-hero">${escHtml(titleOf(a))}</div>` : ''}
               <div class="tile-over">
-                <div class="tile-name">${escHtml(fileKey(a) || room)}</div>
+                <div class="tile-name">${a.heroAsset ? '' : escHtml(fileKey(a) || room)}</div>
                 <div class="tile-actions">
                   ${a.isPrivate ? '' : '<button class="tbtn gold" data-act="copy">Copy link</button>'}
                   <button class="tbtn" data-act="view">View</button>
@@ -612,7 +622,8 @@ function openLightbox(a) {
   const partner = partnerType && key ? _assets.find(x => x.imageType === partnerType && fileKey(x) === key) : null;
   _lbPair = partner ? { final: a.imageType === 'final' ? a : partner, original: a.imageType === 'original' ? a : partner } : null;
   document.getElementById('lbSeg').style.display = _lbPair ? 'inline-flex' : 'none';
-  document.getElementById('lbTitle').textContent = `${a.room} · ${splitAddress(_address)[0]}`;
+  const dof = window.sspHero ? window.sspHero.badge(a.heroAsset) : '';
+  document.getElementById('lbTitle').textContent = `${titleOf(a)}${dof ? ' · ' + dof : ''} · ${splitAddress(_address)[0]}`;
   showInLightbox(a);
   lb.classList.add('open');
   document.body.style.overflow = 'hidden';

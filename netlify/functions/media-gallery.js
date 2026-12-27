@@ -237,8 +237,14 @@ exports.handler = async (event) => {
         s3Key: row.s3_key,
       }));
 
+      // Hero Shot files are catalogued under their feature name. The room they came from travels beside each one; nothing stored is rewritten.
+      const heroMeta = require("./lib/hero-meta");
+      const listingId = ownCheck.data[0].id;
+      const index = await heroMeta.heroIndex(heroMeta.serviceGet, [listingId]);
+      const placed = heroMeta.attach(assets, index, listingId, (a) => (a.imageType === "final" ? a.url : null));
+
       // GAP-001A: the listing id lets the page ask the persistent photo library (listing-asset "list") for Camera Ready photos.
-      return { statusCode: 200, headers, body: JSON.stringify({ assets, listingId: ownCheck.data[0].id }) };
+      return { statusCode: 200, headers, body: JSON.stringify({ assets: placed, listingId }) };
     }
 
     return { statusCode: 400, headers, body: JSON.stringify({ error: "Unknown action: " + action }) };

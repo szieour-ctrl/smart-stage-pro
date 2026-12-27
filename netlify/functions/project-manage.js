@@ -836,6 +836,8 @@ async function addImage(projectId, imageData, userId, ab723Prompt, env) {
     fileName:    imageData.fileName    || "",
     ...(imageData.heroFraming ? { heroFraming: imageData.heroFraming } : {}),
     ...(heroDraftId ? { heroDraftId } : {}),
+    // Hero Shot room and asset type travel with the entry; style and lineage are read from its database row.
+    ...(imageData.isHeroShot ? { isHeroShot: true, parentRoomLabel: imageData.parentRoomLabel || null } : {}),
   };
 
   // FIX (this session — confirmed real data-loss bug, not a hypothesis):
@@ -1004,6 +1006,15 @@ async function addImage(projectId, imageData, userId, ab723Prompt, env) {
         });
 
         const stagedImageId = imgResult.data?.[0]?.id || null;
+        // Finalized style, composition and immediate parent, each verified against this account's own records. Never blocks the save.
+        const heroRenderJobId = typeof imageData.heroRenderJobId === "string" && /^[\w-]{8,80}$/.test(imageData.heroRenderJobId) ? imageData.heroRenderJobId : null;
+        const heroParent = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(imageData.heroParentAssetId || "") ? imageData.heroParentAssetId : null;
+        if (stagedImageId && imageData.isHeroShot && (heroDraftId || heroRenderJobId || heroParent)) {
+          try {
+            const m = await require("./lib/hero-orders-db").rpc("hero_meta_register", { p_user: userId, p_staged: stagedImageId, p_draft: heroDraftId, p_render_job: heroRenderJobId, p_parent: heroParent });
+            if (!m.ok || (m.data && m.data.ok === false)) console.warn("Hero metadata not recorded:", m.status, JSON.stringify(m.data).slice(0, 200));
+          } catch (e) { console.warn("Hero metadata not recorded:", e.message); }
+        }
         // GAP-001: record which saved Camera Ready photo this Hero Shot came from. By id when the save has finished, otherwise by file hash
         // (kept as 'pending' and completed the moment that photo is registered). The database verifies owner, Hero row and listing. Never blocks the save.
         // UX-001 Phase 2: a staged or enhanced final made from a picked library photo records that photo (verified server-side; only ever fills an empty value).

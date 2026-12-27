@@ -31,6 +31,7 @@ function heroCompliance(c) {
   if (c.projectId) o.projectId = str(c.projectId, 80); if (c.projectAddress) o.projectAddress = str(c.projectAddress, 200);
   if (c.originalId) o.originalId = str(c.originalId, 80); if (c.originalName) o.originalName = str(c.originalName, 160); if (url(c.originalUrl)) o.originalUrl = url(c.originalUrl);
   if (c.roomName) o.roomName = str(c.roomName, 80); if (c.roomMode) o.roomMode = str(c.roomMode, 20);
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(c.parentAssetId || ""))) o.parentAssetId = String(c.parentAssetId);   // the saved photo that was cropped, if it was one
   if (c.correctedOnly === true) o.correctedOnly = true; if (c.prospecting === true) o.prospecting = true;
   return o;
 }

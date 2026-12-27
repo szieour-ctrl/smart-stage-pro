@@ -610,11 +610,14 @@
   }
 
   const hasDetails = l => l.beds != null || l.baths != null || l.sqft != null || l.yearBuilt != null;
+  // Card text only: a Hero Shot reads "Room — Feature"; stored names are untouched.
+  const nameOf = (t, fallback) => (window.sspHero ? (t.heroAsset ? window.sspHero.title(t.heroAsset, t.roomName) : window.sspHero.compactRoom(t.roomName || fallback)) : t.roomName || fallback);
+  const dofOf = t => (window.sspHero ? window.sspHero.badge(t.heroAsset) : '');
   function strip(l) {
     const shots = photosOf(l).slice(0, 5);
     if (!shots.length) return `<button type="button" class="ux-strip ux-strip-empty" data-act="staging" data-id="${l.id}">No photos to show yet. Continue Staging</button>`;
     const more = Math.max(0, (l.imageCount || l.cameraCount || 0) - shots.length);
-    return `<div class="ux-strip">${shots.map((t, i) => `<button type="button" data-act="view" data-id="${l.id}" data-index="${i}" aria-label="View ${esc(t.roomName || 'image')}">
+    return `<div class="ux-strip">${shots.map((t, i) => `<button type="button" data-act="view" data-id="${l.id}" data-index="${i}" aria-label="View ${esc(nameOf(t, 'image'))}${dofOf(t) ? ' ' + dofOf(t) : ''}">
       <img src="${esc(t.thumbnailUrl || t.stagedUrl)}" alt="" loading="lazy">${more && i === shots.length - 1 ? `<span class="ux-more">+${more}</span>` : ''}</button>`).join('')}</div>`;
   }
 
@@ -749,7 +752,7 @@
           ${inProgress.length ? `<ul class="ux-panel ux-progress" aria-label="In progress">${inProgress.join('')}</ul>` : ''}
           <div class="ux-cats"><div class="ux-chips" role="group" aria-label="Show">${chips('category', CATEGORIES.map(([k, t]) => [k, `${t} <small>${n[k]}</small>`]), category)}</div>
             <button type="button" class="ux-btn ux-btn-small" data-act="images" data-id="${l.id}">Manage images</button></div>
-          ${category !== 'videos' && list.length ? `<div class="ux-grid">${list.map((t, i) => `<button type="button" class="ux-shot" data-act="view" data-id="${l.id}" data-index="${i}"><img src="${esc(t.thumbnailUrl || t.stagedUrl)}" alt="" loading="lazy"><span>${esc(t.roomName || 'Room')}${category === 'all' ? `<small>${t.kind}</small>` : ''}</span></button>`).join('')}</div>`
+          ${category !== 'videos' && list.length ? `<div class="ux-grid">${list.map((t, i) => `<button type="button" class="ux-shot" data-act="view" data-id="${l.id}" data-index="${i}"><img src="${esc(t.thumbnailUrl || t.stagedUrl)}" alt="" loading="lazy"><span><em class="ux-shot-name">${esc(nameOf(t, 'Room'))}${window.sspHero ? window.sspHero.badgeHtml(t.heroAsset) : ''}</em>${category === 'all' ? `<small>${t.kind}</small>` : ''}</span></button>`).join('')}</div>`
             : category === 'videos' && n.videos ? `<ul class="ux-panel ux-prodlist">${mine.ready.concat(mine.progress, mine.done).map(p => productionRow(p, false)).join('')}</ul>
               <button type="button" class="ux-btn ux-btn-primary" data-act="video" data-id="${l.id}">Create a Video or Reel</button>`
             : `<div class="ux-panel ux-note">${empty[0]}<br><button type="button" class="ux-btn" data-act="${empty[1]}" data-id="${l.id}">${empty[2]}</button></div>`}
@@ -806,8 +809,8 @@
       <figure><img alt=""><figcaption></figcaption></figure><button type="button" class="ux-btn" data-lb="next" aria-label="Next image">Next</button>`;
     const show = () => {
       const t = list[i];
-      box.querySelector('img').src = t.stagedUrl; box.querySelector('img').alt = t.roomName || 'Room';
-      box.querySelector('figcaption').textContent = `${t.roomName || 'Room'}, ${i + 1} of ${list.length}`;
+      box.querySelector('img').src = t.stagedUrl; box.querySelector('img').alt = nameOf(t, 'Room');
+      box.querySelector('figcaption').textContent = `${nameOf(t, 'Room')}${dofOf(t) ? ' \u00b7 ' + dofOf(t) : ''}, ${i + 1} of ${list.length}`;
     };
     const step = n => { i = (i + n + list.length) % list.length; show(); };
     const close = () => { box.remove(); if (back && back.focus) back.focus(); };

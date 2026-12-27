@@ -411,7 +411,8 @@ exports.handler = async (event) => {
     if (heroAdmin) {
       try {
         await heroRpc("hero_render_record", { p_user: userId, p_job: jobId, p_style: heroStyleName,
-          p_ref: "admin:" + require("crypto").createHash("sha256").update(imageBase64).digest("hex") });
+          p_ref: "admin:" + require("crypto").createHash("sha256").update(imageBase64).digest("hex"),
+          p_project: projectId || null, p_feature: clip(ctx && ctx.heroFeature, 200) || null, p_room: clip(ctx && ctx.heroRoom, 200) || null });
       } catch (e) { console.warn("hero render not recorded:", e.message); }
     }
 

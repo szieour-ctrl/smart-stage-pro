@@ -7034,6 +7034,7 @@ async function _generateDraftCollageInner(roomId, sourceClean, selectedShots, op
 
       // ?heroInput=768 or 1024 is the controlled input-size comparison; the server honors it for platform admins only.
       const heroCtx = stageCtx('hero', roomId);
+      heroCtx.heroFeature = shot.name; heroCtx.heroRoom = room.roomName || 'Room';   // record only: ties the render to the image saved from it
       if (_heroAdminFlagValue || new URLSearchParams(location.search).get('heroDebug') === '1') heroCtx.heroDebug = true; // admin only on the server: it returns the image it submitted
       const askedDim = Number(new URLSearchParams(location.search).get('heroInput'));
       if (askedDim === 768 || askedDim === 1024) heroCtx.inputDim = askedDim;

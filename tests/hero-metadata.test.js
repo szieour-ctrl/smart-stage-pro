@@ -51,13 +51,13 @@ test("the recovered order context keeps a well-formed parent id only", () => {
   assert.equal(rules.heroCompliance({ parentAssetId: "../x" }).parentAssetId, undefined);
 });
 
-test("historical recovery is a dry run by default and uses only the recorded draft-to-row association", async () => {
+test("historical recovery is report-only, even when asked to apply, and uses only the recorded draft-to-row association", async () => {
   const { recover } = require("../netlify/functions/hero-meta-recover");
   const calls = [];
   const store = { get: async () => JSON.stringify({ images: [{ heroDraftId: "d:standard", stagedUrl: "u1" }, { heroDraftId: "e:standard", stagedUrl: "gone" }, { roomName: "FINAL_EDOF.jpg", stagedUrl: "u3" }] }) };
   const db = async (m, table, b, f) => table === "listings" ? { status: 200, data: [{ id: L }] } : { status: 200, data: /u1/.test(f) ? [{ id: S, user_id: "u" }] : [] };
   const call = async (fn, args) => { calls.push(args); return { ok: true, data: { ok: true, style: "standard" } }; };
-  const out = await recover({ projectId: "p1" }, { store, db, call });
+  const out = await recover({ projectId: "p1", apply: true }, { store, db, call });
   assert.equal(calls.length, 1);
   assert.equal(calls[0].p_dry, true);
   assert.deepEqual(out.results.map((r) => r.result), ["standard", "NO_SINGLE_ROW"]);

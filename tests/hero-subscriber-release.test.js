@@ -113,7 +113,10 @@ test("video: the renderer, its focal-point call, migrations and motion pricing a
   // Dec 23, 2026: the approved, additive UX-001 Phase 2 migration and its rollback.
   const reviewed = ["supabase/migrations/20261217_hero_orders.sql", "supabase/migrations/20261223_ux001_phase2_smart_correct.sql", "supabase/rollback/20261223_ux001_phase2_smart_correct_rollback.sql",
     "supabase/migrations/20261224_hero_compliance_claim.sql", "supabase/rollback/20261224_hero_compliance_claim_rollback.sql",   // Hero recovery duplicate fix
-    "supabase/migrations/20261225_ux001_session_drafts.sql", "supabase/rollback/20261225_ux001_session_drafts_rollback.sql"];   // UX-001 Phase 3 drafts (approved for development, Dec 24; not applied)
+    "supabase/migrations/20261225_ux001_session_drafts.sql", "supabase/rollback/20261225_ux001_session_drafts_rollback.sql",
+    "supabase/migrations/20261227_hero_metadata.sql", "supabase/rollback/20261227_hero_metadata_rollback.sql",   // Hero Shot metadata (approved for isolated development, Dec 26; not applied)
+    // end of reviewed list
+  ];   // includes UX-001 Phase 3 drafts (approved for development, Dec 24; not applied)
   for (const f of diff.filter(f => !reviewed.includes(f) && !/^tests\/sql\//.test(f))) assert.ok(!/migration|\.sql$|motionRenderer|focalPoint/.test(f), f + " must not change");
 });
 

@@ -157,5 +157,5 @@ test('disclosure and compliance steps are still on the final path', () => {
   assert.match(final, /applyVirtuallyStagedBadge/);
   assert.match(final, /applyDigitallyEnhancedBadge/);
   assert.match(final, /attachHeroShotToProject/);
-  assert.match(fn('async function attachHeroShotToProject', 'function retryHeroShotComplianceAttach'), /originalUrl: orig\?\.originalUrl/);
+  assert.match(fn('async function attachHeroShotToProject', 'function retryHeroShotComplianceAttach'), /let originalUrl = orig\?\.originalUrl[\s\S]*originalUrl,/);
 });

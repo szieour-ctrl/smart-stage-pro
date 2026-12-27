@@ -33,6 +33,13 @@ function heroCompliance(c) {
   if (c.roomName) o.roomName = str(c.roomName, 80); if (c.roomMode) o.roomMode = str(c.roomMode, 20);
   if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(c.parentAssetId || ""))) o.parentAssetId = String(c.parentAssetId);   // the saved photo that was cropped, if it was one
   if (c.correctedOnly === true) o.correctedOnly = true; if (c.prospecting === true) o.prospecting = true;
+  if (c.lineage === 1) {   // recorded once, when the composition is created (lib/hero-lineage.js)
+    const id = (v) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v || ""));
+    o.lineage = 1;
+    for (const f of ["originalAssetId", "parentAssetId"]) if (id(c[f])) o[f] = String(c[f]);
+    for (const f of ["originalSha", "originalRef"]) if (/^[0-9a-f]{64}$/.test(String(c[f] || ""))) o[f] = String(c[f]);
+    if (c.parentIsOriginal === true) o.parentIsOriginal = true;
+  }
   return o;
 }
 function heroMeta(m) {

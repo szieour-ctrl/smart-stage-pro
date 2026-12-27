@@ -414,6 +414,9 @@ exports.handler = async (event) => {
           p_ref: "admin:" + require("crypto").createHash("sha256").update(imageBase64).digest("hex"),
           p_project: projectId || null, p_feature: clip(ctx && ctx.heroFeature, 200) || null, p_room: clip(ctx && ctx.heroRoom, 200) || null });
       } catch (e) { console.warn("hero render not recorded:", e.message); }
+      // The same source and composition record a subscriber's order carries, kept with this render job.
+      try { if (ctx && ctx.heroCompliance) await require("./lib/hero-lineage").recordRender(userId, jobId, ctx.heroCompliance); }
+      catch (e) { console.warn("hero composition not recorded:", e.message); }
     }
 
     const out = heroSentDim ? { jobId, inputDim: heroSentDim } : { jobId };

@@ -370,6 +370,7 @@
     const cuts = [];
     for (const s of shots) { const b64 = await root.cropHeroCapture(sourceClean, s.capture); const h = await root.heroSha256(b64); cuts.push({ shot: s, b64, version: (h.hash || rnd()).slice(0, 32) }); }
     const requestKey = o.requestKey || ('hs' + rnd());
+    if (root.heroPrepareOriginal) await root.heroPrepareOriginal(roomId).catch(() => {});
     const r = await post('reserve', { pricingVersion: PRICING_VERSION, requestKey, kind: o.kind === 'iteration' ? 'iteration' : 'draft', crops: cuts.map((c, i) => ({ cropKey: 'crop' + (c.shot.id) + '-' + i, cropVersion: c.version, meta: { compliance: (root.heroComplianceContext ? root.heroComplianceContext(roomId, sourceClean) : undefined), brandingAck: (root.heroBrandingAckFor ? root.heroBrandingAckFor(roomId) || undefined : undefined), name: c.shot.name, roomName: rm.roomName, category: c.shot.category, reason: whyOf(c.shot), recommended: c.shot.recommended_photographic_style, capture: c.shot.capture, iteration: o.kind === 'iteration', correctedOnly: !!rm.correctedOnly } })) }).catch(() => null);
     if (!r) { root.showToast('Credit check failed — please try again. Nothing was charged.', 'error'); return; }
     if (!r.ok) {

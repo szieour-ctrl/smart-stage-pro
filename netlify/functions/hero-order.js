@@ -13,6 +13,7 @@ const { authUser, getJson } = require("./lib/hero-auth");
 const store = require("./lib/hero-store");
 const { heroOrderRequest, heroCompliance, HERO_STYLES, HERO_MIN_DRAFTS_TO_CHARGE, HERO_JOB_DEADLINE_SECONDS } = require("./lib/hero-credit-rules");
 const { spendAccess } = require("./debit-credit");
+const lineage = require("./lib/hero-lineage");
 
 const reply = (statusCode, obj) => ({ statusCode, headers: { "Content-Type": "application/json" }, body: JSON.stringify(obj) });
 const DRAFT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:(standard|editorial_dof|fixture_macro)$/;
@@ -54,6 +55,7 @@ exports.handler = async (event) => {
   if (action === "reserve") {
     const req = heroOrderRequest(body);
     if (req.error) return reply(req.code === "HERO_STALE" ? 409 : 400, { error: req.error, code: req.code });
+    await lineage.verifyCrops(user.id, req.crops);
     const r = await rpc("hero_reserve_order", { p_user: user.id, p_key: req.requestKey, p_kind: req.kind, p_crops: req.crops });
     if (!r.ok) return reply(503, { error: "Credits are temporarily unavailable. Nothing was charged. Please try again.", code: "HERO_AUTH_UNAVAILABLE" });
     const d = r.data;
@@ -114,7 +116,8 @@ exports.handler = async (event) => {
   }
   if (action === "context") {      // originating property and source image, for the compliance workflow of a later session
     if (!/^[0-9a-f-]{36}$/.test(String(body.cropId || ""))) return reply(400, { error: "Bad request" });
-    const r = await rpc("hero_crop_context", { p_user: user.id, p_crop: body.cropId, p_ctx: heroCompliance(body.context) });
+    const ctx = lineage.keepLineage(await lineage.compositionContext(user.id, body.cropId), heroCompliance(body.context));
+    const r = await rpc("hero_crop_context", { p_user: user.id, p_crop: body.cropId, p_ctx: ctx });
     return r.ok ? reply(200, r.data) : unavailable();
   }
   if (action === "compliance_claim") {   // asked BEFORE a purchased final is uploaded or attached: only one request may do it, once
@@ -124,8 +127,27 @@ exports.handler = async (event) => {
   }
   if (action === "compliance") {   // attachment state of a purchased final: attached, failed (with the reason) or pending
     if (!DRAFT_ID.test(String(body.draftId || ""))) return reply(400, { error: "Bad request" });
+    // "attached" is recorded by project-manage once the original is linked; the browser cannot declare it (marketing prospects have no compliance page).
+    if (body.state === "attached" && !((await lineage.compositionContext(user.id, body.draftId)) || {}).prospecting) return reply(200, { ok: true, recordedByServer: true });
     const r = await rpc("hero_final_compliance", { p_user: user.id, p_draft: body.draftId, p_state: String(body.state || ""), p_error: body.error ? String(body.error).slice(0, 300) : null });
     return r.ok ? reply(200, r.data) : unavailable();
+  }
+  // A private copy of the original photograph for listings without the photo library. Content-addressed: S3 rejects any other bytes.
+  if (action === "original_upload") {
+    const bytes = Number(body.bytes);
+    if (!lineage.SHA.test(String(body.sha || "")) || !Number.isInteger(bytes) || bytes < 1 || bytes > 6 * 1024 * 1024) return reply(400, { error: "Bad request" });
+    const key = lineage.originalKey(user.id, body.sha);
+    try {
+      if (await store.exists(key)) return reply(200, { exists: true });
+      return reply(200, { url: await store.signedPut(key, 900, { sha256hex: body.sha, contentLength: bytes }), headers: { "Content-Type": "image/jpeg", "x-amz-checksum-sha256": Buffer.from(body.sha, "hex").toString("base64") } });
+    } catch { return reply(503, { error: "Storage is temporarily unavailable.", code: "HERO_AUTH_UNAVAILABLE" }); }
+  }
+  if (action === "original") {   // the original recorded with one of the caller's own compositions; nothing else can be asked for
+    const ctx = await lineage.compositionContext(user.id, body.cropId);
+    if (!ctx || !ctx.lineage || !ctx.originalRef) return reply(404, { error: "No original is recorded with this composition.", code: "HERO_ORIGINAL_NOT_RECORDED" });
+    const key = lineage.originalKey(user.id, ctx.originalRef);
+    if (!(await store.exists(key))) return reply(404, { error: "The original has not finished uploading.", code: "HERO_ORIGINAL_PENDING" });
+    try { return reply(200, { url: await store.signedGet(key, 600) }); } catch { return reply(503, { error: "Storage is temporarily unavailable.", code: "HERO_AUTH_UNAVAILABLE" }); }
   }
   // The browser cannot mark a final delivered or ask for a refund: the upscale function reports the real result from the server.
   if (action === "final_done" || action === "final_fail") return reply(400, { error: "Delivery is recorded by the server.", code: "HERO_SERVER_RECORDED" });

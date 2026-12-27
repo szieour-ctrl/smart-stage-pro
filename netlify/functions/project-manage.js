@@ -823,6 +823,20 @@ async function addImage(projectId, imageData, userId, ab723Prompt, env) {
   // One compliance entry per purchased Hero Shot final: the entry remembers which final it came from.
   const heroDraftId = imageData.isHeroShot && HERO_DRAFT_ID.test(String(imageData.heroDraftId || "")) ? imageData.heroDraftId : null;
 
+  // Hero Shot lineage comes only from what was stored with the composition. Browser-supplied source values are never used; what is missing stays unresolved.
+  let heroContext = null;
+  if (imageData.isHeroShot) {
+    const lineage = require("./lib/hero-lineage");
+    const composition = heroDraftId || imageData.heroRenderJobId;   // a subscriber's purchased final, or an administrator's render job
+    if (composition && process.env.SUPABASE_URL) heroContext = await lineage.compositionContext(userId, composition);
+    const recorded = heroContext?.lineage ? heroContext : {};
+    imageData = { ...imageData,
+      originalUrl: await lineage.recordedOriginalUrl(userId, projectId, heroContext),
+      sourceAssetId: recorded.originalAssetId || null,
+      sourceSha256: recorded.originalSha || null,
+      heroParentAssetId: heroContext?.parentAssetId || (recorded.parentIsOriginal && recorded.originalAssetId) || null };
+  }
+
   const imageEntry = {
     imageId:     "img_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 5),
     roomName:    imageData.roomName    || "Room",
@@ -876,8 +890,9 @@ async function addImage(projectId, imageData, userId, ab723Prompt, env) {
     // Checked inside the compare-and-swap loop, so two requests arriving together cannot both add it. A hidden entry counts too.
     const registered = heroDraftId && project.images.find((img) => img.heroDraftId === heroDraftId);
     if (registered) {
-      await recordHeroAttached(userId, heroDraftId);
-      return { added: false, alreadyAttached: true, imageId: registered.imageId, imageCount: project.images.length, complianceWarning: null };
+      const linked = await completeHeroEntry(userId, registered, imageData, heroContext, store, pidKey);
+      if (linked) await recordHeroAttached(userId, heroDraftId); else await recordHeroUnlinked(userId, heroDraftId);
+      return { added: false, alreadyAttached: true, originalLinked: linked, imageId: registered.imageId, imageCount: project.images.length, complianceWarning: linked ? null : heroNotLinked };
     }
     project.images.push(imageEntry);
     project.updatedAt = new Date().toISOString();
@@ -1028,6 +1043,11 @@ async function addImage(projectId, imageData, userId, ab723Prompt, env) {
             if ((!hr || hr.status >= 300 || (hr.data && hr.data.ok === false)) && /^[0-9a-f]{64}$/.test(imageData.sourceSha256 || ""))
               hr = await supabase("POST", "rpc/hero_register_source_hash", { p_user: userId, p_staged: stagedImageId, p_sha: imageData.sourceSha256 });
             if (!hr || hr.status >= 300 || (hr.data && hr.data.ok === false)) console.warn("Hero source not recorded:", hr && hr.status, JSON.stringify(hr && hr.data).slice(0, 200));
+            // Cropped straight from a photo that finished saving after the composition was made: the parent is the source the database just verified.
+            else if (!heroParent && heroContext?.lineage && heroContext.parentIsOriginal) {
+              const row = await supabase("GET", "staged_images", null, `?id=eq.${stagedImageId}&user_id=eq.${encodeURIComponent(userId)}&select=source_asset_id&limit=1`);
+              if (row.data?.[0]?.source_asset_id) await require("./lib/hero-orders-db").rpc("hero_meta_register", { p_user: userId, p_staged: stagedImageId, p_draft: null, p_render_job: null, p_parent: row.data[0].source_asset_id });
+            }
           } catch (e) { console.warn("Hero source registration failed (non-fatal):", e.message); }
           // GAP-001B: when the source is verified (exact) and no original was captured with the Hero Shot, publish the registry disclosure copy so the
           // Compliance Page shows the original beside it. Refused (no change) for pending/unknown lineage, inactive or frozen listings. Never blocks the save.
@@ -1063,15 +1083,63 @@ async function addImage(projectId, imageData, userId, ab723Prompt, env) {
     }
   }
 
-  // Recorded here as well as by the page, so a browser closed at this moment cannot leave the final looking unattached.
-  if (heroDraftId && !complianceWarning) await recordHeroAttached(userId, heroDraftId);
+  // Complete only when the compliance record itself carries the original.
+  let originalLinked;
+  if (imageData.isHeroShot) {
+    originalLinked = await heroOriginalOnRecord(userId, imageEntry.stagedUrl);
+    if (!originalLinked && !complianceWarning) complianceWarning = heroNotLinked;
+  }
+  // Recorded here, so a browser closed at this moment cannot leave the final looking unattached.
+  if (heroDraftId) { if (originalLinked) await recordHeroAttached(userId, heroDraftId); else await recordHeroUnlinked(userId, heroDraftId); }
 
   return {
     added:      true,
+    originalLinked,
     imageId:    imageEntry.imageId,
     imageCount: project.images.length,
     complianceWarning,
   };
+}
+
+// ── HERO SHOT ORIGINAL ASSOCIATION (forward-looking; Dec 26, 2026) ───────────
+// A Hero Shot's compliance registration is complete only when its compliance record carries the original photograph.
+const heroNotLinked = "Your Hero Shot is saved, but its original photograph is not linked yet, so its compliance registration is not complete.";
+
+async function heroRow(userId, stagedUrl) {
+  if (!process.env.SUPABASE_URL || !stagedUrl) return null;
+  try {
+    const r = await supabase("GET", "staged_images", null, `?user_id=eq.${encodeURIComponent(userId)}&cloudinary_staged_url=eq.${encodeURIComponent(stagedUrl)}&is_hero_shot=eq.true&select=id,cloudinary_original_url&limit=1`);
+    return r.data?.[0] || null;
+  } catch (e) { console.warn("hero compliance record not read:", e.message); return null; }
+}
+// The database row is the compliance record: complete only when that row itself carries the original.
+async function heroOriginalOnRecord(userId, stagedUrl) {
+  return !!(await heroRow(userId, stagedUrl))?.cloudinary_original_url;
+}
+async function recordHeroUnlinked(userId, draftId) {
+  try { await require("./lib/hero-orders-db").rpc("hero_final_compliance", { p_user: userId, p_draft: draftId, p_state: "failed", p_error: "ORIGINAL_NOT_LINKED" }); }
+  catch (e) { console.warn("hero compliance state not recorded:", e.message); }
+}
+// The same composition's final, reported again. Only a composition that recorded its original can be completed here; older records are not touched.
+async function completeHeroEntry(userId, entry, imageData, context, store, pidKey) {
+  const row = await heroRow(userId, entry.stagedUrl);
+  if (row?.cloudinary_original_url) return true;
+  if (!context?.lineage || !row) return false;
+  const rpc = require("./lib/hero-orders-db").rpc;
+  const asset = context.originalAssetId || null;
+  if (asset) await rpc("hero_register_source", { p_user: userId, p_staged: row.id, p_asset: asset });
+  else if (context.originalSha) await rpc("hero_register_source_hash", { p_user: userId, p_staged: row.id, p_sha: context.originalSha });
+  if (imageData.originalUrl) {
+    await supabase("PATCH", "staged_images", { cloudinary_original_url: imageData.originalUrl }, `?id=eq.${row.id}&cloudinary_original_url=is.null`);
+    for (let i = 0; i < 6; i++) {
+      const cur = await store.getWithMetadata(pidKey); const data = cur && JSON.parse(cur.data);
+      const e = data && data.images.find((x) => x.imageId === entry.imageId);
+      if (!e || e.originalUrl) break;
+      e.originalUrl = imageData.originalUrl;
+      if ((await store.set(pidKey, JSON.stringify(data), { onlyIfMatch: cur.etag })).modified !== false) break;
+    }
+  } else await require("./lib/disclosure-original").publishDisclosureOriginal(userId, row.id);
+  return heroOriginalOnRecord(userId, entry.stagedUrl);
 }
 
 // ── HANDLER ──────────────────────────────────────────────────────────────────

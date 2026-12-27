@@ -414,6 +414,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--cream);color:var(--ink);m
 <script src="/hero-framing.js"></script>  <!-- Hero Shot composition geometry -->
 <script src="/hero-labels.js"></script>  <!-- Hero Shot card titles and EDOF/MDOF badges -->
 <script src="/hero-refine.js"></script>
+<script src="/hero-original.js"></script>   <!-- Hero Shots: the originating photograph travels with every composition (Dec 26, 2026) -->
 <script src="/hero-sub.js"></script>   <!-- Hero Shots: subscriber selector, free style examples, order flow, drafts view (Dec 17, 2026) -->   <!-- Hero Shot "Refine Composition" dialog -->
 <script src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js"></script>
 <script>
@@ -3222,12 +3223,13 @@ const SSP_INV = {
 async function saveCameraReadyToListing(orig, roomLabel) {
   const listingId = SESSION.listingId;
   if (!listingId || !(await SSP_INV.isActive(listingId))) return { status: 'skipped', reason: 'not_active' };
+  const corrected = !!orig.rootPhoto, rec = () => (corrected ? orig : orig.rootPhoto || orig);   // a correction made mid-save must not take the camera photo's identity
   if (orig.savedAssetId) return { status: 'saved', assetId: orig.savedAssetId, duplicate: true };
   const mime = orig.mimeType || '';
   if (!SSP_INV.TYPES.includes(mime)) return { status: 'failed', reason: 'unsupported_type' };
   try {
     const native = SSP_INV.bytes(orig.base64), sha = await SSP_INV.sha256(native);
-    orig.sourceSha = sha;                                   // recorded at once so a Hero Shot made while the upload is still running keeps its source
+    rec().sourceSha = sha;                                  // recorded at once so a Hero Shot made while the upload is still running keeps its source
     const d = await SSP_INV.dims(orig.base64, mime);
     if (!d) return { status: 'failed', reason: 'unreadable' };
     let proc = null, thumb = null;
@@ -3245,7 +3247,7 @@ async function saveCameraReadyToListing(orig, roomLabel) {
     if (init.status === 401) return { status: 'failed', reason: 'unauthorized' };
     if (init.status === 503) return { status: 'failed', reason: 'unavailable' };
     if (init.status !== 200) return { status: 'failed', reason: 'failed' };
-    if (init.body.duplicate) { orig.savedAssetId = init.body.assetId; return { status: 'saved', assetId: init.body.assetId, duplicate: true }; }
+    if (init.body.duplicate) { rec().savedAssetId = init.body.assetId; return { status: 'saved', assetId: init.body.assetId, duplicate: true }; }
     const U = init.body.uploads;
     await SSP_INV.put(U.native, native);
     if (proc && U.processing) await SSP_INV.put(U.processing, proc);
@@ -3253,7 +3255,7 @@ async function saveCameraReadyToListing(orig, roomLabel) {
     const done = await SSP_INV.call({ ...base, action: 'complete', uploadId: init.body.uploadId });
     if (done.status === 422) return { status: 'failed', reason: 'integrity' };
     if (done.status !== 200) return { status: 'failed', reason: done.status === 503 ? 'unavailable' : 'failed' };
-    orig.savedAssetId = done.body.assetId;
+    rec().savedAssetId = done.body.assetId;
     return { status: 'saved', assetId: done.body.assetId, duplicate: false };
   } catch (e) { return { status: 'failed', reason: /^upload/.test(e.message) ? 'upload' : 'failed' }; }
 }
@@ -3384,6 +3386,7 @@ function closeSmartCorrectResultsModal() {
   SESSION.originals.forEach(orig => {
     const result = _smartCorrectResults[orig.id];
     if (!result || result.status !== 'done' || orig.excludedFromStaging) return;
+    if (window.HeroOriginal) HeroOriginal.keepRoot(orig);   // Hero Shots keep referring to the camera original
     orig.base64 = result.correctedBase64;
     orig.dataUrl = 'data:image/jpeg;base64,' + result.correctedBase64;
     // Reset the compliance reference so generateFinal()'s lazy upload check
@@ -6986,6 +6989,7 @@ async function _generateDraftCollageInner(roomId, sourceClean, selectedShots, op
   renderRoomQueue();
 
   const batchCrops = {}; // treatments of one shot in this batch are given the very same cropped bytes
+  if (_heroAdminFlagValue) await heroPrepareOriginal(roomId).catch(() => {});   // administrator renders record their original too
   for (const shot of selectedShots) {
     try {
       const cropKey = (shot.treatmentOf || shot.id) + ':' + JSON.stringify(shot.capture);
@@ -7035,6 +7039,7 @@ async function _generateDraftCollageInner(roomId, sourceClean, selectedShots, op
       // ?heroInput=768 or 1024 is the controlled input-size comparison; the server honors it for platform admins only.
       const heroCtx = stageCtx('hero', roomId);
       heroCtx.heroFeature = shot.name; heroCtx.heroRoom = room.roomName || 'Room';   // record only: ties the render to the image saved from it
+      if (_heroAdminFlagValue) heroCtx.heroCompliance = heroComplianceContext(roomId, sourceClean);   // kept by the server with this render job
       if (_heroAdminFlagValue || new URLSearchParams(location.search).get('heroDebug') === '1') heroCtx.heroDebug = true; // admin only on the server: it returns the image it submitted
       const askedDim = Number(new URLSearchParams(location.search).get('heroInput'));
       if (askedDim === 768 || askedDim === 1024) heroCtx.inputDim = askedDim;
@@ -7507,11 +7512,17 @@ function heroParentAssetId(roomId, sourceClean) {
   return orig?.savedAssetId && sourceClean && sourceClean === orig.base64 ? orig.savedAssetId : null;
 }
 // The originating property and source image, recorded with each composition so a final bought later follows the same compliance workflow.
+// Called before a composition is ordered, so the context below can carry a reference to the original.
+async function heroPrepareOriginal(roomId) {
+  const room = SESSION.rooms.find(r => r.id === roomId);
+  if (window.HeroOriginal) await HeroOriginal.prepare(SESSION.originals.find(o => o.id === room?.originalId));
+}
 function heroComplianceContext(roomId, sourceClean) {
   const room = SESSION.rooms.find(r => r.id === roomId); const orig = SESSION.originals.find(o => o.id === room?.originalId);
   return { projectId: SESSION.projectId || null, projectAddress: SESSION.projectAddress || null, originalId: orig?.id || null, originalName: orig?.name || null, originalUrl: orig?.originalUrl || null,
     roomName: room?.roomName || null, roomMode: room?.roomMode || 'stage', correctedOnly: !!room?.correctedOnly, prospecting: !!SESSION.isProspecting,
-    parentAssetId: heroParentAssetId(roomId, sourceClean) };
+    parentAssetId: heroParentAssetId(roomId, sourceClean),
+    ...(window.HeroOriginal ? HeroOriginal.context(orig, sourceClean) : {}) };
 }
 // A purchased final found after a refresh or a later sign-in. Finishes anything the closed browser left undone, with no new charge:
 //   • saved clean photograph but no badged copy -> apply the disclosure badge here and store it;
@@ -7534,7 +7545,10 @@ async function heroResolveRecoveredFinal(roomId, entryId) {
     Object.assign(e, { finalBase64: badged, finalCleanBase64: clean });
     if (!rf.viewUrl) { rf.viewUrl = rf.downloadUrl = 'data:image/jpeg;base64,' + badged; }
     HeroSub.refresh();
-    if (rf.complianceState !== 'attached') await attachHeroShotToProject(badged, room, e, entryId);
+    if (rf.complianceState !== 'attached' && rf.complianceError === 'ORIGINAL_NOT_LINKED' && !e.complianceCtx?.lineage) {
+      // Made before originals were recorded with compositions: nothing to retry with, and nothing is guessed.
+      e.complianceAttachStatus = 'failed'; e.complianceAttachError = 'No verified original is recorded for this composition, so its compliance registration is not complete.';
+    } else if (rf.complianceState !== 'attached') await attachHeroShotToProject(badged, room, e, entryId);
   } catch (err) {
     e.resolveError = err.message; console.warn('recovered final could not be prepared:', err.message);
     showToast('Your purchased final is saved but could not be prepared just now. Nothing was charged; reopen this page to try again.', 'error');
@@ -7587,9 +7601,12 @@ async function attachHeroShotToProject(finalBase64, room, shot, shotId) {
     return;
   }
 
-  const orig = C ? { originalUrl: C.originalUrl || null, name: C.originalName || '' } : SESSION.originals.find(o => o.id === room?.originalId);
+  const O = typeof HeroOriginal !== 'undefined' ? HeroOriginal : null;
+  const liveOrig = C ? null : SESSION.originals.find(o => o.id === room?.originalId);
+  const orig = C ? { originalUrl: C.originalUrl || null, name: C.originalName || '', savedAssetId: C.originalAssetId || null, sourceSha: C.originalSha || null }
+    : (O ? O.rootOf(liveOrig) : liveOrig);
   // GAP-001: if this photo's original is still being saved to the listing, give it a moment so the source can be recorded exactly (bounded; never blocks the Hero Shot).
-  if (orig && orig.savePromise) { try { await Promise.race([orig.savePromise.catch(() => {}), new Promise(r => setTimeout(r, 25000))]); } catch (e) {} }
+  if (orig && orig.savePromise && typeof orig.savePromise.then === 'function') { try { await Promise.race([orig.savePromise.catch(() => {}), new Promise(r => setTimeout(r, 25000))]); } catch (e) {} }
 
   // Same CHECK-constraint mapping attachFinalToProject uses — staged_images.mode
   // only accepts vacant_stage/clean_and_stage/exterior_enhancement/declutter/
@@ -7626,6 +7643,12 @@ async function attachHeroShotToProject(finalBase64, room, shot, shotId) {
       renderRoomQueue(); HeroSub.refresh();
       return;
     }
+  }
+
+  // The original shown beside this Hero Shot. A library photo is published by the server; otherwise it is uploaded here.
+  let originalUrl = orig?.originalUrl || null;
+  if (!originalUrl && orig && !orig.savedAssetId && O) {
+    originalUrl = C ? await O.recoveredUrl(C, shot.heroOrder?.cropId || String(shot.draftUid || '').split(':')[0], pid, R.roomName) : await O.ensureUrl(orig, pid, R.roomName);
   }
 
   try {
@@ -7689,7 +7712,7 @@ async function attachHeroShotToProject(finalBase64, room, shot, shotId) {
               address: paddr || '',
               siteUrl: window.location.origin,
               finalKey: sig.s3Key || null,
-              originalKey: s3KeyFromUrl(orig?.originalUrl),
+              originalKey: s3KeyFromUrl(originalUrl),
               roomName: shot?.name || null, // Sep 24: prospect page now shows every shot, labeled by room
             })
           });
@@ -7719,7 +7742,7 @@ async function attachHeroShotToProject(finalBase64, room, shot, shotId) {
             roomName: shot.name || 'Hero Shot',
             tier: 'hero_shot',           // quality label — Blobs/compliance-page display only
             mode: dbMode,                // real staged_images.mode value (constraint-safe)
-            originalUrl: orig?.originalUrl || null,  // true camera-ready original, NOT the staged image
+            originalUrl,                             // true camera-ready original, NOT the staged image
             stagedUrl: sig.publicUrl,
             thumbnailUrl,
             fileName: orig?.name || '',
@@ -7735,7 +7758,7 @@ async function attachHeroShotToProject(finalBase64, room, shot, shotId) {
             heroFraming: shot.framing || null, // Vision coordinates and subscriber framing, kept separately
             heroDraftId: heroSubDraft,          // lets the server refuse a second entry for the same purchased final
             heroRenderJobId: heroSubDraft ? null : (shot.renderJobId || null),   // administrator drafts: the server looks up what it rendered
-            heroParentAssetId: (C ? C.parentAssetId : heroParentAssetId(room?.id, shot.sourceClean)) || null,   // verified server-side
+            heroParentAssetId: (C ? C.parentAssetId || (C.parentIsOriginal ? C.originalAssetId : null) : heroParentAssetId(room?.id, shot.sourceClean)) || null,   // verified server-side
           }
         })
       });
@@ -7751,8 +7774,15 @@ async function attachHeroShotToProject(finalBase64, room, shot, shotId) {
       if (shot.finalCleanBase64 && !attached.alreadyAttached) {
         await uploadCleanCopyForVideo(shot.finalCleanBase64, sig.publicUrl, R.correctedOnly ? 'digitally_enhanced' : 'virtually_staged');
       }
-      shot.complianceAttachStatus = 'success'; report('attached');
-      showToast(`✓ Hero shot added to compliance project: ${paddr || pid}`, 'success');
+      // The server records compliance completion only when the original is linked; an unlinked original is never shown as done.
+      if (attached.complianceWarning || attached.originalLinked === false) {
+        shot.complianceAttachStatus = 'failed';
+        shot.complianceAttachError = attached.complianceWarning || 'The original photograph is not linked yet.';
+        showToast(`⚠ "${shot.name}": ${shot.complianceAttachError}`, 'error');
+      } else {
+        shot.complianceAttachStatus = 'success'; report('attached');
+        showToast(`✓ Hero shot added to compliance project: ${paddr || pid}`, 'success');
+      }
     }
 
   } catch (err) {

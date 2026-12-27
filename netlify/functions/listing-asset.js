@@ -60,6 +60,27 @@ async function verifyIncoming(key, p, expectType) {
   return null;
 }
 
+// A Hero Shot bought while this photo was still uploading: the save has just resolved its source, so publish the disclosure copy and record completion.
+// Only rows that now point at this exact photo and are still waiting. Never blocks or fails the save.
+async function finishPendingHeroOriginals(userId, listingId, assetId) {
+  try {
+    // A photo cropped before its upload finished is now its own immediate parent. Only compositions that recorded this; fills empty values only.
+    const orphans = await getJson(`/rest/v1/staged_images?user_id=eq.${userId}&listing_id=eq.${listingId}&source_asset_id=eq.${assetId}&is_hero_shot=eq.true&hero_parent_asset_id=is.null&or=(hero_claim.like.final:*,hero_claim.like.render:*)&select=id,hero_claim`);
+    for (const row of (Array.isArray(orphans.body) ? orphans.body : [])) {
+      const ctx = await require("./lib/hero-lineage").compositionContext(userId, row.hero_claim.replace(/^(final|render):/, ""));
+      if (ctx?.lineage && ctx.parentIsOriginal) await rpc("hero_meta_register", { p_user: userId, p_staged: row.id, p_draft: null, p_render_job: null, p_parent: assetId });
+    }
+    const waiting = await rpc("disclosure_ready", { p_user: userId, p_listing: listingId });
+    if (!waiting.ok || !waiting.data?.ok || !waiting.data.unresolved?.length) return;
+    const ids = waiting.data.unresolved.map((u) => u.stagedId).filter((i) => /^[0-9a-f-]{36}$/.test(String(i)));
+    const r = await getJson(`/rest/v1/staged_images?id=in.(${ids.join(",")})&user_id=eq.${userId}&source_asset_id=eq.${assetId}&select=id,hero_claim`);
+    for (const row of (Array.isArray(r.body) ? r.body : [])) {
+      const done = await require("./lib/disclosure-original").publishDisclosureOriginal(userId, row.id);
+      if (done.ok && /^final:/.test(row.hero_claim || "")) await rpc("hero_final_compliance", { p_user: userId, p_draft: row.hero_claim.slice(6), p_state: "attached", p_error: null });
+    }
+  } catch (e) { console.warn("pending Hero originals not finished:", e.message); }
+}
+
 exports.handler = async (event) => {
   if (event.httpMethod !== "POST") return reply(405, { error: "Method not allowed" });
   let body; try { body = JSON.parse(event.body || "{}"); } catch { return reply(400, { error: "Invalid JSON" }); }
@@ -106,6 +127,7 @@ exports.handler = async (event) => {
           p_room: clean(body.room, 80), p_filename: clean(body.filename, 200), p_width: null, p_height: null, p_bytes: bytes, p_thumb: dup.thumbnail_key, p_processing: dup.processing_key });
         if (!r.ok) return down();
         if (!r.data.ok) return fail(r.data);
+        await finishPendingHeroOriginals(user.id, listingId, r.data.asset_id);
         return reply(200, { ok: true, duplicate: true, assetId: r.data.asset_id, linked: r.data.linked });
       }
       const uploadId = crypto.randomBytes(16).toString("hex");
@@ -136,6 +158,7 @@ exports.handler = async (event) => {
       p_thumb: thumb ? k.thumb : null, p_processing: proc ? k.processing : null });
     if (!r.ok) return down();
     if (!r.data.ok) return fail(r.data);
+    await finishPendingHeroOriginals(user.id, listingId, r.data.asset_id);
     return reply(200, { ok: true, assetId: r.data.asset_id, created: r.data.created, linked: r.data.linked });
   }
 

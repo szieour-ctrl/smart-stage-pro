@@ -28,7 +28,7 @@ function server() {
   const { handler } = require(p);
   const add = async (draft = DRAFT, extra = {}) => {
     const r = await handler({ httpMethod: "POST", headers: { "x-internal-key": "shared" }, queryStringParameters: { action: "add-image" },
-      body: JSON.stringify({ projectId: PID, userId: USER, imageData: { roomName: "Shot", isHeroShot: true, stagedUrl: "https://x/" + Math.random() + ".jpg", heroDraftId: draft, ...extra } }) }, {});
+      body: JSON.stringify({ projectId: PID, userId: USER, imageData: { roomName: "Shot", isHeroShot: true, stagedUrl: "https://x/" + Math.random() + ".jpg", heroDraftId: draft, originalUrl: "https://x/original.jpg", ...extra } }) }, {});
     assert.strictEqual(r.statusCode, 200, r.body); return JSON.parse(r.body);
   };
   return { add, images: () => JSON.parse(data["pid_" + PID]).images, hide: () => { const d = JSON.parse(data["pid_" + PID]); d.images[0].hidden = true; data["pid_" + PID] = JSON.stringify(d); }, marks };
@@ -40,7 +40,8 @@ test("server: repeating the same purchased final keeps one entry, even after the
   assert.strictEqual(first.added, true); assert.strictEqual(again.alreadyAttached, true); assert.strictEqual(again.imageId, first.imageId);
   s.hide(); await s.add();
   assert.strictEqual(s.images().length, 1); assert.strictEqual(s.images()[0].hidden, true);
-  assert.ok(s.marks.every(([f, a]) => f === "hero_final_compliance" && a.p_state === "attached" && a.p_user === USER));
+  // no compliance database here, so nothing may be recorded as complete
+  assert.ok(s.marks.every(([f, a]) => f === "hero_final_compliance" && a.p_state === "failed" && a.p_user === USER));
 });
 
 test("server: eight simultaneous requests for one final add one entry", async () => {

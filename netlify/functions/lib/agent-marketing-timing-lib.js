@@ -10,7 +10,7 @@
 const TAG_RE = /\[[^\]\n]{1,40}\]/g;
 
 /** The body for the with-timestamps endpoint. The tagged narration is sent as written; tags are not spoken. */
-function buildRequest(taggedText, { modelId = "eleven_v3", speed } = {}) {
+function buildRequest(taggedText, { modelId = "eleven_v4", speed } = {}) {
   const body = { text: String(taggedText || ""), model_id: modelId };
   if (speed) body.voice_settings = { speed };
   return body;

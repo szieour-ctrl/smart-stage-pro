@@ -11,7 +11,7 @@ function fake(text, per = 0.05) {
 const TEXT = "[warm] Homes sold for 99.4% of list price. [confident] Six of 14 cut their price, which matters.";
 
 test("request and endpoint", () => {
-  assert.deepStrictEqual(t.buildRequest("hi"), { text: "hi", model_id: "eleven_v3" });
+  assert.deepStrictEqual(t.buildRequest("hi"), { text: "hi", model_id: "eleven_v4" });
   assert.deepStrictEqual(t.buildRequest("hi", { speed: 0.95 }).voice_settings, { speed: 0.95 });
   assert.strictEqual(t.endpointPath("abc"), "/v1/text-to-speech/abc/with-timestamps");
 });

@@ -817,6 +817,9 @@ const LTX_PRESETS = {
   parallax_push: { label: "Parallax Push", desc: "A gentle push-in with real layered micro-parallax — foreground shifts slightly faster than background for genuine dimensional depth.", eligibility: "single_or_pair", category: "Camera Movement", openPlanSafe: false },
   pan_zoom_reveal: { label: "Pan + Zoom Reveal", desc: "A lateral pan combined with a gentle push-in, emphasizing more of the space already visible in the photo.", eligibility: "single_or_pair", category: "Camera Movement", openPlanSafe: false },
 
+  // Demo build only (Dec 30, 2026).
+  pull_back_wide: { label: "Wide Pull-Back", desc: "A slow camera pull-back that widens the view.", eligibility: "single_or_pair", category: "Open-Plan Only", openPlanSafe: true, openPlanOnly: true, demoOnly: true },
+
   // ── Ambient Detail ────────────────────────────────────────────────────
   living_room_ambient: { label: "Living Room Ambient", desc: "Stable frame with subtle ambient motion — fireplace flicker or ceiling fan rotation — only for elements already visible.", eligibility: "single_or_pair", category: "Ambient Detail", openPlanSafe: true },
   fireplace_flicker: { label: "Fireplace Flicker", desc: "Locked-off shot, existing fireplace flame flickers naturally. Requires a visible fireplace in the photo.", eligibility: "single_or_pair", category: "Ambient Detail", openPlanSafe: true },
@@ -1417,7 +1420,7 @@ function applyPlanEntryToFrame(f, entry) {
     // else in this file — doesn't actually validate against THIS file's
     // own REVEAL_PRESETS list either.
     const preset = REVEAL_PRESETS[f.revealPreset];
-    const validEndMotion = entry.revealEndMotion && preset && preset.allowedEndMotions.includes(entry.revealEndMotion)
+    const validEndMotion = entry.revealEndMotion && preset && revealEndMotions(preset).includes(entry.revealEndMotion)
       && (f.motion !== "ltx" || eligiblePresetsFor(f, LTX_PRESETS).some(([key]) => key === entry.revealEndMotion));
     f.endMotion = validEndMotion ? entry.revealEndMotion : defaultEndMotionForEngine(f.revealPreset, f.motion);
   } else {
@@ -2248,6 +2251,13 @@ function isDemoViewer() {
   } catch (e) { return false; }
 }
 
+// Demo build: every AI Motion can follow any of the three Room Reveal styles.
+function revealEndMotions(preset) {
+  if (!isDemoViewer()) return preset.allowedEndMotions;
+  const motions = Object.keys(LTX_PRESETS).filter(k => k !== "living_room_ambient");
+  return [...new Set([...preset.allowedEndMotions.filter(k => k !== "living_room_ambient"), ...motions])];
+}
+
 function eligiblePresetsFor(frame, presetsTable) {
   presetsTable = presetsTable || KLING_PRESETS;
   const isExterior = frame.isExterior; // explicit flag from Step 1 — never inferred from the room label
@@ -2259,6 +2269,7 @@ function eligiblePresetsFor(frame, presetsTable) {
   const demoViewer = isDemoViewer();
   let entries = Object.entries(presetsTable).filter(([key, p]) => {
     if (demoViewer && key === "living_room_ambient") return false;
+    if (!demoViewer && p.demoOnly) return false;
     let baseEligible;
     if (p.eligibility === "single_or_pair") baseEligible = true;
     else if (p.eligibility === "exterior_only") baseEligible = isExterior;
@@ -2361,7 +2372,7 @@ function renderRevealPresetControls(f, refreshFn) {
   let availableEndMotions;
   if (engine === "ltx") {
     const eligibleKeys = new Set(eligiblePresetsFor(f, LTX_PRESETS).map(([key]) => key));
-    availableEndMotions = preset.allowedEndMotions.filter(key => isLtxName(key) && eligibleKeys.has(key));
+    availableEndMotions = revealEndMotions(preset).filter(key => isLtxName(key) && eligibleKeys.has(key));
   } else {
     availableEndMotions = preset.allowedEndMotions.filter(key => !isLtxName(key));
   }
@@ -2411,7 +2422,7 @@ function setMotionType(id, useReveal) {
       // belongs to) instead of defaultEndMotionForEngine.
       const preset = REVEAL_PRESETS[f.revealPreset];
       const priorPick = f.motion === "ltx" ? f.ltxPreset : f.kenBurnsPreset;
-      f.endMotion = (priorPick && preset && preset.allowedEndMotions.includes(priorPick))
+      f.endMotion = (priorPick && preset && revealEndMotions(preset).includes(priorPick))
         ? priorPick
         : defaultEndMotionForEngine(f.revealPreset, f.motion);
     }
@@ -2432,7 +2443,7 @@ function setRevealPreset(id, presetKey) {
   // valid choice (e.g. push_in under Classic Reveal) may not be legal
   // under the newly-selected preset (e.g. Luxury Drift excludes push_in).
   const preset = REVEAL_PRESETS[presetKey];
-  if (!preset.allowedEndMotions.includes(f.endMotion)) {
+  if (!revealEndMotions(preset).includes(f.endMotion)) {
     f.endMotion = preset.allowedEndMotions[0];
   }
   checkAutoSelectOverride(id);

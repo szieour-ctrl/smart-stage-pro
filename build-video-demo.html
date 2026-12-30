@@ -2229,7 +2229,18 @@ function frameUsesAiMotion(f) {
 
 // Dec 30, 2026: Living Room Ambient is removed for the demo account only. Display only;
 // prompts and clip length are decided on the server.
+// Set once from the server when the 3 s motion build has been released to everyone.
+let newMotionReleased = false;
+function loadReleaseSwitches() {
+  const token = reelAccessToken();
+  if (!token) return;
+  fetch("/.netlify/functions/release-switches", { headers: { Authorization: "Bearer " + token } })
+    .then(r => r.ok ? r.json() : null)
+    .then(d => { newMotionReleased = !!(d && d.released && d.released.ai_motion_3s); })
+    .catch(() => {});
+}
 function isDemoViewer() {
+  if (newMotionReleased) return true;
   try {
     const part = reelAccessToken().split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
     const u = JSON.parse(atob(part));
@@ -4495,6 +4506,7 @@ function saveReelMotion() {
 }
 if (urlParams.get("reels") === "1") document.getElementById("reelModeBar").classList.remove("hidden");
 
+loadReleaseSwitches();
 loadGallery();
 refreshBalanceDisplay();
 // NEW (this session — fixing a real bug) — the narration toggle's initial

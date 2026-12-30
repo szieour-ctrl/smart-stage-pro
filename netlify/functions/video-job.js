@@ -398,6 +398,10 @@ async function isDemoAccount(userId) {
   } catch (err) { console.error("demo account check failed:", err.message); }
   return false;
 }
+// The 3 s AI Motion build (short prompts, 3 s clips): the demo account always, everyone once its release switch is 'live'.
+async function usesNewMotion(userId) {
+  return (await isDemoAccount(userId)) || (await require("./lib/release-switch").isReleased("ai_motion_3s"));
+}
 async function frameLimit(userId) {
   return (await isDemoAccount(userId)) ? MAX_FRAMES_PER_JOB : STANDARD_MAX_FRAMES;
 }
@@ -1523,7 +1527,7 @@ async function createVideoJob({ listingId, projectId, userId, frames, formats, m
     const endCardPayload = await buildEndCardPayload({ userId, projectId, listingId, requestedVariant: endCardVariant });
     await dispatchToRailway({
       // Dec 30, 2026: short AI Motion prompts and 3 s clips, demo account only until Demo testing passes.
-      demoMotion: await isDemoAccount(userId),
+      demoMotion: await usesNewMotion(userId),
       ...endCardPayload,
       jobId:      job.id,
       projectId,
@@ -1942,7 +1946,7 @@ async function regenerateVideoJob({ jobId, userId, frames, formats, musicStyle, 
     const endCardPayload = await buildEndCardPayload({ userId, projectId: existing.project_id, listingId: existing.listing_id, requestedVariant: endCardVariant });
     await dispatchToRailway({
       // Dec 30, 2026: short AI Motion prompts and 3 s clips, demo account only until Demo testing passes.
-      demoMotion: await isDemoAccount(userId),
+      demoMotion: await usesNewMotion(userId),
       ...endCardPayload,
       jobId,
       // Oct 18, 2026: this dispatch omitted projectId, so Railway stored the

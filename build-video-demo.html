@@ -635,6 +635,24 @@ const PREVIEW_CLIP_URLS = {
   pan_left_push:    `${MOTION_PREVIEW_BASE}/pan_left_push.mp4`,
   pan_right_push:   `${MOTION_PREVIEW_BASE}/pan_right_push.mp4`,
   float_pull_back:  `${MOTION_PREVIEW_BASE}/float_pull_back.mp4`,
+  // Pull-back combos, Static and the demo scene styles ("_reveal" = before/after version)
+  static:                           `${MOTION_PREVIEW_BASE}/static.mp4`,
+  pull_back_pan_left:               `${MOTION_PREVIEW_BASE}/pull_back_pan_left.mp4`,
+  pull_back_pan_right:              `${MOTION_PREVIEW_BASE}/pull_back_pan_right.mp4`,
+  pan_left_pull_back:               `${MOTION_PREVIEW_BASE}/pan_left_pull_back.mp4`,
+  pan_right_pull_back:              `${MOTION_PREVIEW_BASE}/pan_right_pull_back.mp4`,
+  feature_four:                     `${MOTION_PREVIEW_BASE}/feature_four.mp4`,
+  kb_zoom:                          `${MOTION_PREVIEW_BASE}/kb_zoom.mp4`,
+  split_open:                       `${MOTION_PREVIEW_BASE}/split_open.mp4`,
+  bloom:                            `${MOTION_PREVIEW_BASE}/bloom.mp4`,
+  wipe_zoom:                        `${MOTION_PREVIEW_BASE}/wipe_zoom.mp4`,
+  diagonal_snap:                    `${MOTION_PREVIEW_BASE}/diagonal_snap.mp4`,
+  kb_zoom_reveal:                   `${MOTION_PREVIEW_BASE}/kb_zoom_reveal.mp4`,
+  split_open_reveal:                `${MOTION_PREVIEW_BASE}/split_open_reveal.mp4`,
+  bloom_reveal:                     `${MOTION_PREVIEW_BASE}/bloom_reveal.mp4`,
+  half_half_reveal:                 `${MOTION_PREVIEW_BASE}/half_half_reveal.mp4`,
+  wipe_zoom_reveal:                 `${MOTION_PREVIEW_BASE}/wipe_zoom_reveal.mp4`,
+  diagonal_snap_reveal:             `${MOTION_PREVIEW_BASE}/diagonal_snap_reveal.mp4`,
 };
 
 const KEN_BURNS_PRESETS = {
@@ -2391,7 +2409,7 @@ function renderRevealPresetControls(f, refreshFn) {
       <select class="preset-select" onchange="setRevealPreset(${f.id}, this.value); ${refreshFn}">
         ${presetOptions}
       </select>
-      <button class="preview-btn" onclick="openMotionPreview('${f.revealPreset}', 'kenburns')">&#9654; Preview</button>
+      <button class="preview-btn" onclick="openMotionPreview('${f.revealPreset}', 'kenburns', true)">&#9654; Preview</button>
     </div>
     <div class="preset-desc">${SCENE_STYLES[f.revealPreset].desc}</div>
   `;
@@ -2991,11 +3009,11 @@ function renderLightboxControls(id) {
 // ── MOTION PREVIEW — placeholder modal until real stock clips exist.
 // Deliberately does not fake a video; says so plainly per the locked
 // decision rather than showing a static image dressed up as a preview.
-function openMotionPreview(presetKey, type) {
+function openMotionPreview(presetKey, type, reveal) {
   const st0 = document.getElementById("previewStage"); st0.style.aspectRatio = ""; st0.style.width = ""; st0.style.margin = ""; st0.style.overflow = "";
   const preset = type === "kling" ? KLING_PRESETS[presetKey] : (type === "ltx" ? LTX_PRESETS[presetKey] : KEN_BURNS_PRESETS[presetKey]);
   if (!preset) return;
-  const clipUrl = PREVIEW_CLIP_URLS[presetKey];
+  const clipUrl = PREVIEW_CLIP_URLS[reveal ? `${presetKey}_reveal` : presetKey];
   document.getElementById("previewStage").innerHTML = clipUrl
     ? `<button class="lightbox-close" onclick="closePreview()">&times;</button>
        <video id="previewStageVideo" src="${clipUrl}" controls controlsList="nodownload noplaybackrate noremoteplayback" disablePictureInPicture disableRemotePlayback oncontextmenu="return false;" autoplay muted playsinline style="width:100%;height:100%;object-fit:contain;background:#000;"></video>`
@@ -3013,6 +3031,8 @@ function openMotionPreview(presetKey, type) {
   // controlsList can't hide, so looping happens via JS instead.
   const previewVideo = document.getElementById("previewStageVideo");
   if (previewVideo) {
+    // A clip not uploaded yet shows the same message as an unlisted one.
+    previewVideo.addEventListener("error", () => { previewVideo.outerHTML = `<div class="play-icon">&#9654;</div><div class="coming-soon">Video coming soon</div>`; });
     previewVideo.addEventListener("ended", () => { previewVideo.currentTime = 0; previewVideo.play(); });
   }
 }

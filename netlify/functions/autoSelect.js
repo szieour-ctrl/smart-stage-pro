@@ -128,7 +128,7 @@ const VALID_LTX_PRESETS = new Set([
   "cinematic_push", "rack_focus", "luxury_drift", "architectural_glide",
   "corner_to_corner_drift", "floating_camera_drift", "parallax_push",
   "pan_zoom_reveal", "orbit_arc", "crane_up", "crane_down",
-  "living_room_ambient", "fireplace_flicker", "water_motion", "outdoor_breeze",
+  "fireplace_flicker", "water_motion", "outdoor_breeze",
 ]);
 
 // NEW (this session — real bug found via a live frontend crash: "Cannot
@@ -187,21 +187,21 @@ const REVEAL_PRESET_END_MOTIONS = {
     ...COMPOUND_END_MOTIONS,
     "cinematic_push", "luxury_drift", "floating_camera_drift", "architectural_glide", "corner_to_corner_drift",
     "orbit_arc", "rack_focus", "drone_boom_up", "crane_up", "crane_down", "parallax_push", "pan_zoom_reveal",
-    "living_room_ambient", "fireplace_flicker", "water_motion", "outdoor_breeze",
+    "fireplace_flicker", "water_motion", "outdoor_breeze",
   ],
   luxury_drift: [
     "drift", "float_pull_back", "pan_left", "pan_right", "float", "luxury_parallax",
     ...COMPOUND_END_MOTIONS,
     "luxury_drift", "floating_camera_drift", "architectural_glide", "corner_to_corner_drift",
     "orbit_arc", "drone_boom_up", "crane_up", "crane_down", "pan_zoom_reveal",
-    "living_room_ambient", "fireplace_flicker", "water_motion", "outdoor_breeze",
+    "fireplace_flicker", "water_motion", "outdoor_breeze",
   ],
   cinematic_reveal: [
     "push_in", "pull_back", "float_pull_back", "pan_left", "pan_right", "tilt_up", "tilt_down", "drift", "float", "luxury_parallax",
     ...COMPOUND_END_MOTIONS,
     "cinematic_push", "luxury_drift", "floating_camera_drift", "architectural_glide", "corner_to_corner_drift",
     "orbit_arc", "rack_focus", "drone_boom_up", "crane_up", "crane_down", "parallax_push", "pan_zoom_reveal",
-    "living_room_ambient", "fireplace_flicker", "water_motion", "outdoor_breeze",
+    "fireplace_flicker", "water_motion", "outdoor_breeze",
   ],
 };
 

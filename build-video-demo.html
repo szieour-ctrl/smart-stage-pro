@@ -591,7 +591,6 @@ const PREVIEW_CLIP_URLS = {
   // the actual file is renamed (or re-uploaded under the new name) on
   // the hosting side, whichever Sam prefers.
   pull_back_wide:               `${MOTION_PREVIEW_BASE}/room_reveal.mp4`,
-  living_room_ambient:          `${MOTION_PREVIEW_BASE}/living_room_ambient.mp4`,
   corner_to_corner_drift:       `${MOTION_PREVIEW_BASE}/corner_to_corner_drift.mp4`,
   drone_boom_up:                `${MOTION_PREVIEW_BASE}/drone_boom_up.mp4`,
   water_motion:                 `${MOTION_PREVIEW_BASE}/water_motion.mp4`,
@@ -733,7 +732,7 @@ const REVEAL_PRESETS = {
       ...COMPOUND_END_MOTIONS,
       "cinematic_push", "luxury_drift", "floating_camera_drift", "architectural_glide", "corner_to_corner_drift",
       "orbit_arc", "rack_focus", "drone_boom_up", "crane_up", "crane_down", "parallax_push", "pan_zoom_reveal",
-      "living_room_ambient", "fireplace_flicker", "water_motion", "outdoor_breeze",
+      "fireplace_flicker", "water_motion", "outdoor_breeze",
     ],
   },
   luxury_drift: {
@@ -744,7 +743,7 @@ const REVEAL_PRESETS = {
       ...COMPOUND_END_MOTIONS,
       "luxury_drift", "floating_camera_drift", "architectural_glide", "corner_to_corner_drift",
       "orbit_arc", "drone_boom_up", "crane_up", "crane_down", "pan_zoom_reveal",
-      "living_room_ambient", "fireplace_flicker", "water_motion", "outdoor_breeze",
+      "fireplace_flicker", "water_motion", "outdoor_breeze",
     ],
   },
   cinematic_reveal: {
@@ -755,7 +754,7 @@ const REVEAL_PRESETS = {
       ...COMPOUND_END_MOTIONS,
       "cinematic_push", "luxury_drift", "floating_camera_drift", "architectural_glide", "corner_to_corner_drift",
       "orbit_arc", "rack_focus", "drone_boom_up", "crane_up", "crane_down", "parallax_push", "pan_zoom_reveal",
-      "living_room_ambient", "fireplace_flicker", "water_motion", "outdoor_breeze",
+      "fireplace_flicker", "water_motion", "outdoor_breeze",
     ],
   },
 };
@@ -818,7 +817,6 @@ const LTX_PRESETS = {
   pan_zoom_reveal: { label: "Pan + Zoom Reveal", desc: "A lateral pan combined with a gentle push-in, emphasizing more of the space already visible in the photo.", eligibility: "single_or_pair", category: "Camera Movement", openPlanSafe: false },
 
   // ── Ambient Detail ────────────────────────────────────────────────────
-  living_room_ambient: { label: "Living Room Ambient", desc: "Stable frame with subtle ambient motion — fireplace flicker or ceiling fan rotation — only for elements already visible.", eligibility: "single_or_pair", category: "Ambient Detail", openPlanSafe: true },
   fireplace_flicker: { label: "Fireplace Flicker", desc: "Locked-off shot, existing fireplace flame flickers naturally. Requires a visible fireplace in the photo.", eligibility: "single_or_pair", category: "Ambient Detail", openPlanSafe: true },
   water_motion: { label: "Water Motion", desc: "Locked-off exterior shot, gentle natural ripples across existing water. Requires a visible pool, pond, or water feature.", eligibility: "exterior_only", category: "Ambient Detail", openPlanSafe: false },
   outdoor_breeze: { label: "Outdoor Breeze", desc: "Locked-off exterior shot, subtle breeze through existing trees or landscaping. Requires visible foliage.", eligibility: "exterior_only", category: "Ambient Detail", openPlanSafe: false },

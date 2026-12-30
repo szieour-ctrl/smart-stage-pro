@@ -690,6 +690,22 @@ const KEN_BURNS_PRESETS = {
   pan_right_pull_back: { label: "Pan Right → Pull Back", desc: "Travels right, then opens out to the full room. Real photo only, nothing invented." },
 };
 
+// Scene styles (demo build, Dec 30, 2026). The key shown on screen is what Railway renders.
+const SCENE_STYLES = {
+  feature_four: { label: "Feature Four", desc: "Moves between features, then back to the full room." },
+  kb_zoom: { label: "Zoom", desc: "Drifts across the room, then zooms in on a feature." },
+  split_open: { label: "Split Open", desc: "Zooms to one feature, then a second. On a Room Reveal the Original splits open." },
+  bloom: { label: "Circle", desc: "Starts close, then pulls out. On a Room Reveal a circle opens." },
+  half_half: { label: "Half and Half", desc: "Original and enhanced share the screen, then the enhanced photo takes over.", pairOnly: true },
+  wipe_zoom: { label: "Wipe and Zoom", desc: "Eases in, then zooms to a feature. On a Room Reveal it wipes left to right." },
+  diagonal_snap: { label: "Diagonal Snap", desc: "Zooms in, then snaps back to the full room. On a Room Reveal it wipes diagonally." },
+};
+Object.assign(KEN_BURNS_PRESETS, SCENE_STYLES);
+// Feature Four has no Room Reveal version.
+const revealStyleKeys = () => Object.keys(SCENE_STYLES).filter(k => k !== "feature_four");
+const isStyleReveal = f => f.motion !== "ltx" && f.revealPreset !== "feature_four" && !!SCENE_STYLES[f.revealPreset];
+const revealName = key => (REVEAL_PRESETS[key] || SCENE_STYLES[key] || {}).label;
+
 // Reveal Presets — mirrors REVEAL_PRESETS in assemble.js exactly (label +
 // allowedEndMotions) — kept as two separate copies since frontend/backend
 // are two different repos/runtimes.
@@ -954,6 +970,7 @@ const AUTO_KEN_BURNS_BY_ROOM = {
 };
 function effectiveKenBurnsPreset(f) {
   if (f.kenBurnsPreset && f.kenBurnsPreset !== "auto") return f.kenBurnsPreset;
+  if (frames[0] === f && !f.isHeroShot && isDemoViewer()) return "feature_four";
   const narrationOn = window._voiceKey !== undefined ? !!window._voiceKey : window._narrationPreference !== false;
   if (narrationOn && frames.length > 1 && frames[frames.length - 1] === f) return "float";
   const roomType = f.isExterior ? "exterior" : (ROOM_TYPE_TO_BACKEND[f.room] || "default");
@@ -961,8 +978,11 @@ function effectiveKenBurnsPreset(f) {
 }
 function kenBurnsOptionsHtml(f) {
   const selected = effectiveKenBurnsPreset(f);
-  return Object.entries(KEN_BURNS_PRESETS).filter(([key]) => key !== "auto")
-    .map(([key, p]) => `<option value="${key}" ${selected === key ? "selected" : ""}>${p.label}</option>`).join("");
+  const options = keys => keys.map(key => `<option value="${key}" ${selected === key ? "selected" : ""}>${KEN_BURNS_PRESETS[key].label}</option>`).join("");
+  const moves = Object.keys(KEN_BURNS_PRESETS).filter(key => key !== "auto" && !SCENE_STYLES[key]);
+  if (!isDemoViewer()) return options(moves);
+  return `<optgroup label="Camera moves">${options(moves)}</optgroup>` +
+    `<optgroup label="Scene styles">${options(Object.keys(SCENE_STYLES).filter(k => !SCENE_STYLES[k].pairOnly))}</optgroup>`;
 }
 function buildRealFrame(f) {
   const roomType = f.isExterior ? "exterior" : (ROOM_TYPE_TO_BACKEND[f.room] || "default");
@@ -1116,7 +1136,7 @@ function buildRealFrame(f) {
     // held (stale client, direct API call).
     useRevealEffect: isKenBurnsOrLtx ? !!f.useRevealEffect : false,
     revealPreset: (isKenBurnsOrLtx && f.useRevealEffect) ? (f.revealPreset || "classic_reveal") : undefined,
-    endMotion: (isKenBurnsOrLtx && f.useRevealEffect) ? (f.endMotion || defaultEndMotionForEngine(f.revealPreset || "classic_reveal", f.motion)) : undefined,
+    endMotion: (isKenBurnsOrLtx && f.useRevealEffect && !isStyleReveal(f)) ? (f.endMotion || defaultEndMotionForEngine(f.revealPreset || "classic_reveal", f.motion)) : undefined,
     // "ltx" → "kling" (Sep 10, 2026 full Kling revert) — Room Reveal's
     // "AI Motion" continuation now renders via Kling, matching the
     // standalone dropdown's engine. useLtxMotion (the variable name) is
@@ -1450,6 +1470,10 @@ function applyAutoSelectionPlanClient(plan) {
     const f = byId.get(rawEntry.frameId);
     if (!f) return;
     const entry = resolvePlanEntry(f, rawEntry);
+    // Demo: Auto's pick for the opening photo is Feature Four.
+    if (!reordered.length && !f.isHeroShot && isDemoViewer() && entry.engine === "ken_burns" && entry.structure !== "room_reveal") {
+      entry.motionPreset = "feature_four";
+    }
     autoSelectPlan.set(f.id, entry);
     applyPlanEntryToFrame(f, entry);
     reordered.push(f);
@@ -1540,7 +1564,7 @@ function planSignatureFor(entry) {
 }
 function engineLabel(sig) {
   if (!sig) return "";
-  if (sig.startsWith("reveal:")) { const [, preset, engine] = sig.split(":"); return `${REVEAL_PRESETS[preset]?.label || "Room Reveal"} (${engine === "ltx" ? "AI Motion" : "Ken Burns"})`; }
+  if (sig.startsWith("reveal:")) { const [, preset, engine] = sig.split(":"); return `${revealName(preset) || "Room Reveal"} (${engine === "ltx" ? "AI Motion" : "Ken Burns"})`; }
   if (sig.startsWith("kling:")) { const key = sig.split(":")[1]; return key === "generic" ? "AI Transformation" : (KLING_PRESETS[key]?.label || "AI Transformation"); }
   if (sig.startsWith("ltx:")) { const key = sig.split(":")[1]; return key === "none" ? "AI Motion" : (LTX_PRESETS[key]?.label || "AI Motion"); }
   const key = sig.split(":")[1];
@@ -2342,8 +2366,9 @@ function renderRevealPresetControls(f, refreshFn) {
   // a bad value degrades to Classic Reveal instead of crashing this
   // entire step — the same "don't trust upstream data" posture the rest
   // of this codebase already applies everywhere else.
+  const styled = isDemoViewer() && isStyleReveal(f);
   const presetKey = (f.revealPreset && REVEAL_PRESETS[f.revealPreset]) ? f.revealPreset : "classic_reveal";
-  if (f.revealPreset && !REVEAL_PRESETS[f.revealPreset]) {
+  if (f.revealPreset && !styled && !REVEAL_PRESETS[f.revealPreset]) {
     console.error(`[reveal] Unrecognized revealPreset "${f.revealPreset}" on frame ${f.id} — falling back to classic_reveal instead of crashing.`);
   }
   const preset = REVEAL_PRESETS[presetKey];
@@ -2357,7 +2382,20 @@ function renderRevealPresetControls(f, refreshFn) {
   const endMotion = f.endMotion || defaultEndMotionForEngine(presetKey, f.motion);
 
   const presetOptions = Object.entries(REVEAL_PRESETS)
-    .map(([key, p]) => `<option value="${key}" ${presetKey === key ? "selected" : ""}>${p.label}</option>`).join("");
+    .map(([key, p]) => `<option value="${key}" ${!styled && presetKey === key ? "selected" : ""}>${p.label}</option>`).join("")
+    + (isDemoViewer() && f.motion !== "ltx" ? `<optgroup label="Scene styles">${revealStyleKeys()
+      .map(key => `<option value="${key}" ${styled && f.revealPreset === key ? "selected" : ""}>${SCENE_STYLES[key].label}</option>`).join("")}</optgroup>` : "");
+  if (styled) { // the style is the whole scene, so there is no End Motion to pick
+    return `
+    <div class="preset-row">
+      <select class="preset-select" onchange="setRevealPreset(${f.id}, this.value); ${refreshFn}">
+        ${presetOptions}
+      </select>
+      <button class="preview-btn" onclick="openMotionPreview('${f.revealPreset}', 'kenburns')">&#9654; Preview</button>
+    </div>
+    <div class="preset-desc">${SCENE_STYLES[f.revealPreset].desc}</div>
+  `;
+  }
 
   // THE REAL GATING ENFORCEMENT, frontend side (mirrors renderPipeline.js's
   // server-side clamp exactly): only show End Motion options belonging to
@@ -2406,7 +2444,8 @@ function setMotionType(id, useReveal) {
   f.useRevealEffect = useReveal;
   if (useReveal) {
     f.revealPreset = f.revealPreset || "classic_reveal";
-    if (!f.endMotion) {
+    if (f.motion === "ltx" && SCENE_STYLES[f.revealPreset]) f.revealPreset = "classic_reveal";
+    if (!f.endMotion && !isStyleReveal(f)) {
       // FIX (this session — Sam's report: overriding structure from
       // Standard Motion to Room Reveal silently replaced the already-
       // chosen specific motion — e.g. pan_right, the exact motion the AI's
@@ -2443,6 +2482,11 @@ function setRevealPreset(id, presetKey) {
   // valid choice (e.g. push_in under Classic Reveal) may not be legal
   // under the newly-selected preset (e.g. Luxury Drift excludes push_in).
   const preset = REVEAL_PRESETS[presetKey];
+  if (!preset) { // a scene style
+    f.endMotion = undefined;
+    checkAutoSelectOverride(id);
+    return;
+  }
   if (!revealEndMotions(preset).includes(f.endMotion)) {
     f.endMotion = preset.allowedEndMotions[0];
   }
@@ -2769,6 +2813,7 @@ function setMotion(id, motion) {
   // AI Motion, and vice versa). Re-resolve to that preset's first
   // allowed option IN THE NEW ENGINE'S namespace, rather than leave a
   // stale cross-namespace value sitting there until generation time.
+  if (motion === "ltx" && SCENE_STYLES[f.revealPreset]) f.revealPreset = "classic_reveal"; // styles are not AI Motion
   if (f.useRevealEffect && (motion === "kenburns" || motion === "ltx")) {
     f.endMotion = defaultEndMotionForEngine(f.revealPreset || "classic_reveal", motion);
   }
@@ -3005,7 +3050,7 @@ function updateKlingCountBar() {
 // "what's actually selected" reads identically in both places, and can
 // never drift into two different labels for the same frame state.
 function resolveMotionLabel(f) {
-  if (f.useRevealEffect) return REVEAL_PRESETS[f.revealPreset]?.label || "Reveal";
+  if (f.useRevealEffect) return revealName(f.revealPreset) || "Reveal";
   if (f.motion === "kling") return KLING_PRESETS[f.preset]?.label || "AI Transformation";
   if (f.motion === "ltx") return LTX_PRESETS[f.ltxPreset]?.label || "AI Motion";
   return KEN_BURNS_PRESETS[effectiveKenBurnsPreset(f)]?.label || "Ken Burns";
@@ -3203,7 +3248,8 @@ async function renderConfirmStep() {
       // screen before (the loading message) stuck forever, no visible
       // error. Same failure shape as Step 3's crash, different line.
       const motionLabel = f.useRevealEffect
-        ? `${REVEAL_PRESETS[f.revealPreset]?.label || "Reveal"} + ${(f.motion === "ltx" ? LTX_PRESETS[f.endMotion]?.label : KEN_BURNS_PRESETS[f.endMotion]?.label) || "End Motion"} (${f.motion === "ltx" ? "AI Motion" : "Ken Burns"})`
+        ? (isStyleReveal(f) ? `${SCENE_STYLES[f.revealPreset].label} (Room Reveal)`
+          : `${REVEAL_PRESETS[f.revealPreset]?.label || "Reveal"} + ${(f.motion === "ltx" ? LTX_PRESETS[f.endMotion]?.label : KEN_BURNS_PRESETS[f.endMotion]?.label) || "End Motion"} (${f.motion === "ltx" ? "AI Motion" : "Ken Burns"})`)
         : (f.motion === "kling"
             ? (KLING_PRESETS[f.preset]?.label || "AI Transformation")
             : (f.motion === "ltx"

@@ -1089,6 +1089,8 @@ function demoSceneSeconds(f) {
   if (after) return 3 + (reveal ? 2.1 : 0) + lengths[after] + 0.5;
   if (reveal && ai) return 9;
   if (reveal && !edge && isStyleReveal(f)) return lengths[preset];
+  const style = !reveal && !ai && !edge && lengths[effectiveKenBurnsPreset(f)];
+  if (style) return style;
   if (edge || reveal || ai) return 7;
   const previous = frames.slice(0, i).reverse().find(x => !x.isHeroShot);
   if (previous && roomOf(previous) === roomOf(f)) return 5;

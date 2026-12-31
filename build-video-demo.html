@@ -192,11 +192,22 @@ body{font-family:'DM Sans',sans-serif;background:var(--cream);color:var(--ink);m
 .frame-thumb-clickable{cursor:pointer;}
 .preset-row{display:flex;gap:6px;align-items:stretch;}
 .preset-row .preset-select{flex:1;}
-.kb-tabs{display:flex;gap:8px;margin-bottom:8px;}
+.kb-tabs{display:flex;gap:4px;margin-bottom:8px;background:var(--cream);border-radius:6px;padding:4px;overflow-x:auto;}
+.kb-tab{flex:1 0 auto;border:0;background:transparent;border-radius:4px;padding:7px 8px;font-family:'DM Sans',sans-serif;font-size:0.72rem;font-weight:600;color:var(--ink);cursor:pointer;white-space:nowrap;}
+.kb-tab.on{background:var(--ink);color:var(--gold-light);}
 .kb-head{font-size:0.66rem;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--muted);margin:10px 0 6px;}
-.kb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:6px;margin-bottom:8px;}
-.kb-tile{border:1px solid var(--border);background:#fff;border-radius:4px;padding:8px 6px;font-family:'DM Sans',sans-serif;font-size:0.74rem;line-height:1.25;color:var(--ink);cursor:pointer;}
+.kb-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:8px;}
+.kb-grid.two{grid-template-columns:repeat(2,minmax(0,1fr));}
+.kb-tile{border:1px solid var(--border);background:#fff;border-radius:6px;padding:10px 6px;font-family:'DM Sans',sans-serif;font-size:0.74rem;line-height:1.25;color:var(--ink);cursor:pointer;}
+.kb-icon{display:block;font-size:1rem;line-height:1.2;color:var(--gold);margin-bottom:2px;}
 .kb-tile.on{background:var(--ink);color:var(--gold-light);border-color:var(--ink);}
+.kb-foot{position:sticky;bottom:0;display:flex;align-items:center;gap:10px;background:#fff;border-top:1px solid var(--border);padding:10px 0;margin-top:6px;}
+.kb-foot .preview-btn{flex:0 0 auto;}
+.kb-foot b{display:block;font-size:0.78rem;}
+.kb-foot span{display:block;font-size:0.72rem;color:var(--muted);line-height:1.35;}
+@media (max-width:480px){.kb-tab{padding:7px 3px;font-size:0.66rem;}}
+.cmb-meta{float:right;font-size:0.72rem;font-weight:700;color:var(--muted);}
+.motion-btn.hidden{display:none;}
 .preview-btn{flex-shrink:0;background:var(--ink);color:var(--gold-light);border:none;border-radius:3px;padding:7px 12px;font-size:0.7rem;font-weight:600;letter-spacing:0.03em;cursor:pointer;white-space:nowrap;}
 .preview-btn:hover{background:#2a241e;}
 
@@ -1004,12 +1015,84 @@ const AUTO_KEN_BURNS_BY_ROOM = {
 };
 function effectiveKenBurnsPreset(f) {
   if (f.kenBurnsPreset && f.kenBurnsPreset !== "auto") return f.kenBurnsPreset;
-  if (frames[0] === f && !f.isHeroShot && isDemoViewer()) return "feature_four";
+  if (isDemoViewer()) return demoKenBurnsPicks().get(f) || "push_in";
   const narrationOn = window._voiceKey !== undefined ? !!window._voiceKey : window._narrationPreference !== false;
   if (narrationOn && frames.length > 1 && frames[frames.length - 1] === f) return "float";
   const roomType = f.isExterior ? "exterior" : (ROOM_TYPE_TO_BACKEND[f.room] || UPLOAD_ROOM_TYPES[f.room] || "default");
-  if (roomType === "openplan" && isDemoViewer()) return "pan_right";
   return AUTO_KEN_BURNS_BY_ROOM[roomType] || AUTO_KEN_BURNS_BY_ROOM.default;
+}
+// Demo (Dec 31): automatic Ken Burns picks mix Scene Styles with the combined moves Sam kept (Dec 29 list),
+// so one move does not repeat down the storyboard. Small rooms keep plain moves; Hero Shots keep calm ones.
+const DEMO_KB_POOLS = {
+  exterior: ["pull_back_pan_right", "split_open", "soft_push_float_push", "diagonal_snap", "pull_back_pan_left"],
+  openplan: ["kb_zoom", "pull_back_pan_right", "split_open", "soft_push_float_diagonal", "bloom", "pan_left_push", "wipe_zoom", "float_pull_back"],
+  kitchen: ["wipe_zoom", "pan_right_push", "kb_zoom", "push_tilt_down", "diagonal_snap", "pan_left_push"],
+  living: ["bloom", "soft_push_float_gentle_diagonal", "diagonal_snap", "pan_left_push", "split_open", "float_pull_back"],
+  primary_bedroom: ["kb_zoom", "push_tilt_up", "bloom", "soft_push_float_push"],
+  primary_bathroom: ["wipe_zoom", "push_tilt_down", "diagonal_snap"],
+  bedroom: ["push_in", "tilt_up", "drift"],
+  bathroom: ["tilt_down", "pan_right", "push_in"],
+  utility: ["push_in", "pan_left", "tilt_up"],
+  hero: ["restrained_push", "soft_hold", "push_in", "drift"],
+  default: ["kb_zoom", "soft_push_float_gentle_diagonal", "bloom", "float_pull_back", "push_in"],
+};
+function demoKbCategory(f) {
+  if (f.isHeroShot) return "hero";
+  if (f.isExterior) return "exterior";
+  const label = `${f.room === "Other" ? f.roomOther || "" : f.room || ""} ${f.roomGroupLabel || ""}`;
+  if (/laundry|mud|closet|pantry|garage/i.test(label)) return "utility";
+  const type = ROOM_TYPE_TO_BACKEND[f.room] || UPLOAD_ROOM_TYPES[f.room]
+    || [["openplan", /open plan|great room/i], ["kitchen", /kitchen/i], ["bathroom", /bath/i], ["bedroom", /bed|suite/i], ["living", /living|family|dining|office/i]]
+      .filter(([, re]) => re.test(label)).map(([t]) => t)[0];
+  if (type === "bedroom" || type === "bathroom") return /primary|master/i.test(label) ? `primary_${type}` : type;
+  if (type === "dining" || type === "flex") return "living";
+  return DEMO_KB_POOLS[type] ? type : "default";
+}
+function demoKenBurnsPicks() {
+  const picks = new Map(), used = {};
+  const narrationOn = window._voiceKey !== undefined ? !!window._voiceKey : window._narrationPreference !== false;
+  let previous = null;
+  frames.forEach((f, i) => {
+    if (f.useRevealEffect || (f.motion && f.motion !== "kenburns")) { previous = null; return; }
+    let key = f.kenBurnsPreset && f.kenBurnsPreset !== "auto" ? f.kenBurnsPreset : null;
+    if (!key && i === 0 && !f.isHeroShot) key = "feature_four";
+    if (!key && narrationOn && frames.length > 1 && i === frames.length - 1) key = "float";
+    if (!key) {
+      const pool = DEMO_KB_POOLS[demoKbCategory(f)];
+      const free = pool.filter(k => k !== previous);
+      const least = Math.min(...free.map(k => used[k] || 0));
+      key = free.find(k => (used[k] || 0) === least);
+      // The AI's own pick for this photo wins when it is an unused combined move from the room's list and the turn is not a Scene Style's.
+      if (!SCENE_STYLES[key] && !used[f.aiKenBurns] && f.aiKenBurns !== previous && pool.includes(f.aiKenBurns)) key = f.aiKenBurns;
+    }
+    used[key] = (used[key] || 0) + 1;
+    previous = key;
+    picks.set(f, key);
+  });
+  return picks;
+}
+// Demo: a Room Reveal nobody has styled yet takes the next reveal or style in turn.
+const DEMO_REVEALS = ["classic_reveal", "split_open", "luxury_drift", "half_half", "cinematic_reveal", "wipe_zoom"];
+function nextRevealPreset(f) {
+  if (!isDemoViewer()) return "classic_reveal";
+  return DEMO_REVEALS[frames.slice(0, frames.indexOf(f)).filter(x => x.useRevealEffect).length % DEMO_REVEALS.length];
+}
+// The scene length the video renderer will use for this photo (mirrors setSceneLengths there), before narration padding.
+function demoSceneSeconds(f) {
+  if (f.motion === "kling") return null;
+  if (f.isHeroShot) return 5;
+  const i = frames.indexOf(f), edge = i === 0 || i === frames.length - 1;
+  const roomOf = x => x.isExterior ? "exterior" : (ROOM_TYPE_TO_BACKEND[x.room] || UPLOAD_ROOM_TYPES[x.room] || "default");
+  const reveal = !!(f.useRevealEffect && f.beforeUrl), ai = f.motion === "ltx", preset = f.revealPreset || "classic_reveal";
+  const lengths = { kb_zoom: 7, feature_four: 7, split_open: 7, bloom: 6, half_half: 6, wipe_zoom: 5, diagonal_snap: 5 };
+  const after = aiStyleKey(f);
+  if (after) return 3 + (reveal ? 2.1 : 0) + lengths[after] + 0.5;
+  if (reveal && ai) return 9;
+  if (reveal && !edge && isStyleReveal(f)) return lengths[preset];
+  if (edge || reveal || ai) return 7;
+  const previous = frames.slice(0, i).reverse().find(x => !x.isHeroShot);
+  if (previous && roomOf(previous) === roomOf(f)) return 5;
+  return ["exterior", "openplan", "living", "dining", "bedroom"].includes(roomOf(f)) ? 7 : ["kitchen", "bathroom"].includes(roomOf(f)) ? 6 : 5;
 }
 function kenBurnsOptionsHtml(f) {
   const selected = effectiveKenBurnsPreset(f);
@@ -1019,23 +1102,91 @@ function kenBurnsOptionsHtml(f) {
   return `<optgroup label="Camera moves">${options(moves)}</optgroup>` +
     `<optgroup label="Scene styles">${options(Object.keys(SCENE_STYLES).filter(k => !SCENE_STYLES[k].pairOnly))}</optgroup>`;
 }
-// Dec 31 (demo): Scene Styles and Camera Moves are two buttons, each with its choices side by side.
-const tileHtml = (selected, label, onclick) => `<button type="button" class="kb-tile${selected ? " on" : ""}" aria-pressed="${selected}" onclick="${onclick}">${label}</button>`;
-function kbPickerHtml(f) {
-  const chosen = effectiveKenBurnsPreset(f);
-  const tab = f.kbTab || (SCENE_STYLES[chosen] ? "styles" : "moves");
-  const tiles = keys => `<div class="kb-grid">${keys.map(k => tileHtml(k === chosen, KEN_BURNS_PRESETS[k].label, `setKenBurnsPreset(${f.id}, '${k}')`)).join("")}</div>`;
-  const moves = Object.keys(KEN_BURNS_PRESETS).filter(k => k !== "auto" && !SCENE_STYLES[k]);
-  const combined = k => KEN_BURNS_PRESETS[k].label.includes("\u2192");
-  return `<div class="kb-tabs">${[["styles", "Scene Styles"], ["moves", "Camera Moves"]].map(([k, label]) =>
-      `<button type="button" class="motion-btn${tab === k ? " active kenburns" : ""}" onclick="setKbTab(${f.id}, '${k}')">${label}</button>`).join("")}</div>`
-    + (tab === "styles" ? tiles(Object.keys(SCENE_STYLES).filter(k => !SCENE_STYLES[k].pairOnly))
-      : `<div class="kb-head">Single moves</div>${tiles(moves.filter(k => !combined(k)))}<div class="kb-head">Combined moves</div>${tiles(moves.filter(combined))}`);
-}
-function setKbTab(id, tab) {
-  frames.find(x => x.id === id).kbTab = tab;
+// Demo (Dec 31, Sam's mock-up): one category on screen at a time, no drop-downs.
+const tileHtml = (selected, label, onclick, icon) => `<button type="button" class="kb-tile${selected ? " on" : ""}" aria-pressed="${selected}" onclick="${onclick}">${icon ? `<span class="kb-icon" aria-hidden="true">${icon}</span>` : ""}${label}</button>`;
+const BASIC_MOVES = ["push_in", "pull_back", "pan_left", "pan_right", "tilt_up", "tilt_down"];
+const MOVE_ICONS = { push_in: "&#8853;", pull_back: "&#8854;", pan_left: "&#8592;", pan_right: "&#8594;", tilt_up: "&#8593;", tilt_down: "&#8595;", float: "&#8776;", static: "&#9633;", restrained_push: "&#8853;" };
+const COMBINED_FAMILIES = ["Soft Push", "Push", "Pan", "Pull Back", "Float"];
+const moveFamily = k => KEN_BURNS_PRESETS[k].label.split(" \u2192 ")[0].replace(/^Pan .*/, "Pan");
+const moveCategory = k => SCENE_STYLES[k] ? "styles" : KEN_BURNS_PRESETS[k].label.includes("\u2192") ? "combined" : BASIC_MOVES.includes(k) ? "basic" : "subtle";
+function setPickTab(id, prop, value) {
+  frames.find(x => x.id === id)[prop] = value;
   renderMotionStep();
   if (!document.getElementById("lightboxOverlay").classList.contains("hidden")) renderLightboxControls(id);
+}
+const tabBar = (f, prop, items, current) => `<div class="kb-tabs">${items.map(([k, label]) =>
+  `<button type="button" class="kb-tab${current === k ? " on" : ""}" onclick="setPickTab(${f.id}, '${prop}', '${k}')">${label}</button>`).join("")}</div>`;
+const tileGrid = (tiles, wide) => `<div class="kb-grid${wide ? " two" : ""}">${tiles.join("")}</div>`;
+// Ken Burns movements and Scene Styles, by category. `pick` returns the click code for a key.
+function kbPickerHtml(f, keys, chosen, prop, pick) {
+  const categories = [["styles", "Scene Styles"], ["basic", "Basic Moves"], ["subtle", "Subtle Moves"], ["combined", "Combined Moves"]]
+    .filter(([c]) => keys.some(k => moveCategory(k) === c));
+  const has = c => categories.some(([k]) => k === c);
+  const tab = has(f[prop]) ? f[prop] : has(keys.includes(chosen) && moveCategory(chosen)) ? moveCategory(chosen) : (categories[0] || [])[0];
+  let shown = keys.filter(k => moveCategory(k) === tab), filters = "";
+  if (tab === "combined") {
+    const families = COMBINED_FAMILIES.filter(x => shown.some(k => moveFamily(k) === x));
+    const family = families.includes(f[prop + "Family"]) ? f[prop + "Family"]
+      : families.includes(shown.includes(chosen) && moveFamily(chosen)) ? moveFamily(chosen) : families[0];
+    filters = tabBar(f, prop + "Family", families.map(x => [x, x]), family);
+    shown = shown.filter(k => moveFamily(k) === family);
+  }
+  return tabBar(f, prop, categories, tab) + filters
+    + tileGrid(shown.map(k => tileHtml(k === chosen, KEN_BURNS_PRESETS[k].label, pick(k), MOVE_ICONS[k] || "&#8599;")), tab === "combined");
+}
+const kbFooter = (label, desc, preview) => `<div class="kb-foot">${preview ? `<button type="button" class="preview-btn" onclick="${preview}">&#9654; Preview</button>` : ""}<div><b>${label}</b><span>${desc}</span></div></div>`;
+// Everything under the Ken Burns / AI Motion / AI Transformations buttons, for the demo account.
+function demoMotionControls(f, refreshFn) {
+  const reveal = !!(f.isBeforeAfter && f.useRevealEffect);
+  const toggle = f.isBeforeAfter && f.motion !== "kling" && !f.isHeroShot ? renderMotionTypeToggle(f, refreshFn) : "";
+  if (f.motion === "kling") {
+    const eligible = eligiblePresetsFor(f, KLING_PRESETS), p = KLING_PRESETS[f.preset];
+    if (!eligible.length) return `<div class="preset-disabled-note">No AI Transformations available for this room yet \u2014 these all require a before/after pair.</div>`;
+    return tileGrid(eligible.map(([k, x]) => tileHtml(f.preset === k, x.label, `setPreset(${f.id}, '${k}'); ${refreshFn}`)), true)
+      + kbFooter(p ? p.label : "Choose a transformation", p ? p.desc : "Pick a transformation to see what it does.", p ? `openMotionPreview('${f.preset}', 'kling')` : "");
+  }
+  const ai = f.motion === "ltx";
+  if (!reveal && !ai) {
+    const chosen = effectiveKenBurnsPreset(f);
+    const keys = Object.keys(KEN_BURNS_PRESETS).filter(k => k !== "auto" && !(SCENE_STYLES[k] && (SCENE_STYLES[k].pairOnly || f.isHeroShot)));
+    return toggle + kbPickerHtml(f, keys, chosen, "kbTab", k => `setKenBurnsPreset(${f.id}, '${k}'); ${refreshFn}`)
+      + (f.isHeroShot ? `<div class="preset-desc">Ken Burns only. A Hero Shot stays right after its parent photo.</div>` : "")
+      + kbFooter(KEN_BURNS_PRESETS[chosen].label, KEN_BURNS_PRESETS[chosen].desc,
+        SCENE_STYLES[chosen] ? `openMotionPreview('${chosen}', 'kenburns')` : `openLivePreview(${f.id}, '${chosen}')`);
+  }
+  // Room Reveal and AI Motion are built in steps; one step is on screen at a time.
+  const presetKey = f.revealPreset || "classic_reveal", styled = reveal && isStyleReveal(f);
+  const eligibleAi = eligiblePresetsFor(f, LTX_PRESETS);
+  const movement = reveal ? (styled ? null : f.endMotion || defaultEndMotionForEngine(presetKey, f.motion)) : f.ltxPreset;
+  const steps = [...(reveal ? [["reveal", "Reveal"]] : []), ...(styled ? [] : [["move", ai ? "AI Movement" : "End Move"]]), ...(ai ? [["after", "Scene Style After"]] : [])];
+  const step = steps.some(([k]) => k === f.pickStep) ? f.pickStep : reveal ? "reveal" : "move";
+  let body = "", foot = "";
+  if (step === "reveal") {
+    const keys = [...Object.keys(REVEAL_PRESETS), ...(ai ? [] : revealStyleKeys())];
+    body = tileGrid(keys.map(k => tileHtml(presetKey === k, revealName(k), `setRevealPreset(${f.id}, '${k}'); ${refreshFn}`)));
+    foot = kbFooter(revealName(presetKey), (REVEAL_PRESETS[presetKey] || SCENE_STYLES[presetKey]).desc,
+      styled ? `openMotionPreview('${presetKey}', 'kenburns', true)` : "");
+  } else if (step === "move" && ai) {
+    const keys = reveal ? revealEndMotions(REVEAL_PRESETS[presetKey]).filter(k => eligibleAi.some(([e]) => e === k)) : eligibleAi.map(([k]) => k);
+    const pick = k => reveal ? `setEndMotion(${f.id}, '${k}'); ${refreshFn}` : `setLtxPreset(${f.id}, '${k}'); ${refreshFn}`;
+    body = LTX_CATEGORY_ORDER.map(category => {
+      const group = keys.filter(k => LTX_PRESETS[k].category === category);
+      return group.length ? `<div class="kb-head">${category}</div>${tileGrid(group.map(k => tileHtml(movement === k, LTX_PRESETS[k].label, pick(k))))}` : "";
+    }).join("") || `<div class="preset-disabled-note">No AI Motion presets available for this room yet.</div>`;
+    const p = LTX_PRESETS[movement];
+    foot = kbFooter(p ? p.label : "Choose a movement", p ? p.desc : "Pick a camera movement to see what it does.", p ? `openMotionPreview('${movement}', 'ltx')` : "");
+  } else if (step === "move") {
+    const keys = REVEAL_PRESETS[presetKey].allowedEndMotions.filter(k => !LTX_PRESETS[k]);
+    body = kbPickerHtml(f, keys, movement, "endTab", k => `setEndMotion(${f.id}, '${k}'); ${refreshFn}`);
+    const p = KEN_BURNS_PRESETS[movement] || {};
+    foot = kbFooter(p.label || "End move", "The camera move that continues after the reveal.", `openLivePreview(${f.id}, '${movement}')`);
+  } else {
+    body = aiSceneStyleHtml(f, refreshFn) || `<div class="preset-desc">Choose an AI movement first, then add a Scene Style to follow it.</div>`;
+    const key = aiStyleKey(f);
+    foot = kbFooter(key ? SCENE_STYLES[key].label : "No Scene Style", key ? "Plays after the 3 second AI movement." : "Optional.",
+      key ? `openMotionPreview('${key}', 'kenburns')` : "");
+  }
+  return toggle + (steps.length > 1 ? tabBar(f, "pickStep", steps, step) : "") + body + foot;
 }
 function buildRealFrame(f) {
   const roomType = f.isExterior ? "exterior" : (ROOM_TYPE_TO_BACKEND[f.room] || UPLOAD_ROOM_TYPES[f.room] || "default");
@@ -1481,6 +1632,11 @@ function applyPlanEntryToFrame(f, entry) {
     // function — a stale autoSelect.js should still produce a working AI
     // Motion selection in the UI, not silently degrade to Ken Burns.
     f.motion = (entry.revealEngine === "ltx" || entry.revealEngine === "kling") ? "ltx" : "kenburns";
+    // Demo: the planner only knows the three reveals, so Ken Burns reveals take turns with the Scene Style reveals.
+    if (isDemoViewer() && f.motion === "kenburns") {
+      f.revealPreset = nextRevealPreset(f);
+      if (autoSelectPlan && autoSelectPlan.get(f.id) === entry) autoSelectPlan.set(f.id, { ...entry, revealPreset: f.revealPreset });
+    }
     // FIX (this session — Sam's report: reveal end motions were always
     // push_in for Classic/Cinematic Reveal and always drift for Luxury
     // Drift, regardless of what the staged photo actually showed. Root
@@ -1496,7 +1652,7 @@ function applyPlanEntryToFrame(f, entry) {
     const preset = REVEAL_PRESETS[f.revealPreset];
     const validEndMotion = entry.revealEndMotion && preset && revealEndMotions(preset).includes(entry.revealEndMotion)
       && (f.motion !== "ltx" || eligiblePresetsFor(f, LTX_PRESETS).some(([key]) => key === entry.revealEndMotion));
-    f.endMotion = validEndMotion ? entry.revealEndMotion : defaultEndMotionForEngine(f.revealPreset, f.motion);
+    f.endMotion = isStyleReveal(f) ? undefined : validEndMotion ? entry.revealEndMotion : defaultEndMotionForEngine(f.revealPreset, f.motion);
   } else {
     f.useRevealEffect = false;
     f.revealPreset = undefined;
@@ -1510,6 +1666,11 @@ function applyPlanEntryToFrame(f, entry) {
     } else {
       f.motion = "kenburns";
       f.kenBurnsPreset = (entry.engine === "ken_burns" && entry.motionPreset) || "auto";
+      if (isDemoViewer() && f.kenBurnsPreset !== "feature_four") {
+        f.aiKenBurns = entry.motionPreset || null;
+        f.kenBurnsPreset = "auto";
+        if (autoSelectPlan && autoSelectPlan.get(f.id) === entry) autoSelectPlan.set(f.id, { ...entry, motionPreset: null });
+      }
     }
   }
   f.overrideAcknowledged = null;
@@ -2324,10 +2485,24 @@ function loadReleaseSwitches() {
     .then(d => { newMotionReleased = !!(d && d.released && d.released.ai_motion_3s); })
     .catch(() => {});
 }
+// Who is signed in does not change when the hourly token runs out, so which screens show must not either.
+// (Dec 31: an expired token was bringing back the old drop-downs.) Every server call still checks a live token.
+function signedInToken() {
+  const live = reelAccessToken();
+  if (live) return live;
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (/^sb-.+-auth-token/.test(k)) {
+      const p = JSON.parse(localStorage.getItem(k) || "null");
+      if (p && p.access_token) return p.access_token;
+    }
+  }
+  return "";
+}
 function isDemoViewer() {
   if (newMotionReleased) return true;
   try {
-    const part = reelAccessToken().split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const part = signedInToken().split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
     const u = JSON.parse(atob(part));
     return u.email === "demo@smartstagepro.com" && !!(u.app_metadata && u.app_metadata.ux001 === true);
   } catch (e) { return false; }
@@ -2502,7 +2677,7 @@ function setMotionType(id, useReveal) {
   if (useReveal && (f.isHeroShot || f.isAiRecomposed || f.treatment === 'ai_recomposed')) return; // Room Reveal needs a genuine Vacant-to-Staged pair
   f.useRevealEffect = useReveal;
   if (useReveal) {
-    f.revealPreset = f.revealPreset || "classic_reveal";
+    f.revealPreset = f.revealPreset || nextRevealPreset(f);
     if (f.motion === "ltx" && SCENE_STYLES[f.revealPreset]) f.revealPreset = "classic_reveal";
     if (!f.endMotion && !isStyleReveal(f)) {
       // FIX (this session — Sam's report: overriding structure from
@@ -2645,6 +2820,7 @@ function renderMotionFrameCard(f, i) {
         -->
         <div class="current-motion-banner">
           <div class="cmb-label">Currently assigned</div>
+          ${isDemoViewer() && demoSceneSeconds(f) ? `<div class="cmb-meta">${demoSceneSeconds(f)}s &middot; ${f.motion === "ltx" ? "AI Motion" : "Ken Burns"}</div>` : ""}
           <div class="cmb-value">${resolveMotionLabel(f)}${f.useRevealEffect ? ` (${f.motion === "ltx" ? "AI Motion" : "Ken Burns"} continuation)` : ""}</div>
           ${autoSelectPlan && autoSelectPlan.has(f.id) && f.aiReasoning ? `<div class="cmb-reasoning">&#10024; ${f.overrideAcknowledged ? "AI originally suggested this differently: " : "Why: "}"${f.aiReasoning.replace(/"/g, '&quot;')}"</div>` : ""}
         </div>
@@ -2663,7 +2839,7 @@ function renderMotionFrameCard(f, i) {
           small override link that only the rare "this pairing is wrong"
           case will ever need to notice or click.
         -->
-        ${f.beforeUrl ? (
+        ${f.beforeUrl && !(isDemoViewer() && f.isHeroShot) ? (
           f.isBeforeAfter
             ? `<div class="before-after-chip">&#10003; Known pair &mdash; eligible for hero transformation presets</div>
                <div style="font-size:0.7rem;margin-top:4px;"><a href="javascript:void(0)" onclick="toggleBeforeAfter(${f.id}, false)" style="color:var(--muted);">Not a real match? Use single image only</a></div>`
@@ -2671,19 +2847,19 @@ function renderMotionFrameCard(f, i) {
         ) : ""}
         <div class="motion-toggle">
           <button class="motion-btn kenburns ${f.motion==='kenburns'?'active kenburns':''}" onclick="setMotion(${f.id}, 'kenburns')">Ken Burns</button>
-          <button class="motion-btn kling ${f.motion==='ltx'?'active kling':''}" onclick="setMotion(${f.id}, 'ltx')" ${f.isHeroShot ? 'disabled title="Hero Shots use Ken Burns motion"' : ''}>AI Motion</button>
-          <button class="motion-btn kling ${f.motion==='kling'?'active kling':''}" onclick="setMotion(${f.id}, 'kling')" ${(eligible.length && !f.isHeroShot) ? "" : (f.isHeroShot ? 'disabled title="Hero Shots use Ken Burns motion"' : 'disabled title="Needs a before/after pair"')}>AI Transformations</button>
+          <button class="motion-btn kling ${f.motion==='ltx'?'active kling':''}${isDemoViewer() && f.isHeroShot ? ' hidden' : ''}" onclick="setMotion(${f.id}, 'ltx')" ${f.isHeroShot ? 'disabled title="Hero Shots use Ken Burns motion"' : ''}>AI Motion</button>
+          <button class="motion-btn kling ${f.motion==='kling'?'active kling':''}${isDemoViewer() && f.isHeroShot ? ' hidden' : ''}" onclick="setMotion(${f.id}, 'kling')" ${(eligible.length && !f.isHeroShot) ? "" : (f.isHeroShot ? 'disabled title="Hero Shots use Ken Burns motion"' : 'disabled title="Needs a before/after pair"')}>AI Transformations</button>
         </div>
 
+        ${isDemoViewer() ? demoMotionControls(f, `renderMotionStep()`) : `
         ${f.motion === 'kenburns' ? `
           ${f.isBeforeAfter ? renderMotionTypeToggle(f, `renderMotionStep()`) : ""}
           ${(!f.isBeforeAfter || !f.useRevealEffect) ? `
-            ${isDemoViewer() ? kbPickerHtml(f) : ""}
             <div class="preset-row">
-              ${isDemoViewer() ? "" : `<select class="preset-select" onchange="setKenBurnsPreset(${f.id}, this.value)">
+              <select class="preset-select" onchange="setKenBurnsPreset(${f.id}, this.value)">
                 ${kenBurnsOptions}
-              </select>`}
-              <button class="preview-btn" onclick="${isDemoViewer() && !SCENE_STYLES[effectiveKenBurnsPreset(f)] ? `openLivePreview(${f.id}, '${effectiveKenBurnsPreset(f)}')` : `openMotionPreview('${effectiveKenBurnsPreset(f)}', 'kenburns')`}">&#9654; Preview</button>
+              </select>
+              <button class="preview-btn" onclick="openMotionPreview('${effectiveKenBurnsPreset(f)}', 'kenburns')">&#9654; Preview</button>
             </div>
             <div class="preset-desc">${selectedKenBurnsPreset?.desc || "Pick a movement to see what it does."}</div>
           ` : renderRevealPresetControls(f, `renderMotionStep()`)}
@@ -2730,6 +2906,7 @@ function renderMotionFrameCard(f, i) {
           ` : `<div class="preset-disabled-note">No AI Motion presets available for this room yet.</div>`
           ) : renderRevealPresetControls(f, `renderMotionStep()`)}
         ` : ""}
+        `}
       </div>
     </div>`;
 }
@@ -3019,12 +3196,12 @@ function renderLightboxControls(id) {
         <button class="motion-btn kling ${f.motion==='ltx'?'active kling':''}" onclick="setMotion(${f.id}, 'ltx'); renderLightboxControls(${f.id});" ${f.isHeroShot ? 'disabled title="Hero Shots use Ken Burns motion"' : ''}>AI Motion</button>
         <button class="motion-btn kling ${f.motion==='kling'?'active kling':''}" onclick="setMotion(${f.id}, 'kling'); renderLightboxControls(${f.id});" ${(eligible.length && !f.isHeroShot) ? "" : (f.isHeroShot ? 'disabled title="Hero Shots use Ken Burns motion"' : 'disabled title="Needs a before/after pair"')}>AI Transformations</button>
       </div>
-      ${f.motion === 'kenburns' ? `
+      ${isDemoViewer() ? demoMotionControls(f, `renderLightboxControls(${f.id})`) : f.motion === 'kenburns' ? `
         ${f.isBeforeAfter ? renderMotionTypeToggle(f, `renderLightboxControls(${f.id})`) : ""}
         ${(!f.isBeforeAfter || !f.useRevealEffect) ? `
-          ${isDemoViewer() ? kbPickerHtml(f) : `<select class="preset-select" onchange="setKenBurnsPreset(${f.id}, this.value)">
+          <select class="preset-select" onchange="setKenBurnsPreset(${f.id}, this.value)">
             ${kenBurnsOptionsHtml(f)}
-          </select>`}
+          </select>
           <div class="preset-desc">${KEN_BURNS_PRESETS[effectiveKenBurnsPreset(f)]?.desc || "Pick a movement to see what it does."}</div>
         ` : renderRevealPresetControls(f, `renderLightboxControls(${f.id})`)}
       ` : (f.motion === 'kling' ? (eligible.length > 0 ? `
@@ -3132,10 +3309,8 @@ function aiSceneStyleHtml(f, refreshFn) {
   const key = aiStyleKey(f);
   const pick = k => `setAiSceneStyle(${f.id}, '${k}'); ${refreshFn.replace(/"/g, "&quot;")}`;
   return `
-    <div class="kb-head">Then a Scene Style (optional)</div>
     <div class="kb-grid">${tileHtml(!key, "None", pick(""))}${Object.entries(SCENE_STYLES).filter(([, style]) => !style.pairOnly)
       .map(([k, style]) => tileHtml(key === k, style.label, pick(k))).join("")}</div>
-    ${key ? `<div class="preset-row"><button class="preview-btn" onclick="openMotionPreview('${key}', 'kenburns')">&#9654; Preview</button></div>` : ""}
     <div class="preset-desc">Plays at its normal speed after the 3 second AI movement, so the scene runs longer.</div>
   `;
 }

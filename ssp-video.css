@@ -60,6 +60,7 @@ body.uxv .uxv-live img,body.uxv .uxv-stage img{position:absolute;inset:0;width:1
 body.uxv .uxv-live i,body.uxv .uxv-stage i{position:absolute;right:8px;top:8px;font-style:normal;background:rgba(0,0,0,.65);color:#fff;font-size:.7rem;font-weight:700;padding:3px 8px;border-radius:3px;}
 body.uxv .uxv-meta .uxv-move-name{color:var(--ink);font-size:.78rem;}
 body.uxv .uxv-edit{margin:auto 8px 8px;}
+body.uxv .uxv-wait{width:100%;background:var(--cream);border:1px solid var(--border);border-radius:4px;padding:10px 14px;font-size:.85rem;font-weight:600;text-align:center;}
 body.uxv .uxv-backdrop{display:none;}
 body.uxv .uxv-editor{display:none;}
 body.uxv.uxv-sheet .uxv-backdrop,body.uxv .uxv-reel.open .uxv-backdrop{display:block;position:fixed;inset:0;z-index:199;background:rgba(26,23,20,.78);}
@@ -72,7 +73,7 @@ body.uxv .uxv-view{display:flex;flex-direction:column;justify-content:center;min
 body.uxv .uxv-view .uxv-stage{width:100%;max-width:calc((94vh - 130px) * 1.5);aspect-ratio:3/2;margin:0 auto;}
 body.uxv .uxv-controls{overflow:auto;min-height:0;border-left:1px solid var(--border);}
 body.uxv .uxv-preview-note{font-size:.74rem;color:var(--muted);padding:8px 4px 0;text-align:center;}
-body.uxv .uxv-editor .frame-card{padding:14px;}
+body.uxv .uxv-editor .frame-card{padding:14px 14px 0;}
 body.uxv .uxv-editor .frame-thumb-sm{display:none;}
 body.uxv #stepMotion[data-view="format"] .uxv-split,body.uxv #stepMotion[data-view="format"] #uxvMotionTools,
 body.uxv #stepMotion[data-view="format"] #klingCountBar{display:none;}

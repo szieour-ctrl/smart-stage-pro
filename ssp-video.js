@@ -242,7 +242,7 @@
     f.useRevealEffect = true;
     f.motion = 'kenburns';
     f.preset = null;
-    f.revealPreset = f.revealPreset || 'classic_reveal';
+    f.revealPreset = f.revealPreset || root.nextRevealPreset(f);
     f.endMotion = defaultEndMotionForEngine(f.revealPreset, 'kenburns');
   }
   const videoView = () => ({
@@ -335,10 +335,14 @@
     busy = kind;
     button.disabled = true;
     button.textContent = kind === 'order' ? 'Working out the order…' : 'Choosing motion…';
+    const wait = Object.assign(document.createElement('div'), { className: 'uxv-wait', textContent: 'We are arranging your photos and planning motions. This can take 1–2 minutes.' });
+    wait.setAttribute('role', 'status');
+    $(kind === 'order' ? 'uxvOrderTools' : 'uxvMotionTools').prepend(wait);
     let message = '';
     try { apply(await proposal(button)); }
     catch (e) { console.error('[uxv] suggestion failed:', e.message); message = 'The suggestion did not finish. Nothing was changed; you can try again.'; }
     busy = '';
+    wait.remove();
     redraw(message);
   }
 

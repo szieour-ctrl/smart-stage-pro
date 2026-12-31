@@ -1394,7 +1394,7 @@ async function createVideoJob({ listingId, projectId, userId, frames, formats, m
       job_id:           job.id,
       staged_image_id:  f.stagedImageId || null,
       image_url:        f.imageUrl,
-      ...(f.assetId ? { asset_id: f.assetId } : {}),   // GAP-001: stable identifier; legacy frames add no key
+      ...(frames.some(x => x.assetId) ? { asset_id: f.assetId || null } : {}),   // GAP-001: stable identifier. A bulk insert needs the same keys on every row; requests with none add no key
       before_url:       f.beforeUrl || null,
       is_before_after:  !!f.isBeforeAfter,
       use_ai_motion:    !!f.useAiMotion,
@@ -1833,7 +1833,7 @@ async function regenerateVideoJob({ jobId, userId, frames, formats, musicStyle, 
       job_id:           jobId,
       staged_image_id:  f.stagedImageId || null,
       image_url:        f.imageUrl,
-      ...(f.assetId ? { asset_id: f.assetId } : {}),   // GAP-001: stable identifier; legacy frames add no key
+      ...(frames.some(x => x.assetId) ? { asset_id: f.assetId || null } : {}),   // GAP-001: stable identifier. A bulk insert needs the same keys on every row; requests with none add no key
       before_url:       f.beforeUrl || null,
       is_before_after:  !!f.isBeforeAfter,
       use_ai_motion:    !!f.useAiMotion,

@@ -445,6 +445,7 @@
   const eligibility = f => f.isHeroShot ? KIND.hero : f.beforeUrl && f.isBeforeAfter ? 'Pair: Room Reveal eligible' : f.beforeUrl ? 'Pair: using single photo' : 'Single photo';
   const isAiMove = f => f.motion === 'ltx' || f.motion === 'kling';
   const revealOf = f => !!(f.useRevealEffect && f.beforeUrl);
+  const revealKind = f => revealOf(f) && (f.revealPreset || 'classic_reveal');
   // What a scene shows moving: the Room Reveal and its finishing move, a Ken Burns move, or nothing for AI movement (made at render time).
   const moveOf = f => revealOf(f) ? f.endMotion : isAiMove(f) ? null : effectiveKenBurnsPreset(f);
   const pictures = f => `<img class="uxv-after" src="${thumbOf(f)}" alt="">` + (revealOf(f) ? `<img class="uxv-orig" src="${esc(f.beforeUrl)}" alt=""><i>Original</i>` : '')
@@ -454,7 +455,7 @@
   function motionCards() {
     const grid = $('uxvGrid'), have = new Map([...grid.children].map(el => [el.dataset.id, el]));
     frames.forEach((f, i) => {
-      const sig = [i, displayRoomName(f), resolveMotionLabel(f), eligibility(f), moveOf(f), revealOf(f), isAiMove(f), frameUsesAiMotion(f), thumbOf(f)].join('|');
+      const sig = [i, displayRoomName(f), resolveMotionLabel(f), eligibility(f), moveOf(f), revealKind(f), isAiMove(f), frameUsesAiMotion(f), thumbOf(f)].join('|');
       let el = have.get(String(f.id));
       if (!el || el.dataset.sig !== sig) {
         const box = document.createElement('div');
@@ -468,7 +469,7 @@
         el = fresh;
         el.querySelectorAll('[data-open]').forEach(b => { b.onclick = () => openEdit(Number(b.dataset.open)); });
         grid.appendChild(el);
-        animate(el.querySelector('.uxv-live'), moveOf(f), revealOf(f));
+        animate(el.querySelector('.uxv-live'), moveOf(f), revealKind(f));
       }
       have.delete(String(f.id));
       if (grid.children[i] !== el) grid.insertBefore(el, grid.children[i] || null);
@@ -525,8 +526,11 @@
       { duration: Math.max(4000, points.length * 1600), iterations: Infinity, direction: 'alternate' });
     if (reveal) {
       const hold = { duration: 6000, iterations: Infinity };
-      box.querySelector('.uxv-orig').animate([{ clipPath: 'inset(0 0 0 0)', offset: 0 }, { clipPath: 'inset(0 0 0 0)', offset: .25 }, { clipPath: 'inset(0 100% 0 0)', offset: .32 }, { clipPath: 'inset(0 100% 0 0)', offset: 1 }], hold);
-      box.querySelector('i').animate([{ opacity: 1, offset: 0 }, { opacity: 1, offset: .25 }, { opacity: 0, offset: .32 }, { opacity: 0, offset: 1 }], hold);
+      if (typeof reveal === 'string' && root.isDemoViewer && root.isDemoViewer()) root.animateReveal(box.querySelector('.uxv-orig'), box.querySelector('i'), reveal);
+      else {
+        box.querySelector('.uxv-orig').animate([{ clipPath: 'inset(0 0 0 0)', offset: 0 }, { clipPath: 'inset(0 0 0 0)', offset: .25 }, { clipPath: 'inset(0 100% 0 0)', offset: .32 }, { clipPath: 'inset(0 100% 0 0)', offset: 1 }], hold);
+        box.querySelector('i').animate([{ opacity: 1, offset: 0 }, { opacity: 1, offset: .25 }, { opacity: 0, offset: .32 }, { opacity: 0, offset: 1 }], hold);
+      }
     }
     if (watcher && box.classList.contains('uxv-live')) watcher.observe(box);
   }
@@ -536,7 +540,7 @@
     stage.querySelector('.uxv-after').alt = displayRoomName(f);
     if (!moveOf(f)) { note.textContent = 'AI movement is created when the video renders. Use Preview beside the movement to see a sample clip.'; return; }
     note.textContent = 'Approximate preview in your browser. The rendered video may differ slightly.';
-    animate(stage, moveOf(f), revealOf(f));
+    animate(stage, moveOf(f), revealKind(f));
   }
 
   // ── Listing Reel: compact scene cards beside one scene editor ──────────────
@@ -577,7 +581,7 @@
     const have = [...cards.children];
     slots.forEach((s, i) => {
       const m = motionOf(s), pair = !!m.p.beforeUrl;
-      const sig = [s.photoId, i, s.role, label(s), m.move, m.reveal, pair, m.p.url].join('|');
+      const sig = [s.photoId, i, s.role, label(s), m.move, m.reveal && reelPlan.photoReveal[s.photoId], pair, m.p.url].join('|');
       let el = have[i];
       if (!el || el.dataset.sig !== sig) {
         const box = document.createElement('div');
@@ -589,7 +593,7 @@
         if (el) { unwatch(el); el.replaceWith(fresh); } else cards.appendChild(fresh);
         el = fresh;
         el.querySelectorAll('[data-i]').forEach(b => { b.onclick = () => { reelSel[kind] = slots[i].photoId; split.classList.add('open'); reelCards(boardId, kind); board.focus(); }; });
-        animate(el.querySelector('.uxv-live'), m.move, m.reveal);
+        animate(el.querySelector('.uxv-live'), m.move, m.reveal && reelPlan.photoReveal[s.photoId]);
       }
       el.classList.toggle('current', i === at);
     });
@@ -613,7 +617,7 @@
     const p = all.find(x => x.id === slot.photoId) || {};
     const reveal = (reelPlan.photoReveal[slot.photoId] || 'none') !== 'none' && !!p.beforeUrl;
     const chosen = reelPlan.photoMotion[slot.photoId] || 'auto', move = chosen === 'auto' ? 'push_in' : chosen;
-    const sig = [slot.photoId, move, reveal, kind].join('|');
+    const sig = [slot.photoId, move, reveal && reelPlan.photoReveal[slot.photoId], kind].join('|');
     let stage = board.querySelector('.uxv-reel-stage');
     if (stage && stage.dataset.sig === sig) return;
     if (stage) stage.remove();
@@ -626,7 +630,8 @@
     if (!img.animate || (root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
     const points = reelMotionWaypoints(move);
     img.animate(points.map(([s, x, y]) => ({ transform: `translate(${x}%,${y}%) scale(${s})`, easing: 'ease-in-out' })), { duration: Math.max(4000, points.length * 1600), iterations: Infinity, direction: 'alternate' });
-    if (reveal) {
+    if (reveal && root.isDemoViewer && root.isDemoViewer()) root.animateReveal(stage.querySelector('.uxv-orig'), stage.querySelector('span'), reelPlan.photoReveal[slot.photoId]);
+    else if (reveal) {
       const hold = { duration: 6000, iterations: Infinity };
       stage.querySelector('.uxv-orig').animate([{ clipPath: 'inset(0 0 0 0)', offset: 0 }, { clipPath: 'inset(0 0 0 0)', offset: .25 }, { clipPath: 'inset(0 100% 0 0)', offset: .32 }, { clipPath: 'inset(0 100% 0 0)', offset: 1 }], hold);
       stage.querySelector('span').animate([{ opacity: 1, offset: 0 }, { opacity: 1, offset: .25 }, { opacity: 0, offset: .32 }, { opacity: 0, offset: 1 }], hold);

@@ -2444,14 +2444,14 @@ function renderRevealPresetControls(f, refreshFn) {
       <select class="preset-select" onchange="setRevealPreset(${f.id}, this.value); ${refreshFn}">
         ${presetOptions}
       </select>
-      ${isDemoViewer() ? `<button class="preview-btn" onclick="openMotionPreview('${presetKey}', 'reveal')">&#9654; Preview reveal</button>` : ""}
+      ${isDemoViewer() ? `<button class="preview-btn" onclick="openLivePreview(${f.id}, '${presetKey}', true)">&#9654; Preview reveal</button>` : ""}
     </div>
     <div class="preset-desc">${preset.desc}</div>
     <div class="preset-row" style="margin-top:6px;">
       <select class="preset-select" onchange="setEndMotion(${f.id}, this.value); ${refreshFn}">
         ${endMotionOptions}
       </select>
-      <button class="preview-btn" onclick="openMotionPreview('${endMotion}', '${engine === "ltx" ? "ltx" : "kenburns"}')">&#9654; Preview</button>
+      <button class="preview-btn" onclick="${isDemoViewer() && engine !== "ltx" ? `openLivePreview(${f.id}, '${endMotion}')` : `openMotionPreview('${endMotion}', '${engine === "ltx" ? "ltx" : "kenburns"}')`}">&#9654; Preview</button>
     </div>
     <div class="preset-desc">End Motion — the camera move that continues after the reveal wipes to the staged room.</div>
   `;
@@ -2642,7 +2642,7 @@ function renderMotionFrameCard(f, i) {
               <select class="preset-select" onchange="setKenBurnsPreset(${f.id}, this.value)">
                 ${kenBurnsOptions}
               </select>
-              <button class="preview-btn" onclick="openMotionPreview('${effectiveKenBurnsPreset(f)}', 'kenburns')">&#9654; Preview</button>
+              <button class="preview-btn" onclick="${isDemoViewer() && !SCENE_STYLES[effectiveKenBurnsPreset(f)] ? `openLivePreview(${f.id}, '${effectiveKenBurnsPreset(f)}')` : `openMotionPreview('${effectiveKenBurnsPreset(f)}', 'kenburns')`}">&#9654; Preview</button>
             </div>
             <div class="preset-desc">${selectedKenBurnsPreset?.desc || "Pick a movement to see what it does."}</div>
           ` : renderRevealPresetControls(f, `renderMotionStep()`)}
@@ -3012,14 +3012,12 @@ function renderLightboxControls(id) {
 // decision rather than showing a static image dressed up as a preview.
 // Demo: the 3 s AI Motion clips have their own file names, so live subscribers keep the 5 s ones.
 const PREVIEW_3S = ["architectural_glide","cinematic_push","corner_to_corner_drift","crane_down","crane_up","drone_boom_up","floating_camera_drift","luxury_drift","orbit_arc","pan_zoom_reveal","parallax_push","rack_focus"];
-const REVEAL_CLIPS = { classic_reveal: "reveal_classic", luxury_drift: "reveal_luxury", cinematic_reveal: "reveal_cinematic" };
 
 function openMotionPreview(presetKey, type, reveal) {
   const st0 = document.getElementById("previewStage"); st0.style.aspectRatio = ""; st0.style.width = ""; st0.style.margin = ""; st0.style.overflow = "";
-  const preset = type === "reveal" ? REVEAL_PRESETS[presetKey] : type === "kling" ? KLING_PRESETS[presetKey] : (type === "ltx" ? LTX_PRESETS[presetKey] : KEN_BURNS_PRESETS[presetKey]);
+  const preset = type === "kling" ? KLING_PRESETS[presetKey] : (type === "ltx" ? LTX_PRESETS[presetKey] : KEN_BURNS_PRESETS[presetKey]);
   if (!preset) return;
-  const clipUrl = type === "reveal" ? `${MOTION_PREVIEW_BASE}/${REVEAL_CLIPS[presetKey]}.mp4`
-    : (type === "ltx" || type === "kling") && isDemoViewer() && PREVIEW_3S.includes(presetKey) ? `${MOTION_PREVIEW_BASE}/${presetKey}_3s.mp4`
+  const clipUrl = (type === "ltx" || type === "kling") && isDemoViewer() && PREVIEW_3S.includes(presetKey) ? `${MOTION_PREVIEW_BASE}/${presetKey}_3s.mp4`
     : PREVIEW_CLIP_URLS[reveal ? `${presetKey}_reveal` : presetKey];
   document.getElementById("previewStage").innerHTML = clipUrl
     ? `<button class="lightbox-close" onclick="closePreview()">&times;</button>
@@ -4163,6 +4161,58 @@ const RM_COMPOUND = {
   pan_left_pull_back: [[1.2,-4,0],[1.2,4,0],[1.05,0,0]], pan_right_pull_back: [[1.2,4,0],[1.2,-4,0],[1.05,0,0]],
 };
 function reelMotionWaypoints(key) { return RM_COMPOUND[key] || RM[key] || RM.push_in; }
+// Each Room Reveal drawn on the agent's own photos: 1.5 s on the Original, then its own transition.
+function animateReveal(orig, tag, presetKey, after, move) {
+  const T = 6000, a = 1500 / T, b = 2000 / T, loop = { duration: T, iterations: Infinity };
+  const steps = (from, to) => [{ ...from, offset: 0 }, { ...from, offset: a }, { ...to, offset: b }, { ...to, offset: 1 }];
+  if (presetKey === "luxury_drift") { // opens from the center: a growing round hole in the Original
+    const hole = r => { const ring = []; for (let i = 0; i <= 48; i++) { const t = i / 48 * 2 * Math.PI; ring.push((50 + r * Math.cos(t)).toFixed(2) + "% " + (50 + r * Math.sin(t)).toFixed(2) + "%"); }
+      return { clipPath: "polygon(evenodd, 0% 0%, 100% 0%, 100% 100%, 0% 100%, 0% 0%, " + ring.join(", ") + ", 0% 0%)" }; };
+    orig.animate(steps(hole(0), hole(80)), loop);
+  } else if (presetKey === "cinematic_reveal") { // slow push on the Original, soft-edged wipe
+    const soft = "linear-gradient(to right, #000 40%, transparent 60%)";
+    orig.style.maskImage = orig.style.webkitMaskImage = soft;
+    orig.style.maskSize = orig.style.webkitMaskSize = "300% 100%";
+    orig.animate(steps({ maskPosition: "0% 0%", webkitMaskPosition: "0% 0%" }, { maskPosition: "100% 0%", webkitMaskPosition: "100% 0%" }), loop);
+    orig.animate([{ transform: "scale(1)", offset: 0 }, { transform: "scale(1.08)", offset: b }, { transform: "scale(1.08)", offset: 1 }], loop);
+  } else { // Classic: hard-edged wipe
+    orig.animate(steps({ clipPath: "inset(0 0 0 0)" }, { clipPath: "inset(0 100% 0 0)" }), loop);
+  }
+  if (tag) tag.animate(steps({ opacity: 1 }, { opacity: 0 }), loop);
+  if (after && move) { // the finishing move starts as the Original leaves
+    const pts = reelMotionWaypoints(move).map(([sc, x, y]) => `translate(${x}%,${y}%) scale(${sc})`);
+    after.animate([{ transform: pts[0], offset: 0 }, ...pts.map((t, i) => ({ transform: t, offset: a + (1 - a) * i / (pts.length - 1) }))], loop);
+  }
+}
+
+// Preview window on the agent's own photo (16:9). Ken Burns moves and Room Reveals only; styles and AI use sample clips.
+function openLivePreview(frameId, key, isReveal) {
+  const f = frames.find(x => x.id === frameId); if (!f) return;
+  const reveal = !!(isReveal || (f.useRevealEffect && f.beforeUrl));
+  const move = isReveal ? (f.motion === "ltx" ? null : (f.endMotion || defaultEndMotionForEngine(f.revealPreset, "kenburns"))) : key;
+  const info = isReveal ? REVEAL_PRESETS[key] : KEN_BURNS_PRESETS[key];
+  if (!info) return;
+  const stage = document.getElementById("previewStage");
+  stage.style.aspectRatio = "16/9"; stage.style.width = ""; stage.style.margin = ""; stage.style.overflow = "hidden";
+  const fill = "position:absolute;inset:0;width:100%;height:100%;object-fit:cover;";
+  stage.innerHTML = '<img id="livePrevImg" src="' + escHtml(f.realUrl || f.dataUrl || "") + '" alt="" style="' + fill + '">' +
+    (reveal ? '<img id="livePrevBefore" src="' + escHtml(f.beforeUrl || "") + '" alt="" style="' + fill + '">' +
+      '<div id="livePrevTag" style="position:absolute;left:8px;top:8px;background:rgba(0,0,0,.65);color:#fff;font-size:.7rem;font-weight:700;padding:3px 8px;border-radius:3px;">Original</div>' : "") +
+    '<button class="lightbox-close" onclick="closePreview()">&times;</button>';
+  document.getElementById("previewInfo").innerHTML = '<div class="panel-title">' + escHtml(info.label) + '</div><div class="panel-sub">' + escHtml(info.desc) +
+    '</div><div class="ri-help" style="margin-top:8px;">Shown on your photo in the browser; the rendered video may differ slightly.</div>';
+  document.getElementById("previewOverlay").classList.remove("hidden");
+  const img = document.getElementById("livePrevImg");
+  if (!img.animate) return;
+  if (reveal) {
+    animateReveal(document.getElementById("livePrevBefore"), document.getElementById("livePrevTag"), f.revealPreset || "classic_reveal", img, move);
+  } else {
+    const pts = reelMotionWaypoints(move);
+    img.animate(pts.map(([sc, x, y]) => ({ transform: `translate(${x}%,${y}%) scale(${sc})`, easing: "ease-in-out" })),
+      { duration: Math.max(4000, pts.length * 1600), iterations: Infinity, direction: "alternate" });
+  }
+}
+
 function openReelMotionPreview(photoUrl, key, beforeUrl) {
   const isAuto = key === "auto", use = isAuto ? "push_in" : key, preset = KEN_BURNS_PRESETS[key] || KEN_BURNS_PRESETS.auto;
   const stage = document.getElementById("previewStage");

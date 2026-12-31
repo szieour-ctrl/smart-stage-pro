@@ -8,6 +8,8 @@
   const SCENE_LIMIT = 30;
   let on = false, sel = null, sub = 'motion', filter = 'all', before = null, orderNote = '', busy = '';
   let plan = null, planSig = '';
+  let orderReadFor = '';   // the photos AI Auto Order has read; Next stays off until it matches
+  const photoIds = () => frames.map(f => f.id).sort().join(',');
   // How each pair is used: 'pair' (Room Reveal, the default), 'original' or 'enhanced'. Listing Video and Listing Reel keep their own choices.
   const pairUse = new Map(), reelUse = new Map();
   const base = {};
@@ -79,6 +81,9 @@
     $('stepOrder').querySelector('.panel-title').textContent = 'Order the scenes';
     $('stepOrder').querySelector('.panel-sub').textContent = 'Press AI Auto Order for a suggested sequence, or drag the cards. Motion is chosen on the next step.';
     $('orderStepNotice').insertAdjacentHTML('beforebegin', '<div class="uxv-toolbar" id="uxvOrderTools"></div>');
+    // Order footer reads Back, AI Auto Order, Next.
+    $('stepOrder').querySelector('.action-row').lastElementChild.id = 'uxvOrderNext';
+    $('uxvOrderNext').insertAdjacentHTML('beforebegin', '<button type="button" class="btn btn-primary" id="uxvAutoOrder">&#10024; AI Auto Order</button>');
     const split = document.createElement('div');
     split.className = 'uxv-split';
     split.innerHTML = '<div id="uxvGrid" class="uxv-grid"></div><div class="uxv-backdrop" id="uxvBackdrop"></div><div id="uxvEditor" class="uxv-editor" role="dialog" aria-modal="true" aria-label="Motion editor" tabindex="-1"></div>';
@@ -381,12 +386,21 @@
 
   function renderOrder(message) {
     const tools = $('uxvOrderTools');
-    tools.innerHTML = `<button type="button" class="btn btn-primary uxv-ai" id="uxvAutoOrder" ${frames.length < 2 ? 'disabled' : ''}>&#10024; AI Auto Order</button>`
-      + (orderNote === 'proposed' ? '<span class="uxv-state">Suggested order shown. Drag to adjust.</span><button type="button" class="uxv-btn" id="uxvKeep">Accept order</button><button type="button" class="uxv-btn" id="uxvUndo">Restore my order</button>'
+    const auto = $('uxvAutoOrder'), next = $('uxvOrderNext');
+    const ready = frames.length < 2 || orderReadFor === photoIds();
+    auto.disabled = frames.length < 2 || !!busy;
+    auto.innerHTML = busy === 'order' ? 'Working out the order…' : '&#10024; AI Auto Order';
+    next.disabled = !ready || !!busy;
+    next.className = `btn ${ready && !busy ? 'btn-primary' : 'btn-ghost'}`;
+    tools.innerHTML = (orderNote === 'proposed' ? '<span class="uxv-state">Suggested order shown. Drag to adjust.</span><button type="button" class="uxv-btn" id="uxvKeep">Accept order</button><button type="button" class="uxv-btn" id="uxvUndo">Restore my order</button>'
         : orderNote === 'accepted' ? '<span class="uxv-state">Order accepted.</span>' : '')
       + `<span class="uxv-summary">${summaryText()}</span>`
       + (message ? `<span class="uxv-error" role="alert">${esc(message)}</span>` : '');
-    $('uxvAutoOrder').onclick = e => ask('order', e.currentTarget, applyOrder, m => { orderList(); renderOrder(m); });
+    auto.onclick = () => {
+      const run = ask('order', auto, applyOrder, m => { orderReadFor = photoIds(); orderList(); renderOrder(m); });   // a failed read still lets the subscriber go on
+      next.disabled = true; next.className = 'btn btn-ghost';
+      return run;
+    };
     if ($('uxvKeep')) $('uxvKeep').onclick = () => { orderNote = 'accepted'; before = null; renderOrder(); };
     if ($('uxvUndo')) $('uxvUndo').onclick = () => {
       const now = new Set(frames), saved = before.filter(x => now.has(x.f));

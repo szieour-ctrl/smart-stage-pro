@@ -150,3 +150,6 @@ body.uxv .uxv-choice{position:relative;padding-left:42px;}
 body.uxv .uxv-choice::before{content:"";position:absolute;left:12px;top:12px;width:18px;height:18px;box-sizing:border-box;border:2px solid var(--muted);border-radius:50%;background:#fff;}
 body.uxv .uxv-choice[aria-pressed="true"]::before{border:6px solid var(--ink);}
 @media (max-width:600px){body.uxv .uxv-both{grid-template-columns:1fr;}body.uxv .rp-grid.uxv-reel-pick{grid-template-columns:repeat(2,minmax(0,1fr));}}
+
+/* Order step: Next stays uncolored until AI Auto Order has run. */
+body.uxv .btn-ghost:disabled{opacity:.55;cursor:not-allowed;}

@@ -192,6 +192,11 @@ body{font-family:'DM Sans',sans-serif;background:var(--cream);color:var(--ink);m
 .frame-thumb-clickable{cursor:pointer;}
 .preset-row{display:flex;gap:6px;align-items:stretch;}
 .preset-row .preset-select{flex:1;}
+.kb-tabs{display:flex;gap:8px;margin-bottom:8px;}
+.kb-head{font-size:0.66rem;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--muted);margin:10px 0 6px;}
+.kb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:6px;margin-bottom:8px;}
+.kb-tile{border:1px solid var(--border);background:#fff;border-radius:4px;padding:8px 6px;font-family:'DM Sans',sans-serif;font-size:0.74rem;line-height:1.25;color:var(--ink);cursor:pointer;}
+.kb-tile.on{background:var(--ink);color:var(--gold-light);border-color:var(--ink);}
 .preview-btn{flex-shrink:0;background:var(--ink);color:var(--gold-light);border:none;border-radius:3px;padding:7px 12px;font-size:0.7rem;font-weight:600;letter-spacing:0.03em;cursor:pointer;white-space:nowrap;}
 .preview-btn:hover{background:#2a241e;}
 
@@ -890,6 +895,17 @@ const ROOM_ICONS = {
   "Office": "&#128188;", "Backyard / Pool": "&#127958;", "Front Yard": "&#127968;",
   "Other": "&#128247;",
 };
+// Dec 31 (demo): the room names used at upload in Smart Stage PRO. A photo keeps its name here instead of
+// becoming "Other", and gets that room's starting movement instead of Float.
+const UPLOAD_ROOM_TYPES = {
+  "Great Room": "living", "Sun Room": "living", "Formal Dining Room": "dining", "Dining Zone (Informal / Breakfast Nook)": "dining",
+  "Primary Suite / Bedroom": "bedroom", "Bedroom 2": "bedroom", "Bedroom 3": "bedroom", "Bedroom 4": "bedroom", "Kids Room": "bedroom",
+  "Primary Bath / Bathroom": "bathroom", "Bathroom 2": "bathroom", "Bathroom 3": "bathroom", "Powder Room": "bathroom",
+  "Entry / Foyer": "default", "Garage": "default", "Home Bar": "flex", "Reading Nook": "flex", "Basement": "flex", "Study Room": "flex",
+  "Walk-In Closet": "flex", "Laundry Room": "flex", "Mud Room": "flex", "Gym": "flex", "Toy Room": "flex",
+  "Covered Patio": "exterior", "Backyard / Back Porch": "exterior", "Exterior Front / Front Porch": "exterior",
+  "Pool Area": "exterior", "Side Yard": "exterior", "Balcony": "exterior",
+};
 const UNTAGGED_ICON = "&#128247;"; // generic camera — shown until a room is picked
 
 let MAX_FRAMES = 20; // ssp-video.js raises this to 30 where the new video screens are on
@@ -991,7 +1007,8 @@ function effectiveKenBurnsPreset(f) {
   if (frames[0] === f && !f.isHeroShot && isDemoViewer()) return "feature_four";
   const narrationOn = window._voiceKey !== undefined ? !!window._voiceKey : window._narrationPreference !== false;
   if (narrationOn && frames.length > 1 && frames[frames.length - 1] === f) return "float";
-  const roomType = f.isExterior ? "exterior" : (ROOM_TYPE_TO_BACKEND[f.room] || "default");
+  const roomType = f.isExterior ? "exterior" : (ROOM_TYPE_TO_BACKEND[f.room] || UPLOAD_ROOM_TYPES[f.room] || "default");
+  if (roomType === "openplan" && isDemoViewer()) return "pan_right";
   return AUTO_KEN_BURNS_BY_ROOM[roomType] || AUTO_KEN_BURNS_BY_ROOM.default;
 }
 function kenBurnsOptionsHtml(f) {
@@ -1002,8 +1019,26 @@ function kenBurnsOptionsHtml(f) {
   return `<optgroup label="Camera moves">${options(moves)}</optgroup>` +
     `<optgroup label="Scene styles">${options(Object.keys(SCENE_STYLES).filter(k => !SCENE_STYLES[k].pairOnly))}</optgroup>`;
 }
+// Dec 31 (demo): Scene Styles and Camera Moves are two buttons, each with its choices side by side.
+const tileHtml = (selected, label, onclick) => `<button type="button" class="kb-tile${selected ? " on" : ""}" aria-pressed="${selected}" onclick="${onclick}">${label}</button>`;
+function kbPickerHtml(f) {
+  const chosen = effectiveKenBurnsPreset(f);
+  const tab = f.kbTab || (SCENE_STYLES[chosen] ? "styles" : "moves");
+  const tiles = keys => `<div class="kb-grid">${keys.map(k => tileHtml(k === chosen, KEN_BURNS_PRESETS[k].label, `setKenBurnsPreset(${f.id}, '${k}')`)).join("")}</div>`;
+  const moves = Object.keys(KEN_BURNS_PRESETS).filter(k => k !== "auto" && !SCENE_STYLES[k]);
+  const combined = k => KEN_BURNS_PRESETS[k].label.includes("\u2192");
+  return `<div class="kb-tabs">${[["styles", "Scene Styles"], ["moves", "Camera Moves"]].map(([k, label]) =>
+      `<button type="button" class="motion-btn${tab === k ? " active kenburns" : ""}" onclick="setKbTab(${f.id}, '${k}')">${label}</button>`).join("")}</div>`
+    + (tab === "styles" ? tiles(Object.keys(SCENE_STYLES).filter(k => !SCENE_STYLES[k].pairOnly))
+      : `<div class="kb-head">Single moves</div>${tiles(moves.filter(k => !combined(k)))}<div class="kb-head">Combined moves</div>${tiles(moves.filter(combined))}`);
+}
+function setKbTab(id, tab) {
+  frames.find(x => x.id === id).kbTab = tab;
+  renderMotionStep();
+  if (!document.getElementById("lightboxOverlay").classList.contains("hidden")) renderLightboxControls(id);
+}
 function buildRealFrame(f) {
-  const roomType = f.isExterior ? "exterior" : (ROOM_TYPE_TO_BACKEND[f.room] || "default");
+  const roomType = f.isExterior ? "exterior" : (ROOM_TYPE_TO_BACKEND[f.room] || UPLOAD_ROOM_TYPES[f.room] || "default");
   // REVERTED (Sep 9, 2026 — see Notion decision doc "DECISION — Full
   // Kling Migration for AI Motion + Pool Cut to 2/Video"). LTX's
   // per-preset reliability could not be brought to a production-safe
@@ -1125,9 +1160,10 @@ function buildRealFrame(f) {
     // isHero forces this on regardless of the (now-hidden, for this
     // preset) manual checkbox — Hero Transformation always includes the
     // parallax finish, that's the whole point of the name.
-    addContinuationMotion:       useAiMotion ? (isHero || !!f.addContinuationMotion) : false,
-    continuationPreset:          useAiMotion ? (f.continuationPreset || undefined) : undefined,
-    continuationDurationSeconds: useAiMotion ? (f.continuationDurationSeconds || undefined) : undefined,
+    // A Scene Style picked after an AI movement travels in continuationPreset, which AI Motion does not otherwise use.
+    addContinuationMotion:       useAiMotion && !aiStyleKey(f) ? (isHero || !!f.addContinuationMotion) : false,
+    continuationPreset:          aiStyleKey(f) || (useAiMotion ? (f.continuationPreset || undefined) : undefined),
+    continuationDurationSeconds: useAiMotion && !aiStyleKey(f) ? (f.continuationDurationSeconds || undefined) : undefined,
     // FINAL MODEL (July 19, 2026, after two wrong attempts — see
     // assemble.js's matching REVEAL_PRESETS comment for the full story):
     // Room Reveal is now reachable from EITHER Ken Burns or AI Motion —
@@ -1780,8 +1816,12 @@ function humanizeRoomType(mode, roomType) {
 function matchToRoomType(rawRoomType) {
   if (!rawRoomType) return null;
   const normalized = rawRoomType.replace(/_/g, " ").replace(/\s*\(exterior\)\s*$/i, "").trim().toLowerCase();
-  return ROOM_TYPES.find(r => r.toLowerCase() === normalized) || null;
+  const known = ROOM_TYPES.find(r => r.toLowerCase() === normalized);
+  if (known || !isDemoViewer()) return known || null;
+  if (normalized.startsWith("open plan")) return "Open Plan";
+  return Object.keys(UPLOAD_ROOM_TYPES).find(r => r.toLowerCase() === normalized) || null;
 }
+const roomOptions = f => f.room && !ROOM_TYPES.includes(f.room) ? ROOM_TYPES.concat(f.room) : ROOM_TYPES;
 
 function renderGallery() {
   const gallery = document.getElementById("photoGallery");
@@ -1855,7 +1895,7 @@ function toggleGalleryItem(itemId) {
     if (frames.length >= MAX_FRAMES) { alert(`${MAX_FRAMES} photo max per video reached.`); return; }
     gallerySelectedIds.add(itemId);
     const isStaged = item.source === "staged";
-    const matchedRoom = matchToRoomType(item.roomType);
+    const matchedRoom = matchToRoomType(item.roomType) || (isDemoViewer() ? matchToRoomType(item.roomLabel) : null);
     const isHeroShot = isStaged && !!item.isHeroShot;
     frames.push({
       id: ++frameIdCounter,
@@ -2170,7 +2210,7 @@ function renderUpload() {
       <div class="thumb-fields">
         <select class="thumb-room-select" onchange="updatePhotoRoom(${f.id}, this.value)">
           <option value="" ${!f.room ? "selected" : ""} disabled>Choose room...</option>
-          ${ROOM_TYPES.map(r => `<option value="${r}" ${f.room === r ? "selected" : ""}>${r}</option>`).join("")}
+          ${roomOptions(f).map(r => `<option value="${r}" ${f.room === r ? "selected" : ""}>${r}</option>`).join("")}
         </select>
         ${f.room === "Other" ? `
           <input class="thumb-other-input" type="text" placeholder="Name this room..." value="${f.roomOther}" oninput="updatePhotoRoomOther(${f.id}, this.value)">
@@ -2453,6 +2493,7 @@ function renderRevealPresetControls(f, refreshFn) {
       <button class="preview-btn" onclick="${isDemoViewer() && engine !== "ltx" ? `openLivePreview(${f.id}, '${endMotion}')` : `openMotionPreview('${endMotion}', '${engine === "ltx" ? "ltx" : "kenburns"}')`}">&#9654; Preview</button>
     </div>
     <div class="preset-desc">End Motion — the camera move that continues after the reveal wipes to the staged room.</div>
+    ${aiSceneStyleHtml(f, refreshFn)}
   `;
 }
 
@@ -2637,10 +2678,11 @@ function renderMotionFrameCard(f, i) {
         ${f.motion === 'kenburns' ? `
           ${f.isBeforeAfter ? renderMotionTypeToggle(f, `renderMotionStep()`) : ""}
           ${(!f.isBeforeAfter || !f.useRevealEffect) ? `
+            ${isDemoViewer() ? kbPickerHtml(f) : ""}
             <div class="preset-row">
-              <select class="preset-select" onchange="setKenBurnsPreset(${f.id}, this.value)">
+              ${isDemoViewer() ? "" : `<select class="preset-select" onchange="setKenBurnsPreset(${f.id}, this.value)">
                 ${kenBurnsOptions}
-              </select>
+              </select>`}
               <button class="preview-btn" onclick="${isDemoViewer() && !SCENE_STYLES[effectiveKenBurnsPreset(f)] ? `openLivePreview(${f.id}, '${effectiveKenBurnsPreset(f)}')` : `openMotionPreview('${effectiveKenBurnsPreset(f)}', 'kenburns')`}">&#9654; Preview</button>
             </div>
             <div class="preset-desc">${selectedKenBurnsPreset?.desc || "Pick a movement to see what it does."}</div>
@@ -2684,6 +2726,7 @@ function renderMotionFrameCard(f, i) {
               ${selectedLtxPreset ? `<button class="preview-btn" onclick="openMotionPreview('${f.ltxPreset}', 'ltx')">&#9654; Preview</button>` : ""}
             </div>
             ${selectedLtxPreset ? `<div class="preset-desc">${selectedLtxPreset.desc}</div>` : `<div class="preset-desc">Pick a camera movement to see what it does.</div>`}
+            ${aiSceneStyleHtml(f, `renderMotionStep()`)}
           ` : `<div class="preset-disabled-note">No AI Motion presets available for this room yet.</div>`
           ) : renderRevealPresetControls(f, `renderMotionStep()`)}
         ` : ""}
@@ -2954,7 +2997,7 @@ function renderLightboxControls(id) {
     document.getElementById("lightboxControls").innerHTML = `
       <select class="thumb-room-select" onchange="updatePhotoRoom(${f.id}, this.value); renderLightboxControls(${f.id});">
         <option value="" ${!f.room ? "selected" : ""} disabled>Choose room...</option>
-        ${ROOM_TYPES.map(r => `<option value="${r}" ${f.room === r ? "selected" : ""}>${r}</option>`).join("")}
+        ${roomOptions(f).map(r => `<option value="${r}" ${f.room === r ? "selected" : ""}>${r}</option>`).join("")}
       </select>
       ${f.room === "Other" ? `<input class="thumb-other-input" type="text" placeholder="Name this room..." value="${f.roomOther}" oninput="updatePhotoRoomOther(${f.id}, this.value)">` : ""}
       <div class="thumb-io-toggle">
@@ -2979,9 +3022,9 @@ function renderLightboxControls(id) {
       ${f.motion === 'kenburns' ? `
         ${f.isBeforeAfter ? renderMotionTypeToggle(f, `renderLightboxControls(${f.id})`) : ""}
         ${(!f.isBeforeAfter || !f.useRevealEffect) ? `
-          <select class="preset-select" onchange="setKenBurnsPreset(${f.id}, this.value)">
+          ${isDemoViewer() ? kbPickerHtml(f) : `<select class="preset-select" onchange="setKenBurnsPreset(${f.id}, this.value)">
             ${kenBurnsOptionsHtml(f)}
-          </select>
+          </select>`}
           <div class="preset-desc">${KEN_BURNS_PRESETS[effectiveKenBurnsPreset(f)]?.desc || "Pick a movement to see what it does."}</div>
         ` : renderRevealPresetControls(f, `renderLightboxControls(${f.id})`)}
       ` : (f.motion === 'kling' ? (eligible.length > 0 ? `
@@ -2999,6 +3042,7 @@ function renderLightboxControls(id) {
             ${ltxPresetOptions}
           </select>
           ${LTX_PRESETS[f.ltxPreset] ? `<div class="preset-desc">${LTX_PRESETS[f.ltxPreset].desc}</div>` : `<div class="preset-desc">Pick a camera movement to see what it does.</div>`}
+          ${aiSceneStyleHtml(f, `renderLightboxControls(${f.id})`)}
         ` : `<div class="preset-disabled-note">No AI Motion presets available for this room yet.</div>`
         ) : renderRevealPresetControls(f, `renderLightboxControls(${f.id})`)}
       `)}
@@ -3073,10 +3117,38 @@ function updateKlingCountBar() {
 // — shared by renderOrderStep (Step 2) and renderMotionStep (Step 3) so
 // "what's actually selected" reads identically in both places, and can
 // never drift into two different labels for the same frame state.
+// The scene style that plays after an AI movement (demo). Half and Half is a before-and-after wipe, so it is not offered.
+// living_room_ambient has no 3 s clip, so it takes no style.
+function aiStyleKey(f) {
+  if (!isDemoViewer() || f.motion !== "ltx") return null;
+  const movement = f.useRevealEffect ? (f.endMotion || defaultEndMotionForEngine(f.revealPreset || "classic_reveal", "ltx")) : f.ltxPreset;
+  const style = SCENE_STYLES[f.aiSceneStyle];
+  return movement && movement !== "living_room_ambient" && style && !style.pairOnly ? f.aiSceneStyle : null;
+}
+function aiSceneStyleHtml(f, refreshFn) {
+  if (!isDemoViewer() || f.motion !== "ltx") return "";
+  const movement = f.useRevealEffect ? (f.endMotion || defaultEndMotionForEngine(f.revealPreset || "classic_reveal", "ltx")) : f.ltxPreset;
+  if (!movement || movement === "living_room_ambient") return "";
+  const key = aiStyleKey(f);
+  const pick = k => `setAiSceneStyle(${f.id}, '${k}'); ${refreshFn.replace(/"/g, "&quot;")}`;
+  return `
+    <div class="kb-head">Then a Scene Style (optional)</div>
+    <div class="kb-grid">${tileHtml(!key, "None", pick(""))}${Object.entries(SCENE_STYLES).filter(([, style]) => !style.pairOnly)
+      .map(([k, style]) => tileHtml(key === k, style.label, pick(k))).join("")}</div>
+    ${key ? `<div class="preset-row"><button class="preview-btn" onclick="openMotionPreview('${key}', 'kenburns')">&#9654; Preview</button></div>` : ""}
+    <div class="preset-desc">Plays at its normal speed after the 3 second AI movement, so the scene runs longer.</div>
+  `;
+}
+function setAiSceneStyle(id, key) {
+  const f = frames.find(x => x.id === id);
+  f.aiSceneStyle = key || null;
+}
+
 function resolveMotionLabel(f) {
-  if (f.useRevealEffect) return revealName(f.revealPreset) || "Reveal";
+  const then = aiStyleKey(f) ? ` + ${SCENE_STYLES[f.aiSceneStyle].label}` : "";
+  if (f.useRevealEffect) return (revealName(f.revealPreset) || "Reveal") + then;
   if (f.motion === "kling") return KLING_PRESETS[f.preset]?.label || "AI Transformation";
-  if (f.motion === "ltx") return LTX_PRESETS[f.ltxPreset]?.label || "AI Motion";
+  if (f.motion === "ltx") return (LTX_PRESETS[f.ltxPreset]?.label || "AI Motion") + then;
   return KEN_BURNS_PRESETS[effectiveKenBurnsPreset(f)]?.label || "Ken Burns";
 }
 

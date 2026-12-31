@@ -1125,10 +1125,9 @@ function buildRealFrame(f) {
     // isHero forces this on regardless of the (now-hidden, for this
     // preset) manual checkbox — Hero Transformation always includes the
     // parallax finish, that's the whole point of the name.
-    // A Scene Style picked after an AI movement travels in continuationPreset, which AI Motion does not otherwise use.
-    addContinuationMotion:       useAiMotion && !aiStyleKey(f) ? (isHero || !!f.addContinuationMotion) : false,
-    continuationPreset:          aiStyleKey(f) || (useAiMotion ? (f.continuationPreset || undefined) : undefined),
-    continuationDurationSeconds: useAiMotion && !aiStyleKey(f) ? (f.continuationDurationSeconds || undefined) : undefined,
+    addContinuationMotion:       useAiMotion ? (isHero || !!f.addContinuationMotion) : false,
+    continuationPreset:          useAiMotion ? (f.continuationPreset || undefined) : undefined,
+    continuationDurationSeconds: useAiMotion ? (f.continuationDurationSeconds || undefined) : undefined,
     // FINAL MODEL (July 19, 2026, after two wrong attempts — see
     // assemble.js's matching REVEAL_PRESETS comment for the full story):
     // Room Reveal is now reachable from EITHER Ken Burns or AI Motion —
@@ -2454,7 +2453,6 @@ function renderRevealPresetControls(f, refreshFn) {
       <button class="preview-btn" onclick="${isDemoViewer() && engine !== "ltx" ? `openLivePreview(${f.id}, '${endMotion}')` : `openMotionPreview('${endMotion}', '${engine === "ltx" ? "ltx" : "kenburns"}')`}">&#9654; Preview</button>
     </div>
     <div class="preset-desc">End Motion — the camera move that continues after the reveal wipes to the staged room.</div>
-    ${aiSceneStyleHtml(f, refreshFn)}
   `;
 }
 
@@ -2686,7 +2684,6 @@ function renderMotionFrameCard(f, i) {
               ${selectedLtxPreset ? `<button class="preview-btn" onclick="openMotionPreview('${f.ltxPreset}', 'ltx')">&#9654; Preview</button>` : ""}
             </div>
             ${selectedLtxPreset ? `<div class="preset-desc">${selectedLtxPreset.desc}</div>` : `<div class="preset-desc">Pick a camera movement to see what it does.</div>`}
-            ${aiSceneStyleHtml(f, `renderMotionStep()`)}
           ` : `<div class="preset-disabled-note">No AI Motion presets available for this room yet.</div>`
           ) : renderRevealPresetControls(f, `renderMotionStep()`)}
         ` : ""}
@@ -3002,7 +2999,6 @@ function renderLightboxControls(id) {
             ${ltxPresetOptions}
           </select>
           ${LTX_PRESETS[f.ltxPreset] ? `<div class="preset-desc">${LTX_PRESETS[f.ltxPreset].desc}</div>` : `<div class="preset-desc">Pick a camera movement to see what it does.</div>`}
-          ${aiSceneStyleHtml(f, `renderLightboxControls(${f.id})`)}
         ` : `<div class="preset-disabled-note">No AI Motion presets available for this room yet.</div>`
         ) : renderRevealPresetControls(f, `renderLightboxControls(${f.id})`)}
       `)}
@@ -3077,42 +3073,10 @@ function updateKlingCountBar() {
 // — shared by renderOrderStep (Step 2) and renderMotionStep (Step 3) so
 // "what's actually selected" reads identically in both places, and can
 // never drift into two different labels for the same frame state.
-// The scene style that plays after an AI movement (demo). Half and Half is a before-and-after wipe, so it is not offered.
-// living_room_ambient has no 3 s clip, so it takes no style.
-function aiStyleKey(f) {
-  if (!isDemoViewer() || f.motion !== "ltx") return null;
-  const movement = f.useRevealEffect ? (f.endMotion || defaultEndMotionForEngine(f.revealPreset || "classic_reveal", "ltx")) : f.ltxPreset;
-  const style = SCENE_STYLES[f.aiSceneStyle];
-  return movement && movement !== "living_room_ambient" && style && !style.pairOnly ? f.aiSceneStyle : null;
-}
-function aiSceneStyleHtml(f, refreshFn) {
-  if (!isDemoViewer() || f.motion !== "ltx") return "";
-  const movement = f.useRevealEffect ? (f.endMotion || defaultEndMotionForEngine(f.revealPreset || "classic_reveal", "ltx")) : f.ltxPreset;
-  if (!movement || movement === "living_room_ambient") return "";
-  const key = aiStyleKey(f);
-  const options = Object.entries(SCENE_STYLES).filter(([, style]) => !style.pairOnly)
-    .map(([k, style]) => `<option value="${k}" ${key === k ? "selected" : ""}>${style.label}</option>`).join("");
-  return `
-    <div class="preset-row" style="margin-top:6px;">
-      <select class="preset-select" onchange="setAiSceneStyle(${f.id}, this.value); ${refreshFn}">
-        <option value="">No Scene Style</option>
-        ${options}
-      </select>
-      ${key ? `<button class="preview-btn" onclick="openMotionPreview('${key}', 'kenburns')">&#9654; Preview</button>` : ""}
-    </div>
-    <div class="preset-desc">Scene Style &mdash; plays after the AI movement${f.useRevealEffect ? " (this scene runs 9 seconds)" : ""}.</div>
-  `;
-}
-function setAiSceneStyle(id, key) {
-  const f = frames.find(x => x.id === id);
-  f.aiSceneStyle = key || null;
-}
-
 function resolveMotionLabel(f) {
-  const then = aiStyleKey(f) ? ` + ${SCENE_STYLES[f.aiSceneStyle].label}` : "";
-  if (f.useRevealEffect) return (revealName(f.revealPreset) || "Reveal") + then;
+  if (f.useRevealEffect) return revealName(f.revealPreset) || "Reveal";
   if (f.motion === "kling") return KLING_PRESETS[f.preset]?.label || "AI Transformation";
-  if (f.motion === "ltx") return (LTX_PRESETS[f.ltxPreset]?.label || "AI Motion") + then;
+  if (f.motion === "ltx") return LTX_PRESETS[f.ltxPreset]?.label || "AI Motion";
   return KEN_BURNS_PRESETS[effectiveKenBurnsPreset(f)]?.label || "Ken Burns";
 }
 

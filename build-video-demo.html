@@ -2444,6 +2444,7 @@ function renderRevealPresetControls(f, refreshFn) {
       <select class="preset-select" onchange="setRevealPreset(${f.id}, this.value); ${refreshFn}">
         ${presetOptions}
       </select>
+      ${isDemoViewer() ? `<button class="preview-btn" onclick="openMotionPreview('${presetKey}', 'reveal')">&#9654; Preview reveal</button>` : ""}
     </div>
     <div class="preset-desc">${preset.desc}</div>
     <div class="preset-row" style="margin-top:6px;">
@@ -3009,11 +3010,17 @@ function renderLightboxControls(id) {
 // ── MOTION PREVIEW — placeholder modal until real stock clips exist.
 // Deliberately does not fake a video; says so plainly per the locked
 // decision rather than showing a static image dressed up as a preview.
+// Demo: the 3 s AI Motion clips have their own file names, so live subscribers keep the 5 s ones.
+const PREVIEW_3S = ["architectural_glide","cinematic_push","corner_to_corner_drift","crane_down","crane_up","drone_boom_up","floating_camera_drift","luxury_drift","orbit_arc","pan_zoom_reveal","parallax_push","rack_focus"];
+const REVEAL_CLIPS = { classic_reveal: "reveal_classic", luxury_drift: "reveal_luxury", cinematic_reveal: "reveal_cinematic" };
+
 function openMotionPreview(presetKey, type, reveal) {
   const st0 = document.getElementById("previewStage"); st0.style.aspectRatio = ""; st0.style.width = ""; st0.style.margin = ""; st0.style.overflow = "";
-  const preset = type === "kling" ? KLING_PRESETS[presetKey] : (type === "ltx" ? LTX_PRESETS[presetKey] : KEN_BURNS_PRESETS[presetKey]);
+  const preset = type === "reveal" ? REVEAL_PRESETS[presetKey] : type === "kling" ? KLING_PRESETS[presetKey] : (type === "ltx" ? LTX_PRESETS[presetKey] : KEN_BURNS_PRESETS[presetKey]);
   if (!preset) return;
-  const clipUrl = PREVIEW_CLIP_URLS[reveal ? `${presetKey}_reveal` : presetKey];
+  const clipUrl = type === "reveal" ? `${MOTION_PREVIEW_BASE}/${REVEAL_CLIPS[presetKey]}.mp4`
+    : (type === "ltx" || type === "kling") && isDemoViewer() && PREVIEW_3S.includes(presetKey) ? `${MOTION_PREVIEW_BASE}/${presetKey}_3s.mp4`
+    : PREVIEW_CLIP_URLS[reveal ? `${presetKey}_reveal` : presetKey];
   document.getElementById("previewStage").innerHTML = clipUrl
     ? `<button class="lightbox-close" onclick="closePreview()">&times;</button>
        <video id="previewStageVideo" src="${clipUrl}" controls controlsList="nodownload noplaybackrate noremoteplayback" disablePictureInPicture disableRemotePlayback oncontextmenu="return false;" autoplay muted playsinline style="width:100%;height:100%;object-fit:contain;background:#000;"></video>`

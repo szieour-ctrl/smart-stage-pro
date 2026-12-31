@@ -3239,7 +3239,22 @@ const PREVIEW_3S = ["architectural_glide","cinematic_push","corner_to_corner_dri
 function aiSampleUrl(key) {
   return isDemoViewer() && PREVIEW_3S.includes(key) ? `${MOTION_PREVIEW_BASE}/${key}_3s.mp4` : PREVIEW_CLIP_URLS[key];
 }
+// The sample clip the demo edit window plays for this scene as it is set now; null means animate their own photo.
+function scenePreviewClip(f) {
+  const reveal = !!(f.useRevealEffect && f.beforeUrl);
+  if (f.motion === "kling") return f.preset ? { url: aiSampleUrl(f.preset), ai: true } : null;
+  if (f.motion === "ltx") {
+    const style = f.pickStep === "after" ? aiStyleKey(f) : null;
+    if (style) return { url: PREVIEW_CLIP_URLS[style] };
+    const movement = reveal ? f.endMotion || defaultEndMotionForEngine(f.revealPreset || "classic_reveal", "ltx") : f.ltxPreset;
+    return movement ? { url: aiSampleUrl(movement), ai: true } : null;
+  }
+  if (reveal) return isStyleReveal(f) ? { url: PREVIEW_CLIP_URLS[`${f.revealPreset}_reveal`] } : null;
+  const move = effectiveKenBurnsPreset(f);
+  return SCENE_STYLES[move] ? { url: PREVIEW_CLIP_URLS[move] } : null;
+}
 function openMotionPreview(presetKey, type, reveal) {
+  if (window.uxvReplay && window.uxvReplay()) return;
   const st0 = document.getElementById("previewStage"); st0.style.aspectRatio = ""; st0.style.width = ""; st0.style.margin = ""; st0.style.overflow = "";
   const preset = type === "kling" ? KLING_PRESETS[presetKey] : (type === "ltx" ? LTX_PRESETS[presetKey] : KEN_BURNS_PRESETS[presetKey]);
   if (!preset) return;
@@ -4439,6 +4454,7 @@ function animateReveal(orig, tag, presetKey, after, move) {
 
 // Preview window on the agent's own photo (16:9). Ken Burns moves and Room Reveals only; styles and AI use sample clips.
 function openLivePreview(frameId, key, isReveal) {
+  if (window.uxvReplay && window.uxvReplay()) return;
   const f = frames.find(x => x.id === frameId); if (!f) return;
   const reveal = !!(isReveal || (f.useRevealEffect && f.beforeUrl));
   const move = isReveal ? (f.motion === "ltx" ? null : (f.endMotion || defaultEndMotionForEngine(f.revealPreset, "kenburns"))) : key;

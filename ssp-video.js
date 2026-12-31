@@ -337,7 +337,8 @@
     button.textContent = kind === 'order' ? 'Working out the order…' : 'Choosing motion…';
     const wait = Object.assign(document.createElement('div'), { className: 'uxv-wait', textContent: 'We are arranging your photos and planning motions. This can take 1–2 minutes.' });
     wait.setAttribute('role', 'status');
-    $(kind === 'order' ? 'uxvOrderTools' : 'uxvMotionTools').prepend(wait);
+    wait.insertAdjacentHTML('afterbegin', '<span class="uxv-spin" aria-hidden="true"></span>');
+    document.body.appendChild(wait);
     let message = '';
     try { apply(await proposal(button)); }
     catch (e) { console.error('[uxv] suggestion failed:', e.message); message = 'The suggestion did not finish. Nothing was changed; you can try again.'; }
@@ -552,26 +553,57 @@
     }
     if (watcher && box.classList.contains('uxv-live')) watcher.observe(box);
   }
-  // Demo: once an AI movement is picked, its sample clip plays where the photo was.
-  function sample(f) {
-    if (!(root.isDemoViewer && root.isDemoViewer()) || f.motion !== 'ltx') return '';
-    if (revealOf(f) && f.pickStep !== 'move' && f.pickStep !== 'after') return '';   // the Reveal step shows the reveal on their photo
-    const key = revealOf(f) ? f.endMotion : f.ltxPreset;
-    return (key && root.aiSampleUrl(key)) || '';
+  // Demo: every preview in the edit window plays once in the main picture, then the scene's photo comes back.
+  let run = 0;
+  const demo = () => !!(root.isDemoViewer && root.isDemoViewer());
+  function rest(f) {
+    const stage = $('uxvStage');
+    stage.innerHTML = `<img class="uxv-after" src="${thumbOf(f)}" alt="">`;
+    stage.querySelector('img').alt = displayRoomName(f);
+    $('uxvPreviewNote').textContent = 'Press Preview to watch it again.';
+  }
+  function playClip(f, src, ai, mine) {
+    const stage = $('uxvStage');
+    stage.innerHTML = `<video src="${esc(src)}" autoplay muted playsinline disablepictureinpicture></video><i>Sample clip, not your photo</i>`;
+    $('uxvPreviewNote').textContent = ai ? 'A sample of this AI movement. Yours is created from your photo when the video renders.' : 'A sample of this Scene Style. The rendered video uses your photo.';
+    const video = stage.querySelector('video'), current = () => mine === run && video.isConnected;
+    video.addEventListener('ended', () => { if (current()) rest(f); });
+    video.addEventListener('error', () => { if (!current()) return; rest(f); $('uxvPreviewNote').textContent = 'The sample clip is not available right now.'; });
+  }
+  // The browser animations repeat on the cards; in the edit window they run through once.
+  function once(box, done) {
+    const list = box.getAnimations({ subtree: true });
+    if (!list.length) return;
+    list.forEach(a => { a.effect.updateTiming({ iterations: 1, fill: 'forwards' }); if (a.effect.getTiming().direction === 'alternate') a.effect.updateTiming({ direction: 'normal' }); });
+    Promise.all(list.map(a => a.finished)).then(done, () => {});
   }
   function preview(f) {
-    const stage = $('uxvStage'), note = $('uxvPreviewNote'), clip = sample(f);
-    if (clip) {
-      stage.innerHTML = `<video src="${esc(clip)}" autoplay muted loop playsinline disablepictureinpicture></video><i>Sample clip, not your photo</i>`;
-      note.textContent = 'A sample of this AI movement. Yours is created from your photo when the video renders.';
-      return;
-    }
+    const stage = $('uxvStage'), note = $('uxvPreviewNote'), mine = ++run;
+    const current = () => mine === run && stage.isConnected;
+    const clip = demo() && root.scenePreviewClip ? root.scenePreviewClip(f) : null;
+    if (clip && clip.url && !(clip.ai && revealOf(f))) { playClip(f, clip.url, clip.ai, mine); return; }
     stage.innerHTML = pictures(f);
     stage.querySelector('.uxv-after').alt = displayRoomName(f);
+    if (clip && clip.url) {
+      // A pair with AI Motion: the chosen reveal on their photo first, then the sample of the movement.
+      note.textContent = 'Your Room Reveal, followed by a sample of the AI movement.';
+      if (still()) { playClip(f, clip.url, true, mine); return; }
+      root.animateReveal(stage.querySelector('.uxv-orig'), stage.querySelector('i'), revealKind(f));
+      once(stage, () => {});
+      setTimeout(() => { if (current()) playClip(f, clip.url, true, mine); }, 2600);
+      return;
+    }
     if (!moveOf(f)) { note.textContent = 'AI movement is created when the video renders. Tap a movement to watch its sample clip.'; return; }
     note.textContent = 'Approximate preview in your browser. The rendered video may differ slightly.';
     animate(stage, moveOf(f), revealKind(f));
+    if (demo() && !still()) once(stage, () => { if (current()) rest(f); });
   }
+  // The page's own Preview buttons land here while the edit window is open, so nothing opens in a popup.
+  root.uxvReplay = () => {
+    const f = document.body.classList.contains('uxv-sheet') && $('uxvStage') && demo() && frames.find(x => x.id === sel);
+    if (f) preview(f);
+    return !!f;
+  };
 
   // ── Listing Reel: compact scene cards beside one scene editor ──────────────
   // The page's own rows (and everything wired to them) stay where they are; one row shows at a time as the editor.

@@ -2445,7 +2445,6 @@ function renderRevealPresetControls(f, refreshFn) {
       <select class="preset-select" onchange="setRevealPreset(${f.id}, this.value); ${refreshFn}">
         ${presetOptions}
       </select>
-      ${isDemoViewer() ? `<button class="preview-btn" onclick="openLivePreview(${f.id}, '${presetKey}', true)">&#9654; Preview reveal</button>` : ""}
     </div>
     <div class="preset-desc">${preset.desc}</div>
     <div class="preset-row" style="margin-top:6px;">

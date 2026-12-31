@@ -56,7 +56,7 @@ body.uxv .uxv-tag{align-self:flex-start;margin:0 8px 8px;font-size:.68rem;font-w
 body.uxv .uxv-split .uxv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;padding:0 18px 16px;}
 body.uxv .uxv-live,body.uxv .uxv-stage{position:relative;display:block;overflow:hidden;background:var(--ink);}
 body.uxv .uxv-live{aspect-ratio:3/2;width:100%;}
-body.uxv .uxv-live img,body.uxv .uxv-stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;}
+body.uxv .uxv-live img,body.uxv .uxv-stage img,body.uxv .uxv-stage video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;}
 body.uxv .uxv-live i,body.uxv .uxv-stage i{position:absolute;right:8px;top:8px;font-style:normal;background:rgba(0,0,0,.65);color:#fff;font-size:.7rem;font-weight:700;padding:3px 8px;border-radius:3px;}
 body.uxv .uxv-meta .uxv-move-name{color:var(--ink);font-size:.78rem;}
 body.uxv .uxv-edit{margin:auto 8px 8px;}

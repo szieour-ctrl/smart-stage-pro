@@ -552,11 +552,23 @@
     }
     if (watcher && box.classList.contains('uxv-live')) watcher.observe(box);
   }
+  // Demo: once an AI movement is picked, its sample clip plays where the photo was.
+  function sample(f) {
+    if (!(root.isDemoViewer && root.isDemoViewer()) || f.motion !== 'ltx') return '';
+    if (revealOf(f) && f.pickStep !== 'move' && f.pickStep !== 'after') return '';   // the Reveal step shows the reveal on their photo
+    const key = revealOf(f) ? f.endMotion : f.ltxPreset;
+    return (key && root.aiSampleUrl(key)) || '';
+  }
   function preview(f) {
-    const stage = $('uxvStage'), note = $('uxvPreviewNote');
+    const stage = $('uxvStage'), note = $('uxvPreviewNote'), clip = sample(f);
+    if (clip) {
+      stage.innerHTML = `<video src="${esc(clip)}" autoplay muted loop playsinline disablepictureinpicture></video><i>Sample clip, not your photo</i>`;
+      note.textContent = 'A sample of this AI movement. Yours is created from your photo when the video renders.';
+      return;
+    }
     stage.innerHTML = pictures(f);
     stage.querySelector('.uxv-after').alt = displayRoomName(f);
-    if (!moveOf(f)) { note.textContent = 'AI movement is created when the video renders. Use Preview beside the movement to see a sample clip.'; return; }
+    if (!moveOf(f)) { note.textContent = 'AI movement is created when the video renders. Tap a movement to watch its sample clip.'; return; }
     note.textContent = 'Approximate preview in your browser. The rendered video may differ slightly.';
     animate(stage, moveOf(f), revealKind(f));
   }

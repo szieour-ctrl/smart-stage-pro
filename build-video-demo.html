@@ -1160,7 +1160,7 @@ function demoMotionControls(f, refreshFn) {
   const presetKey = f.revealPreset || "classic_reveal", styled = reveal && isStyleReveal(f);
   const eligibleAi = eligiblePresetsFor(f, LTX_PRESETS);
   const movement = reveal ? (styled ? null : f.endMotion || defaultEndMotionForEngine(presetKey, f.motion)) : f.ltxPreset;
-  const steps = [...(reveal ? [["reveal", "Reveal"]] : []), ...(styled ? [] : [["move", ai ? "AI Movement" : "End Move"]]), ...(ai ? [["after", "Scene Style After"]] : [])];
+  const steps = [...(reveal ? [["reveal", "Reveal"]] : []), ...(styled ? [] : [["move", ai ? "AI Movement" : "End Move"]]), ...(ai ? [["after", "Scene Style (optional)"]] : [])];
   const step = steps.some(([k]) => k === f.pickStep) ? f.pickStep : reveal ? "reveal" : "move";
   let body = "", foot = "";
   if (step === "reveal") {
@@ -1176,7 +1176,7 @@ function demoMotionControls(f, refreshFn) {
       return group.length ? `<div class="kb-head">${category}</div>${tileGrid(group.map(k => tileHtml(movement === k, LTX_PRESETS[k].label, pick(k))))}` : "";
     }).join("") || `<div class="preset-disabled-note">No AI Motion presets available for this room yet.</div>`;
     const p = LTX_PRESETS[movement];
-    foot = kbFooter(p ? p.label : "Choose a movement", p ? p.desc : "Pick a camera movement to see what it does.", p ? `openMotionPreview('${movement}', 'ltx')` : "");
+    foot = kbFooter(p ? p.label : "Choose a movement", p ? p.desc : "Tap a movement to watch its sample clip.", p ? `openMotionPreview('${movement}', 'ltx')` : "");
   } else if (step === "move") {
     const keys = REVEAL_PRESETS[presetKey].allowedEndMotions.filter(k => !LTX_PRESETS[k]);
     body = kbPickerHtml(f, keys, movement, "endTab", k => `setEndMotion(${f.id}, '${k}'); ${refreshFn}`);
@@ -1185,7 +1185,7 @@ function demoMotionControls(f, refreshFn) {
   } else {
     body = aiSceneStyleHtml(f, refreshFn) || `<div class="preset-desc">Choose an AI movement first, then add a Scene Style to follow it.</div>`;
     const key = aiStyleKey(f);
-    foot = kbFooter(key ? SCENE_STYLES[key].label : "No Scene Style", key ? "Plays after the 3 second AI movement." : "Optional.",
+    foot = kbFooter(key ? SCENE_STYLES[key].label : "No Scene Style", key ? "Plays after the 3 second AI movement." : "Your scene is the AI movement only.",
       key ? `openMotionPreview('${key}', 'kenburns')` : "");
   }
   return toggle + (steps.length > 1 ? tabBar(f, "pickStep", steps, step) : "") + body + foot;
@@ -3235,11 +3235,15 @@ function renderLightboxControls(id) {
 // Demo: the 3 s AI Motion clips have their own file names, so live subscribers keep the 5 s ones.
 const PREVIEW_3S = ["architectural_glide","cinematic_push","corner_to_corner_drift","crane_down","crane_up","drone_boom_up","floating_camera_drift","luxury_drift","orbit_arc","pan_zoom_reveal","parallax_push","rack_focus"];
 
+// The sample clip for an AI movement: the 3 second one where there is one.
+function aiSampleUrl(key) {
+  return isDemoViewer() && PREVIEW_3S.includes(key) ? `${MOTION_PREVIEW_BASE}/${key}_3s.mp4` : PREVIEW_CLIP_URLS[key];
+}
 function openMotionPreview(presetKey, type, reveal) {
   const st0 = document.getElementById("previewStage"); st0.style.aspectRatio = ""; st0.style.width = ""; st0.style.margin = ""; st0.style.overflow = "";
   const preset = type === "kling" ? KLING_PRESETS[presetKey] : (type === "ltx" ? LTX_PRESETS[presetKey] : KEN_BURNS_PRESETS[presetKey]);
   if (!preset) return;
-  const clipUrl = (type === "ltx" || type === "kling") && isDemoViewer() && PREVIEW_3S.includes(presetKey) ? `${MOTION_PREVIEW_BASE}/${presetKey}_3s.mp4`
+  const clipUrl = type === "ltx" || type === "kling" ? aiSampleUrl(presetKey)
     : PREVIEW_CLIP_URLS[reveal ? `${presetKey}_reveal` : presetKey];
   document.getElementById("previewStage").innerHTML = clipUrl
     ? `<button class="lightbox-close" onclick="closePreview()">&times;</button>
@@ -3311,9 +3315,9 @@ function aiSceneStyleHtml(f, refreshFn) {
   const key = aiStyleKey(f);
   const pick = k => `setAiSceneStyle(${f.id}, '${k}'); ${refreshFn.replace(/"/g, "&quot;")}`;
   return `
-    <div class="kb-grid">${tileHtml(!key, "None", pick(""))}${Object.entries(SCENE_STYLES).filter(([, style]) => !style.pairOnly)
+    <div class="kb-grid">${tileHtml(!key, "No Scene Style", pick(""))}${Object.entries(SCENE_STYLES).filter(([, style]) => !style.pairOnly)
       .map(([k, style]) => tileHtml(key === k, style.label, pick(k))).join("")}</div>
-    <div class="preset-desc">Plays at its normal speed after the 3 second AI movement, so the scene runs longer.</div>
+    <div class="preset-desc">Optional. A Scene Style plays after the 3 second AI movement and makes the scene longer.</div>
   `;
 }
 function setAiSceneStyle(id, key) {

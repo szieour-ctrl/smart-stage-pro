@@ -926,7 +926,27 @@ async function resolveNarrationBilling({ userId, existingFreeUsed, wantsNarratio
 // job falls back to the legacy baked-badge / center-crop behaviour. Never throws.
 // v3: rows are read only from the job's own listing. A photo found only under another listing gets no clean copy (legacy path),
 // and two rows for one URL that disagree are not chosen between.
-async function getCleanCopyInfo(rows, listingId) {
+// Dec 31, 2026 (demo only): a Hero Shot can reach its staged row without the clean copy being linked, and that one photo
+// switched the label overlay off for the whole video. The delivered final's private clean copy is used instead. The label
+// type follows the Hero's parent room: "Virtually Staged" if that room was staged, otherwise "Digitally Enhanced".
+async function heroCleanFallback(row, listingId, userId) {
+  const m = /^final:(.+)$/.exec(String(row.hero_claim || ""));
+  if (!m || !userId) return null;
+  const res = await supabase("GET", "hero_finals", null,
+    `?user_id=eq.${userId}&draft_id=eq.${encodeURIComponent(m[1])}&state=eq.delivered&select=final_clean_key`);
+  const key = res.status === 200 && res.data?.[0]?.final_clean_key;
+  if (!key) return null;
+  let badgeType = "digitally_enhanced";
+  if (row.parent_room_label) {
+    const parent = await supabase("GET", "staged_images", null,
+      `?listing_id=eq.${listingId}&room_type=eq.${encodeURIComponent(row.parent_room_label)}&badge_type=eq.virtually_staged&select=id&limit=1`);
+    if (parent.status === 200 && parent.data?.length) badgeType = "virtually_staged";
+  }
+  const url = await require("./lib/hero-store").signedGet(key, 12 * 3600);
+  return url ? { url, badgeType } : null;
+}
+
+async function getCleanCopyInfo(rows, listingId, demoUserId) {
   const info = new Map();
   try {
     if (!listingId) return info;
@@ -934,7 +954,7 @@ async function getCleanCopyInfo(rows, listingId) {
     if (urls.length === 0) return info;
     const inList = urls.map(u => `"${String(u).replace(/"/g, "")}"`).join(",");
     const res = await supabase("GET", "staged_images", null,
-      `?cloudinary_staged_url=in.(${encodeURIComponent(inList)})&select=cloudinary_staged_url,clean_s3_key,badge_type,listing_id`
+      `?cloudinary_staged_url=in.(${encodeURIComponent(inList)})&select=cloudinary_staged_url,clean_s3_key,badge_type,listing_id,hero_claim,parent_room_label`
     );
     if (res.status !== 200 || !Array.isArray(res.data)) {
       console.warn("getCleanCopyInfo: staged_images query failed (legacy video path will be used):", res.status);
@@ -952,6 +972,9 @@ async function getCleanCopyInfo(rows, listingId) {
         // 12h: long enough for the Railway queue + Kling polling; the clean prefix is never public.
         const signed = await signVideoUrl(row.clean_s3_key, 12 * 3600);
         if (signed) info.set(u, { url: signed, badgeType: row.badge_type });
+      } else if (demoUserId) {
+        const hero = await heroCleanFallback(row, listingId, demoUserId);
+        if (hero) info.set(u, hero);
       }
     }
   } catch (err) {
@@ -1521,13 +1544,14 @@ async function createVideoJob({ listingId, projectId, userId, frames, formats, m
     listingAddress = listingRes.data?.[0]?.address || null;
 
     // Dispatch to Railway.
-    const cleanInfo = await getCleanCopyInfo(frameRows, listingId);
+    const demoMotion = await usesNewMotion(userId);
+    const cleanInfo = await getCleanCopyInfo(frameRows, listingId, demoMotion ? userId : null);
     const heroAssets = await require("./lib/hero-meta").heroIndex(require("./lib/hero-meta").serviceGet, [listingId]);
     const invUrls = await resolveForDispatch(frameRows, listingId, invGet, (k, secs) => require("./lib/hero-store").signedGet(k, secs));   // GAP-001: re-validated, fresh 24h link at every dispatch
     const endCardPayload = await buildEndCardPayload({ userId, projectId, listingId, requestedVariant: endCardVariant });
     await dispatchToRailway({
       // Dec 30, 2026: short AI Motion prompts and 3 s clips, demo account only until Demo testing passes.
-      demoMotion: await usesNewMotion(userId),
+      demoMotion,
       ...endCardPayload,
       jobId:      job.id,
       projectId,
@@ -1940,13 +1964,14 @@ async function regenerateVideoJob({ jobId, userId, frames, formats, musicStyle, 
     const listingRes = await supabase("GET", "listings", null, `?id=eq.${existing.listing_id}&select=address`);
     listingAddress = listingRes.data?.[0]?.address || null;
 
-    const cleanInfo = await getCleanCopyInfo(frameRows, existing.listing_id);
+    const demoMotion = await usesNewMotion(userId);
+    const cleanInfo = await getCleanCopyInfo(frameRows, existing.listing_id, demoMotion ? userId : null);
     const heroAssets = await require("./lib/hero-meta").heroIndex(require("./lib/hero-meta").serviceGet, [existing.listing_id]);
     const invUrls = await resolveForDispatch(frameRows, existing.listing_id, invGet, (k, secs) => require("./lib/hero-store").signedGet(k, secs));   // GAP-001: same on regenerate
     const endCardPayload = await buildEndCardPayload({ userId, projectId: existing.project_id, listingId: existing.listing_id, requestedVariant: endCardVariant });
     await dispatchToRailway({
       // Dec 30, 2026: short AI Motion prompts and 3 s clips, demo account only until Demo testing passes.
-      demoMotion: await usesNewMotion(userId),
+      demoMotion,
       ...endCardPayload,
       jobId,
       // Oct 18, 2026: this dispatch omitted projectId, so Railway stored the

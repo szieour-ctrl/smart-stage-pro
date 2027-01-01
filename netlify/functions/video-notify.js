@@ -166,6 +166,16 @@ exports.handler = async (event) => {
       updateFields.completed_at = new Date().toISOString();
     }
 
+    // Demo account: a failed job gives back what THIS attempt charged. kling_images_charged on the job row adds up across
+    // re-renders, so the attempt's own share comes from its frame rows (replaced on every re-render). The render service
+    // does not retry this report, so if the rows cannot be read the job is still marked failed and refunded as before.
+    let failedAiCharge = null;
+    if (status === "failed" && !isDuplicateDelivery && await require("./lib/demo-account").isDemoAccount(existingJob.user_id)) {
+      const billed = await supabase("GET", "video_job_frames", null, `?job_id=eq.${jobId}&kling_billed=eq.true&select=sequence_order`);
+      if (billed.status >= 300 || !Array.isArray(billed.data)) console.error(`Video job ${jobId}: could not read this attempt's frames (${billed.status}); refunding the job's full total.`);
+      else failedAiCharge = Math.min(billed.data.length * KLING_IMAGE_COST_PER_FRAME, existingJob.kling_images_charged || 0);
+    }
+
     await supabase("PATCH", "video_jobs", updateFields, `?id=eq.${jobId}`);
 
     // CHANGE (July 2026 — signed-delivery security fix): the Pabbly video
@@ -189,7 +199,8 @@ exports.handler = async (event) => {
         // included, meaning a fully failed job could leave a narration
         // charge stranded, unrefunded, forever. Same "no usable video, no
         // charge is defensible" principle already applied to Kling.
-        const chargedAmount = (existingJob.kling_images_charged || 0) + (existingJob.narration_images_charged || 0);
+        const aiCharge = failedAiCharge === null ? (existingJob.kling_images_charged || 0) : failedAiCharge;
+        const chargedAmount = aiCharge + (existingJob.narration_images_charged || 0);
         if (chargedAmount > 0) {
           const refundResult = await callDebitCredit(
             existingJob.user_id,
@@ -206,6 +217,7 @@ exports.handler = async (event) => {
             console.error(`Video job ${jobId}: full refund of ${chargedAmount} Images FAILED (status ${refundResult.status}): ${JSON.stringify(refundResult.data)}`);
           } else {
             console.log(`Video job ${jobId}: refunded full ${chargedAmount} Images (generation failed, no usable video produced).`);
+            if (failedAiCharge) await supabase("PATCH", "video_jobs", { kling_images_charged: existingJob.kling_images_charged - failedAiCharge }, `?id=eq.${jobId}`);
           }
         }
       }

@@ -32,7 +32,7 @@
     on = true;
     MAX_FRAMES = SCENE_LIMIT;
     document.body.classList.add('uxv');
-    ['renderGallery', 'renderUpload', 'renderOrderStep', 'renderMotionStep', 'goToStep', 'runAutoSelectAndAdvance', 'closeLightbox', 'updateAudioSelection', 'renderReelPlan', 'renderReelMotion', 'reelAllPhotos'].forEach(n => { base[n] = root[n]; });
+    ['renderGallery', 'renderUpload', 'renderOrderStep', 'renderMotionStep', 'goToStep', 'runAutoSelectAndAdvance', 'closeLightbox', 'updateAudioSelection', 'renderConfirmStep', 'renderReelPlan', 'renderReelMotion', 'reelAllPhotos'].forEach(n => { base[n] = root[n]; });
     root.renderGallery = () => { renderPicker(); };
     root.renderUpload = () => { base.renderUpload(); decorateUploads(); summary(); };
     root.renderOrderStep = renderOrder;
@@ -52,6 +52,7 @@
       base.updateAudioSelection();
       if (root.uxvWriter) root.uxvWriter.sync();
     };
+    root.renderConfirmStep = async () => { await base.renderConfirmStep(); costReview(); };
     root.renderReelPhotos = renderReelPicker;
     root.reelAllPhotos = () => base.reelAllPhotos().map(p => {
       const x = galleryStagedFrames.find(f => f.id === p.id);
@@ -446,7 +447,8 @@
     actions[1].textContent = sub === 'format' ? 'Review Cost' : 'Next: Format and audio';
     actions[1].onclick = () => {
       if (sub === 'format') return goToConfirmStep();
-      sub = 'format'; renderMotion(); bar(3); root.scrollTo(0, 0);
+      sub = 'format'; renderMotion(); bar(3);
+      if (step.dataset.writer) step.scrollIntoView({ block: 'start' }); else root.scrollTo(0, 0);
     };
     renderFormatRow();
     renderAudioPickers();
@@ -605,6 +607,40 @@
     if (f) preview(f);
     return !!f;
   };
+
+  // ── 5. Review cost & confirm. The page's own quote, charges and buttons; this adds the scene order, lengths and the way back. ──
+  function toScript(view, group) { root.uxvWriter.open(view, group); sub = 'format'; root.goToStep(3); bar(4); $('stepMotion').scrollIntoView({ block: 'start' }); }
+  function costReview() {
+    const list = $('frameList'), rows = list.querySelectorAll('.frame-row');
+    if (!rows.length) return;                                    // no quote: the page's message stands
+    list.classList.add('uxv-costlist');
+    list.tabIndex = 0;
+    rows.forEach((row, i) => {
+      const f = frames[i], seconds = f && demoSceneSeconds(f), tag = row.querySelector('.frame-tag'), name = row.querySelector('.frame-name');
+      if (name) name.textContent = `${i + 1}. ${name.textContent}`;
+      if (tag && seconds) tag.textContent += ` · ${seconds + (f.addContinuationMotion ? 3 : 0)} s${f.isHeroShot ? ' · Hero Shot' : ''}`;
+    });
+    $('stepConfirm').querySelector('.panel-title').textContent = 'Review cost & confirm';
+    const info = (root.uxvWriter && root.uxvWriter.summary()) || {};
+    $('panelSub').textContent = [`${frames.length} scene${frames.length === 1 ? '' : 's'} in order`, (window._selectedFormats || ['16x9']).map(x => x.replace('x', ':')).join(' + '),
+      info.script ? `${info.voice} narration` : window._voiceKey ? 'with narration' : 'no narration'].join(' · ') + '. No render charge until you generate the video.';
+    const actions = $('actionRow'), back = actions.querySelector('.btn-ghost');
+    if (info.script && back) {
+      back.textContent = '← Back to script';
+      back.onclick = () => toScript('read');
+      back.insertAdjacentHTML('afterend', '<button type="button" class="btn btn-ghost" id="uxvToBoard">Edit in storyboard</button>');
+      $('uxvToBoard').onclick = () => toScript('board');
+    }
+    if (info.over) {
+      const go = actions.querySelector('.btn-primary');
+      if (go) go.disabled = true;
+      $('consentSlot').innerHTML = '';
+      $('warnSlot').innerHTML = `<div class="warn-box"><strong>The script is too long for ${esc(info.over.name)}</strong>Reduce that group by ${info.over.words} word${info.over.words === 1 ? '' : 's'} before rendering. <button type="button" class="uxv-btn" id="uxvFix">Fix in storyboard</button></div>`;
+      $('uxvFix').onclick = () => toScript('board', info.over.group);
+    }
+    $('stepConfirm').classList.add('uxv-cost');
+    $('stepConfirm').scrollIntoView({ block: 'start' });
+  }
 
   // ── Listing Reel: compact scene cards beside one scene editor ──────────────
   // The page's own rows (and everything wired to them) stay where they are; one row shows at a time as the editor.

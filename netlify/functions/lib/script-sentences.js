@@ -1,10 +1,9 @@
 // lib/script-sentences.js — sentence editing on the storyboard (Sam's approved mockup): one sentence at a time; a sentence that runs
-// across two photos edits as one; the same number of words or up to two fewer. No model is called and nothing is charged.
+// across two photos edits as one; each group has a word limit (UX-001, Jan 1 2027). No model is called and nothing is charged.
 // The writer's passages are never overwritten: edits are kept beside them, so "Restore original" always works.
 "use strict";
 const { words } = require("./script-writer");
 
-const MAX_FEWER = 2;
 const ABBREVIATION = /\b(?:St|Ct|Dr|Ln|Rd|Ave|Blvd|Mt|Mr|Mrs|sq|ft|approx)\.$/i;
 const tokens = (text) => String(text || "").split(/\s+/).filter(Boolean);
 const endsSentence = (token) => /[.!?…]["”’')\]]*$/.test(token) && !ABBREVIATION.test(token);
@@ -44,14 +43,9 @@ function place(original, edited) {
   });
 }
 
-// Returns "" when the edit may be saved, otherwise what the subscriber is told.
-function problem(original, edited) {
-  const had = words(original), has = words(edited), s = (n) => (n === 1 ? "word" : "words");
-  if (has > had) return `Reduce by ${has - had} ${s(has - had)}.`;
-  const least = Math.max(1, had - MAX_FEWER);
-  if (has < least) return `Add ${least - has} ${s(least - has)}.`;
-  return "";
-}
+// Returns "" when the edit may be saved, otherwise what the subscriber is told. The word limit belongs to the group, not the
+// sentence: an over-long group is shown on the storyboard and held at the cost screen, never trimmed here.
+const problem = (edited) => (words(edited) ? "" : "Type at least one word, or press Cancel.");
 
 // The script as the screen shows it: current words over each photo, cut into tappable sentences.
 function view(script) {
@@ -75,10 +69,10 @@ function edit(script, id, text) {
   if (!s) return { error: "That sentence is no longer in the script. Reload the screen." };
   const edits = { ...(script.edits || {}) }, original = textOf(s.words);
   const next = text === null ? original : tokens(text).join(" ");
-  const bad = problem(original, next);
+  const bad = problem(next);
   if (bad) return { error: bad };
   if (next === original) delete edits[id]; else edits[id] = next;
   return { script: { ...script, edits } };
 }
 
-module.exports = { MAX_FEWER, sentences, place, problem, view, edit };
+module.exports = { sentences, place, problem, view, edit };

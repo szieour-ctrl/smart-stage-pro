@@ -152,15 +152,17 @@ test("the first script carries no charge; a rewrite costs 3 Images, only when sh
   assert.strictEqual(JSON.parse((await post("demo", { action: "latest", listingId: LISTING })).body).passages[1], "Hello there.");   // the earlier script stays
 });
 
-test("a sentence edits as one across two photos: same words or up to two fewer, free, restorable", async () => {
+test("a sentence edits as one across two photos: held to its group limit, not its own length, free, restorable", async () => {
   const s = require("../netlify/functions/lib/script-sentences");
   const script = { groups: [{ number: 1, images: [{ n: 1 }, { n: 2 }] }], passages: { 1: "Welcome to Crete Island Ct. where the great room", 2: "opens to a tall gas fireplace. Come see it." } };
   const v = s.view(script);
   assert.deepStrictEqual(Object.keys(v.sentences), ["1.1", "1.2"]);
   assert.deepStrictEqual(v.parts[2].map((p) => p.id), ["1.1", "1.2"]);
   const original = v.sentences["1.1"].original;
-  assert.strictEqual(s.problem(original, original + " indeed"), "Reduce by 1 word.");
-  assert.strictEqual(s.problem(original, "Welcome to Crete Island"), `Add ${w.words(original) - 2 - 4} words.`);
+  // A sentence may grow or shrink: the limit is the group's, shown on the storyboard and held at the cost screen.
+  assert.strictEqual(s.problem(original + " indeed"), "");
+  assert.strictEqual(s.problem("Welcome to Crete Island"), "");
+  assert.strictEqual(s.problem("  "), "Type at least one word, or press Cancel.");
   const saved = s.edit(script, "1.1", original.replace("tall gas ", "warm ")).script;
   const after = s.view(saved);
   assert.strictEqual(after.passages[1], script.passages[1]);   // the first photo's words are untouched
@@ -170,7 +172,7 @@ test("a sentence edits as one across two photos: same words or up to two fewer, 
   const ok = await post("demo", { action: "edit", listingId: LISTING, id: "1.1", text: "Hello here." });
   assert.strictEqual(ok.statusCode, 200, ok.body);
   assert.strictEqual(JSON.parse((await post("demo", { action: "latest", listingId: LISTING })).body).passages[1], "Hello here.");
-  assert.strictEqual((await post("demo", { action: "edit", listingId: LISTING, id: "1.1", text: "Hello there my friend." })).statusCode, 400);
+  assert.strictEqual((await post("demo", { action: "edit", listingId: LISTING, id: "1.1", text: "   " })).statusCode, 400);
   assert.strictEqual((await post("john", { action: "edit", listingId: LISTING, id: "1.1", text: "Hi." })).statusCode, 403);
   assert.strictEqual(ledger.length, 2);   // editing never debits
 });

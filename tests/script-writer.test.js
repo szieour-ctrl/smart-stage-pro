@@ -71,8 +71,11 @@ test("the request is one message: each image numbered, Sam's prompt, then the in
   assert.strictEqual(req.messages.length, 1);
   const c = req.messages[0].content;
   assert.strictEqual(c[0].text, "Image 1:");
-  assert.match(c[c.length - 2].text, /^SSPP: Listing Video Narrative Producer\n\nMaster Prompt V5\.1/);
-  const inputs = c[c.length - 1].text;
+  assert.strictEqual(c.length, SCENES.length * 2 + 1);
+  const block = c[c.length - 1].text, at = block.indexOf("# SUPPLIED INPUTS");
+  assert.match(block, /^SSPP: Listing Video Narrative Producer\n\nMaster Prompt V5\.1/);
+  assert.strictEqual(block.slice(0, at), `${require("../netlify/functions/lib/writer-prompt").trim()}\n\n`);
+  const inputs = block.slice(at);
   assert.match(inputs, /3 bedrooms, 2 bathrooms, 2,101 sq ft\./);
   assert.match(inputs, /Group 4 \(closing\): /);
   assert.match(inputs, /Image 3: \d+ seconds on screen \(Hero Shot\), begins at word \d+/);

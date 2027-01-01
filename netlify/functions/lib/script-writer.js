@@ -92,8 +92,8 @@ function buildRequest(images, groups, intake) {
     content.push({ type: "text", text: `Image ${i + 1}:` });
     content.push({ type: "image", source: { type: "base64", media_type: img.mediaType, data: img.base64 } });
   });
-  content.push({ type: "text", text: PROMPT });
-  content.push({ type: "text", text: suppliedInputs(groups, intake) });
+  // The prompt and the listing inputs go as one block, as in the writer test.
+  content.push({ type: "text", text: `${PROMPT.trim()}\n\n${suppliedInputs(groups, intake)}` });
   return { model: MODEL, max_tokens: MAX_TOKENS, thinking: { type: "enabled", budget_tokens: THINKING_BUDGET }, messages: [{ role: "user", content }] };
 }
 

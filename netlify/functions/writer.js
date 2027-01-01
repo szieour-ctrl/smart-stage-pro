@@ -4,6 +4,8 @@
 //        A rewrite costs 3 Images (lib/writer-charge.js) and runs only when acceptCharge says the caller was shown that.
 //   POST {action:"edit", listingId, id, text}       saves one edited sentence (text null restores it). Free: no model call.
 //   POST {action:"status", jobId}                    that job, for the account that started it.
+//   POST {action:"builder_save", listingId, state} / {action:"builder_load", listingId}
+//        the video being built (photos, order, motions, choices), so a reload keeps it. Free.
 //   POST {action:"latest", listingId}                the account's last finished script for the listing, so a reload never pays twice.
 "use strict";
 const { authUser, getJson } = require("./lib/hero-auth");
@@ -48,6 +50,14 @@ exports.handler = async (event) => {
     if (!UUID.test(String(body.listingId))) return reply(400, { error: "Missing listing" });
     const owned = await getJson(`/rest/v1/listings?id=eq.${body.listingId}&select=user_id`);
     if (!(owned.status === 200 && owned.body && owned.body[0] && owned.body[0].user_id === user.id)) return reply(404, { error: "Listing not found" });
+    const builderKey = `builder/${user.id}/${body.listingId}`;
+    if (body.action === "builder_load") return reply(200, { state: (await store.get(builderKey)) || null });
+    if (body.action === "builder_save") {
+      const state = body.state;
+      if (!state || !Array.isArray(state.frames) || state.frames.length > 30 || JSON.stringify(state).length > 300000) return reply(400, { error: "That cannot be saved." });
+      await store.set(builderKey, state);
+      return reply(200, { saved: true });
+    }
     const latestKey = `latest/${user.id}/${body.listingId}`;
     const runningKey = `running/${user.id}/${body.listingId}`;
     const running = await store.get(runningKey);

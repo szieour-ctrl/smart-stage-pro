@@ -432,5 +432,12 @@
     if (step.dataset.view === 'format' && narrate) replan();
   }
 
-  root.uxvWriter = { sync, scenes, summary, open, approval, timing };
+  // Narration, voice and music answers, read or put back by ssp-draft.js.
+  function choices(c) {
+    if (!c) return { narrate, voice, music };
+    narrate = c.narrate || narrate; voice = c.voice || voice; music = c.music || music;
+    keepChoices(); gate();
+  }
+
+  root.uxvWriter = { sync, scenes, summary, open, approval, timing, choices };
 })(window);

@@ -67,6 +67,19 @@
     const n = visible('stepOrder') ? 2 : visible('stepMotion') ? 3 : visible('stepConfirm') ? 4 : 1;
     if (!visible('resultPanel') && !visible('stepReelIntake') && !visible('stepReelPhotos')) root.goToStep(n);
     else bar(n);
+    if (root.sspDraft) root.sspDraft.start();
+  }
+  // What this file remembers about the video being built, for ssp-draft.js.
+  const snapshot = () => ({ step: Number(document.body.dataset.uxvStep) || 1, orderReadFor, orderNote, pairUse: [...pairUse] });
+  function restore(s, show) {
+    orderReadFor = s.orderReadFor || ''; orderNote = s.orderNote || '';
+    pairUse.clear(); (s.pairUse || []).forEach(([id, use]) => pairUse.set(id, use));
+    root.renderUpload(); renderPicker();
+    if (!show) return;
+    const step = Math.min(s.step || 1, 4);                    // a quote is asked for again, never restored
+    sub = step === 4 ? 'format' : 'motion';
+    root.goToStep(step >= 3 ? 3 : step);
+    bar(step >= 3 ? 3 : step);
   }
   const visible = id => !!$(id) && !$(id).classList.contains('hidden');
 
@@ -746,5 +759,5 @@
     }
   }
 
-  root.sspVideo = { start, enable, counts, _state: () => ({ on, sel, sub, orderNote }) };
+  root.sspVideo = { start, enable, counts, snapshot, restore, _state: () => ({ on, sel, sub, orderNote }) };
 })(window);

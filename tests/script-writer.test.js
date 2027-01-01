@@ -51,8 +51,8 @@ test("word limits and start words match the tested Crete Island numbers", () => 
   const g = w.plan(w.cleanScenes([scene("a", "Kitchen", { seconds: 6.8 }), scene("b", "Kitchen", { seconds: 5 }), scene("c", "Yard", { seconds: 7, exterior: true })]));
   assert.deepStrictEqual(g[0].images.map((i) => i.startWord), [1, 29]);   // opening: 6.8 + 0.8 + 6 - 0.6 = 13 s -> floor(13 x 130 / 60) + 1
   assert.strictEqual(g[0].maxWords, Math.floor(g[0].seconds * 130 / 60));
-  assert.strictEqual(g[1].seconds, 24.8);   // closing: 7 + 0.8 + 17
-  assert.strictEqual(g[1].maxWords, Math.floor(24.8 * 115 / 60));
+  assert.strictEqual(g[1].seconds, 22.8);   // closing: 7 + 0.8 + 17, less the 2 s music-only ending
+  assert.strictEqual(g[1].maxWords, Math.floor(22.8 * 115 / 60));
 });
 
 test("open plan and the primary suite group together, a Hero Shot joins its parent, the closing photo stands alone", () => {

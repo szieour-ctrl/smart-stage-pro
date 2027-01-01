@@ -164,7 +164,7 @@
   }
   function meter(g) {
     const b = budget(g);
-    return `<span><b>${g.seconds} s</b> available · <b>${b.total} / ${g.maxWords}</b> words</span><span class="${b.left < 0 ? 'uxv-over' : 'uxv-fits'}">${b.status}</span><span class="uxv-state">About ${b.about} s spoken at planning pace${b.left >= 8 ? ' · room for a detail, or leave it to the music' : ''}</span>`;
+    return `<span><b>${g.seconds} s</b> available${g.closing ? ' (the last 2 s are music only)' : ''} · <b>${b.total} / ${g.maxWords}</b> words</span><span class="${b.left < 0 ? 'uxv-over' : 'uxv-fits'}">${b.status}</span><span class="uxv-state">About ${b.about} s spoken at planning pace${b.left >= 8 ? ' · room for a detail, or leave it to the music' : ''}</span>`;
   }
 
   function editor(g) {
@@ -225,7 +225,8 @@
 
   const pickedName = id => { const el = $(id); return el && el.selectedIndex >= 0 ? el.options[el.selectedIndex].text : ''; };
   const formats = () => (root._selectedFormats || ['16x9']).map(f => f.replace('x', ':')).join(' + ');
-  const runtime = list => { const t = Math.round(list.reduce((a, g) => a + g.seconds, 0)); return t < 60 ? `${t} s` : `${Math.floor(t / 60)} m ${t % 60} s`; };
+  // The video's length is its photos' screen time; a group's own seconds are only what can be spoken over.
+  const runtime = list => { const t = Math.round(list.reduce((a, g) => a + g.images.reduce((b, i) => b + (i.screen || i.seconds), 0), 0)); return t < 60 ? `${t} s` : `${Math.floor(t / 60)} m ${t % 60} s`; };
   const changed = stale;
 
   // What is on the plan today, for the side of the full script.

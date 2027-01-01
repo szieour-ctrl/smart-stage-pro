@@ -11,6 +11,7 @@ const WPM = 130, CLOSING_WPM = 115;
 // photo and 17 s on the closing photo; every photo but the last then gives 0.6 s to the transition into the next. A scene that ends
 // on a shutter is joined by a 0.1 s cut but is rendered 0.5 s shorter first, so it also gives up 0.6 s.
 const PAD = 0.8, INTRO = 6, OUTRO = 17, FADE = 0.6;
+const ENDING = 2;
 const MAX_IMAGES = 30;
 
 const text = (v, n) => String(v == null ? "" : v).replace(/\u0000/g, "").trim().slice(0, n);
@@ -47,7 +48,8 @@ const screenSeconds = (scenes, narrated) => scenes.map((s, i) => round1(onScreen
 
 // A group's time and word limit from the scene lengths of its photos.
 function timed(number, key, closing, members) {
-  const available = round1(members.reduce((a, x) => a + x.on, 0)), wpm = closing ? CLOSING_WPM : WPM;
+  // The video ends on music only (NARRATION_END_BUFFER_SECONDS in the renderer), so the closing group cannot speak into it.
+  const available = round1(members.reduce((a, x) => a + x.on, 0) - (closing ? ENDING : 0)), wpm = closing ? CLOSING_WPM : WPM;
   let elapsed = 0;
   const images = members.map((x) => {
     const startWord = Math.floor(elapsed * wpm / 60 + 1e-9) + 1;

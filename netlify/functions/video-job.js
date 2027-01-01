@@ -991,6 +991,22 @@ async function listingRegistryActive(listingId) {
         return !!(r.ok && r.data === true && !(f.ok && f.data === true)); } catch (e) { return false; }
 }
 
+// A Hero Shot whose clean copy is on its delivered final, not linked on its staged row, can still be rendered in both
+// formats (demo until released). Never throws; leaves the frames as they were if anything cannot be read.
+async function markHeroCleanReady(stagedFrames, listingId) {
+  try {
+    if (!stagedFrames.some(f => f.isHeroShot && !f.nativeVerticalReady)) return;
+    const owner = (await supabase("GET", "listings", null, `?id=eq.${listingId}&select=user_id`)).data?.[0]?.user_id;
+    if (!owner || !(await usesNewMotion(owner))) return;
+    const res = await supabase("GET", "staged_images", null,
+      `?listing_id=eq.${listingId}&hidden=eq.false&clean_s3_key=is.null&hero_claim=not.is.null&select=id,hero_claim,parent_room_label`);
+    for (const row of Array.isArray(res.data) ? res.data : []) {
+      const frame = stagedFrames.find(f => f.id === row.id);
+      if (frame && !frame.nativeVerticalReady && (await heroCleanFallback(row, listingId, owner))) frame.nativeVerticalReady = true;
+    }
+  } catch (e) { console.warn("markHeroCleanReady:", e.message); }
+}
+
 async function getFramesForListing(listingId) {
   // room_type column added to staged_images July 15, 2026 (confirmed via
   // direct schema inspection this time, not guessed) — selecting and
@@ -1041,6 +1057,8 @@ async function getFramesForListing(listingId) {
 
   // GAP-001 (Dec 21, 2026): the label is derived from the row's own badge/mode, never hard-coded; an unknown status stays "Status unverified".
   const stagedFrames = stagedFramesFrom(stagedResult.data, cleanReadyIds, { legacy: !(await listingRegistryActive(listingId)) });
+
+  await markHeroCleanReady(stagedFrames, listingId);
 
   const externalFrames = (Array.isArray(externalResult.data) ? externalResult.data : []).map(row => ({
     id:            row.id,
@@ -1183,7 +1201,7 @@ function validateAiMotionEligibility(frames) {
 // feature. Enforced server-side so a frontend bug that omits `formats`
 // can't silently default to two formats for an AI motion job.
 
-async function validateFormatChoiceForAiMotion(frames, formats, listingId) {
+async function validateFormatChoiceForAiMotion(frames, formats, listingId, userId) {
   // CHANGED (Oct 15, 2026 — native 9:16): AI Motion jobs may now deliver BOTH formats.
   // 16:9 gets the Kling clips; 9:16 re-renders those same rooms as native Ken Burns from
   // the full photo (nearest equivalent move — no second Kling call, no extra cost).
@@ -1191,7 +1209,9 @@ async function validateFormatChoiceForAiMotion(frames, formats, listingId) {
   // legacy rule stands, because without it 9:16 would be an auto-crop of Kling output.
   const hasAiMotion = frames.some(usesAiMotion);
   if (!hasAiMotion || formats.length <= 1) return;
-  const info = await getCleanCopyInfo(frames.map(f => ({ image_url: f.imageUrl })), listingId);
+  // The same Hero Shot clean copy the render itself uses (heroCleanFallback), so the check and the render agree.
+  const info = await getCleanCopyInfo(frames.map(f => ({ image_url: f.imageUrl })), listingId,
+    userId && (await usesNewMotion(userId)) ? userId : null);
   const allReady = frames.every(f => f.assetId || info.has(f.imageUrl));   // GAP-001: saved Camera Ready photos are never altered, so they need no clean copy
   if (!allReady) {
     throw new Error(
@@ -1264,7 +1284,7 @@ async function createVideoJob({ listingId, projectId, userId, frames, formats, m
 
   // AI motion jobs must commit to one format — see comment above
   // validateFormatChoiceForAiMotion for why (composition risk, not cost).
-  await validateFormatChoiceForAiMotion(frames, formats, listingId);
+  await validateFormatChoiceForAiMotion(frames, formats, listingId, userId);
 
   // CHANGE (July 13, 2026): the video-creation quota (5/12/40) no longer
   // hard-blocks action=create. Per Sam's direction: once a subscriber has
@@ -1763,7 +1783,7 @@ async function regenerateVideoJob({ jobId, userId, frames, formats, musicStyle, 
   const requested = frames;
   frames = await prepareInventoryFrames(frames, existing.listing_id, userId, invGet, callerId);   // GAP-001: stable id, ownership re-validated
   validateAiMotionEligibility(frames);
-  await validateFormatChoiceForAiMotion(frames, formats, existing.listing_id);
+  await validateFormatChoiceForAiMotion(frames, formats, existing.listing_id, userId);
 
   // Sep 24, 2026: same plan gate as createVideoJob.
   const regenGateErr = planGateError(await getPlanContext(userId), frames);
@@ -2931,7 +2951,9 @@ exports.handler = require("./lib/guard").protect(exports.handler, {
   },
 });
 
-exports._getCleanCopyInfo = getCleanCopyInfo;   // for tests
+exports._getCleanCopyInfo = getCleanCopyInfo;
+exports._validateFormatChoice = validateFormatChoiceForAiMotion;
+exports._markHeroCleanReady = markHeroCleanReady;   // for tests
 exports._frameLimit = frameLimit;
 exports._createVideoJob = createVideoJob;
 exports._regenerateVideoJob = regenerateVideoJob;

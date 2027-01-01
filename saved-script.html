@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Saved video script</title>
+<style>
+  body { margin: 0; padding: 16px; font: 16px/1.5 system-ui, sans-serif; background: #f7f4ef; color: #1c1815; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  #state { margin: 0 0 12px; }
+  textarea { box-sizing: border-box; width: 100%; height: calc(100vh - 160px); min-height: 240px; padding: 12px; font: inherit; border: 1px solid #ccc; border-radius: 8px; }
+  button { margin-top: 10px; padding: 10px 24px; font: inherit; border: 0; border-radius: 8px; background: #b8965a; color: #1c1815; cursor: pointer; }
+</style>
+<script src="/ssp-public-config.js"></script>
+<script src="/ssp-api-auth.js"></script>
+</head>
+<body>
+<h1>Saved video script</h1>
+<p id="state" role="status">Reading the saved script…</p>
+<textarea id="text" readonly aria-label="The writer's saved answer"></textarea>
+<button type="button" id="copy" hidden>Copy all</button>
+<script>
+/* Reads the account's last saved script for a listing and shows the writer's whole answer. Free: no model call, nothing changes. */
+(async function () {
+  const $ = id => document.getElementById(id);
+  const listingId = new URLSearchParams(location.search).get('listingId') || '';
+  try {
+    const res = await fetch('/.netlify/functions/writer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'latest', listingId }) });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'The saved script could not be read.');
+    if (data.status !== 'done') { $('state').textContent = 'There is no saved script for this listing.'; return; }
+    const photos = Object.values(data.passages || {}).filter(Boolean).length;
+    $('state').textContent = `Written ${new Date(data.finishedAt).toLocaleString()}. Words found for ${photos} of ${(data.photos || []).length} photos.${data.cutOff ? ' The writer ran out of room.' : ''}`;
+    $('text').value = data.answer || '';
+    $('copy').hidden = false;
+    $('copy').onclick = async () => {
+      try { await navigator.clipboard.writeText($('text').value); } catch (e) { $('text').select(); document.execCommand('copy'); }
+      $('copy').textContent = 'Copied';
+    };
+  } catch (e) { $('state').textContent = `${e.message} Sign in at smartstagepro.com, then open this page again.`; }
+})();
+</script>
+</body>
+</html>

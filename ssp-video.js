@@ -660,8 +660,42 @@
       $('warnSlot').innerHTML = `<div class="warn-box"><strong>The script is too long for ${esc(info.over.name)}</strong>Reduce that group by ${info.over.words} word${info.over.words === 1 ? '' : 's'} before rendering. <button type="button" class="uxv-btn" id="uxvFix">Fix in storyboard</button></div>`;
       $('uxvFix').onclick = () => toScript('board', info.over.group);
     }
+    // The buttons stay at the bottom of a phone screen and would cover the total, so it is repeated with them.
+    const total = document.querySelector('#costTable .cost-total .val'), held = document.querySelectorAll('#costTable .balance-line span');
+    const old = $('uxvTotal');
+    if (old) old.remove();
+    if (total && held.length === 2) actions.insertAdjacentHTML('afterbegin', `<p class="uxv-total" id="uxvTotal"><b>Total: ${esc(total.textContent)} Images</b><span>${esc(held[0].textContent.replace('Current balance:', 'Balance'))} · ${esc(held[1].textContent)}</span></p>`);
+    if (demo() && info.script && !info.stale && !info.over && window._voiceKey) narrationCheck();
     $('stepConfirm').classList.add('uxv-cost');
     $('stepConfirm').scrollIntoView({ block: 'start' });
+  }
+
+  // Stage one of the demo test: hear from the video engine whether the recorded voice fits, before paying for a video.
+  function narrationCheck() {
+    $('costTable').insertAdjacentHTML('beforeend', '<div class="uxv-voicecheck"><button type="button" class="uxv-btn" id="uxvCheck">Check narration</button><span>Records the voice only. No video, no AI Motion, no Images.</span><div id="uxvCheckOut" role="status"></div></div>');
+    $('uxvCheck').onclick = async () => {
+      const button = $('uxvCheck'), out = $('uxvCheckOut');
+      const say = html => { if (out.isConnected) out.innerHTML = html; };
+      const send = async (action, body) => {
+        const res = await fetch(`${API_BASE}?action=${action}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + reelAccessToken() }, body: JSON.stringify({ userId: REAL_USER_ID, ...body }) });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data) throw new Error((data && (data.message || data.error)) || 'The check did not answer. Try again.');
+        return data;
+      };
+      button.disabled = true; say('Recording the voice…');
+      try {
+        const sent = await send('narration-check', { listingId: REAL_LISTING_ID, frames: frames.map(buildRealFrame), voiceKey: window._voiceKey, approvedScript: root.uxvWriter.approval() });
+        let result = { status: 'processing' };
+        for (let i = 0; i < 60 && result.status === 'processing' && out.isConnected; i++) {
+          await new Promise(r => setTimeout(r, 3000));
+          result = await send('narration-check-status', { checkId: sent.checkId });
+        }
+        if (result.status !== 'done') throw new Error(result.error || 'The check is taking too long. Try again.');
+        const rows = (result.groups || []).map(g => `<li class="${g.needed > g.window ? 'uxv-over' : 'uxv-fits'}">${esc(g.name)}: ${g.needed} s of voice, ${g.window} s available</li>`).join('');
+        say((result.fits ? `<b class="uxv-fits">The voice fits.</b>${result.measured ? '' : ' Sentence timing is estimated.'}` : `<b class="uxv-over">The voice does not fit.</b> ${esc(result.message)}`) + `<ul>${rows}</ul>`);
+      } catch (e) { say(`<span class="uxv-over">${esc(e.message)}</span>`); }
+      button.disabled = false;
+    };
   }
 
   // ── Listing Reel: compact scene cards beside one scene editor ──────────────

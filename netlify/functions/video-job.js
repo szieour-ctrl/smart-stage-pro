@@ -2883,6 +2883,28 @@ exports.handler = async (event) => {
       return { statusCode: 200, headers, body: JSON.stringify(job) };
     }
 
+    // Demo account only: record the approved script and report the fit. Charges nothing and creates no job.
+    if (action === "narration-check" || action === "narration-check-status") {
+      const body = JSON.parse(event.body || "{}");
+      if (!body.userId || !(await isDemoAccount(body.userId))) return { statusCode: 403, headers, body: JSON.stringify({ error: "Not available on this account." }) };
+      const check = require("./lib/narration-check");
+      let sent;
+      if (action === "narration-check") {
+        const { listingId, frames, voiceKey, approvedScript: approved } = body;
+        if (!listingId || !Array.isArray(frames) || !frames.length || !voiceKey) return { statusCode: 400, headers, body: JSON.stringify({ error: "Missing required fields" }) };
+        const run = stripRevealIneligible(heroKenBurnsOnly(frames));   // the frames a render would really use
+        const script = await require("./lib/approved-narration").approve({ userId: body.userId, listingId, frames: run, approved });
+        if (!script) return { statusCode: 409, headers, body: JSON.stringify({ error: "script_review", message: "Write a script first." }) };
+        if (script.error) return { statusCode: 409, headers, body: JSON.stringify(script) };
+        sent = await check.start({ demoMotion: true, wantsNarration: true, voiceKey, approvedNarration: script.payload, frames: check.lengthFrames(run) });
+      } else {
+        if (!/^[0-9a-f]{32}$/.test(String(body.checkId))) return { statusCode: 400, headers, body: JSON.stringify({ error: "Missing check" }) };
+        sent = await check.status(body.checkId);
+      }
+      if (!sent.data || sent.status >= 300) return { statusCode: 502, headers, body: JSON.stringify({ error: "The video engine did not answer. Try again." }) };
+      return { statusCode: 200, headers, body: JSON.stringify(sent.data) };
+    }
+
     return { statusCode: 400, headers, body: JSON.stringify({ error: "Unknown action: " + action }) };
 
   } catch (err) {

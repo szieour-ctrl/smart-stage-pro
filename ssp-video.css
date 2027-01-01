@@ -262,3 +262,7 @@ body.uxv .uxv-swipe{display:block;}body.uxv .uxv-shots{scroll-snap-type:x mandat
 @media (min-width:701px) and (max-height:800px){body.uxv .uxv-field textarea{height:72px;}body.uxv .uxv-read{max-height:48vh;}}
 @media (max-width:700px){body.uxv #stepConfirm.uxv-cost #actionRow{flex-wrap:wrap;}body.uxv #stepConfirm.uxv-cost #actionRow button{flex:1 1 40%;white-space:nowrap;}body.uxv #stepConfirm.uxv-cost #actionRow .btn-primary{flex:1 0 100%;order:-1;}}
 @media (max-width:700px){body.uxv #stepConfirm.uxv-cost #actionRow button:not(.btn-primary){flex:1 1 0;min-width:0;white-space:normal;padding:9px 6px;font-size:11px;letter-spacing:.02em;}}
+.uxv-total{display:none;margin:0;}
+@media (max-width:700px){body.uxv #stepConfirm.uxv-cost #actionRow .uxv-total{display:flex;flex:1 0 100%;order:-2;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;font-size:13px;}}
+.uxv-voicecheck{margin-top:10px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:13px;}
+.uxv-voicecheck > div{flex:1 0 100%;}.uxv-voicecheck ul{margin:6px 0 0;padding-left:18px;}

@@ -87,6 +87,14 @@ test("the storyboard is cut into the words over each image", () => {
   assert.deepStrictEqual(p, { 1: "Welcome to Crete Island,", 2: "where the kitchen", 3: "keeps going." });
 });
 
+test("a bolded photo label keeps its words, and a script saved blank is read again from the answer", () => {
+  const answer = "## B. Storyboard\n**Group 1**\n**[Image 1]** Welcome home.\n**[Image 2]**\nThe kitchen\n**Actual spoken word count:** 4\n## C. Clean";
+  assert.deepStrictEqual(w.readStoryboard(answer, 2), { 1: "Welcome home.", 2: "The kitchen" });
+  const saved = { answer, photos: ["a", "b"], passages: { 1: "", 2: "" } };
+  assert.strictEqual(w.hasWords(saved.passages), false);
+  assert.deepStrictEqual(w.recover(saved).passages, { 1: "Welcome home.", 2: "The kitchen" });
+});
+
 test("only the demo account can plan or write, and only for its own listing", async () => {
   assert.strictEqual((await post("nobody", { action: "plan" })).statusCode, 401);
   assert.strictEqual((await post("john", { action: "plan", listingId: LISTING, scenes: SCENES })).statusCode, 403);

@@ -44,7 +44,7 @@ async function run(jobId, call = callModel) {
     const data = await call(writer.buildRequest(images, job.groups, job.intake), process.env.ANTHROPIC_API_KEY);
     const answer = (data.content || []).filter((b) => b.type === "text").map((b) => b.text).join("\n").trim();
     const passages = writer.readStoryboard(answer, job.scenes.length);
-    if (!Object.keys(passages).length) throw new Error(data.stop_reason === "max_tokens" ? "The writer ran out of room before finishing." : "The writer returned no script.");
+    if (!writer.hasWords(passages)) throw new Error(data.stop_reason === "max_tokens" ? "The writer ran out of room before finishing." : "The writer returned no script.");
     await done({ status: "done", userId: job.userId, listingId: job.listingId, groups: job.groups, intake: job.intake,
       photos: job.scenes.map((s) => String(s.url).split("?")[0]), passages, answer, cutOff: data.stop_reason === "max_tokens", usage: data.usage || null, finishedAt: Date.now() });
   } catch (err) {

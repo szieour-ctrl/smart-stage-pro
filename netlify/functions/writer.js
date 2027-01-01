@@ -42,7 +42,7 @@ exports.handler = async (event) => {
       const job = /^wr-[a-z0-9-]{8,60}$/.test(String(body.jobId)) ? await store.get(body.jobId) : null;
       if (job && job.userId !== user.id) return reply(404, { error: "Not found" });
       const now = await settle(body.jobId, job);
-      return reply(200, now ? (now.status === "done" ? sentences.view(now) : now) : { status: "processing" });
+      return reply(200, now ? (now.status === "done" ? sentences.view(writer.recover(now)) : now) : { status: "processing" });
     }
     if (!UUID.test(String(body.listingId))) return reply(400, { error: "Missing listing" });
     const owned = await getJson(`/rest/v1/listings?id=eq.${body.listingId}&select=user_id`);
@@ -51,7 +51,7 @@ exports.handler = async (event) => {
     const runningKey = `running/${user.id}/${body.listingId}`;
     const running = await store.get(runningKey);
     const active = running && (await settle(running.jobId, await store.get(running.jobId)));
-    const latest = await store.get(latestKey);
+    const latest = writer.recover(await store.get(latestKey));
     if (body.action === "latest") return reply(200, { ...(latest ? sentences.view(latest) : { status: "none" }), rewriteImages: charges.REWRITE_IMAGES });
     if (body.action === "edit") {
       if (!latest) return reply(404, { error: "There is no script to edit yet." });

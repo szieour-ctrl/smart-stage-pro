@@ -110,7 +110,8 @@ function readStoryboard(answer, imageCount) {
     const n = Number(parts[i]);
     if (n < 1 || n > imageCount || out[n] !== undefined) continue;
     const kept = [];
-    for (const raw of parts[i + 1].split("\n")) {
+    // A bolded marker ("**[Image 1]** Welcome") leaves its closing asterisks in front of the words.
+    for (const raw of parts[i + 1].replace(/^[*_]+(?=[\s:]|$)[ \t]*:?/, "").split("\n")) {
       const line = raw.trim();
       if (!line) { if (kept.length) break; continue; }
       if (/^(\*\*|#|---|\||[-•]\s|group\b|actual\b|maximum\b|main\b|spoken\b|word\b)/i.test(line)) break;
@@ -121,4 +122,11 @@ function readStoryboard(answer, imageCount) {
   return out;
 }
 
-module.exports = { MODEL, THINKING_BUDGET, MAX_TOKENS, MAX_IMAGES, cleanScenes, cleanIntake, roomKeys, plan, suppliedInputs, buildRequest, readStoryboard, words };
+const hasWords = (passages) => Object.values(passages || {}).some(Boolean);
+// A finished script saved with no words over any photo is read again from the writer's stored answer. Free: no model call.
+function recover(script) {
+  if (!script || !script.answer || hasWords(script.passages)) return script;
+  return { ...script, passages: readStoryboard(script.answer, (script.photos || []).length) };
+}
+
+module.exports = { hasWords, recover,  MODEL, THINKING_BUDGET, MAX_TOKENS, MAX_IMAGES, cleanScenes, cleanIntake, roomKeys, plan, suppliedInputs, buildRequest, readStoryboard, words };

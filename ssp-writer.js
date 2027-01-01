@@ -6,7 +6,7 @@
   const $ = id => document.getElementById(id);
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const FIELDS = ['mls', 'notes', 'beds', 'baths', 'sqft', 'yearBuilt'];
-  let intake = null, groups = null, script = null, jobId = '', busy = false, message = '', listing = null;
+  let intake = null, groups = null, script = null, jobId = '', busy = false, message = '', listing = null, rewriteImages = 3;
 
   const words = s => (String(s).match(/[A-Za-z0-9’'$]+(?:[-.,][A-Za-z0-9’']+)*\+?/g) || []).length;
   const pathOf = u => String(u || '').split('?')[0];
@@ -59,6 +59,7 @@
     try {
       if (!jobId) {
         const last = await call({ action: 'latest', listingId: REAL_LISTING_ID });
+        rewriteImages = last.rewriteImages || rewriteImages;
         if (last.status === 'done') {
           script = last;
           ['mls', 'notes'].forEach(k => { if (!intake[k]) intake[k] = (last.intake || {})[k] || ''; });
@@ -81,7 +82,7 @@
     if (frames.some(f => !f.realUrl)) { message = 'A photo is still uploading. Try again in a moment.'; return draw(); }
     busy = true; message = ''; draw();
     try {
-      const started = await call({ action: 'write', listingId: REAL_LISTING_ID, scenes: scenes(), intake });
+      const started = await call({ action: 'write', listingId: REAL_LISTING_ID, scenes: scenes(), intake, acceptCharge: script ? rewriteImages : 0 });
       jobId = started.jobId; groups = started.groups; draw();
       const until = Date.now() + 13 * 60 * 1000;
       for (;;) {
@@ -90,9 +91,13 @@
         let job;
         try { job = await call({ action: 'status', jobId }); } catch (e) { continue; }   // a dropped check is not a failed script
         if (job.status === 'done') { script = job; break; }
-        if (job.status === 'error') throw new Error(job.error || 'The writer could not finish.');
+        if (job.status === 'error') throw new Error((job.error || 'The writer could not finish.') + (job.refunded ? ` Your ${rewriteImages} Images were returned.` : ''));
       }
-    } catch (e) { message = e.message; }
+    } catch (e) {
+      message = e.message;
+      // If a script exists that this screen had not loaded, show it, so the button shows the price.
+      if (!script) { try { const last = await call({ action: 'latest', listingId: REAL_LISTING_ID }); if (last.status === 'done') script = last; } catch (x) { /* the message stands */ } }
+    }
     busy = false; jobId = ''; draw();
   }
 
@@ -141,8 +146,8 @@
         ${script && script.answer ? `<details class="uxv-answer"><summary>Writer's full notes: strategy and editorial audit</summary><pre>${esc(script.answer)}</pre></details>` : ''}
       </div>
       <footer><span class="${message ? 'uxv-error' : 'uxv-state'}" role="${message ? 'alert' : 'status'}">${esc(message || (busy
-        ? 'Writing the script. This takes 3 to 4 minutes.' : 'The finished video does not speak this script yet.'))}</span>
-        <button type="button" class="btn btn-primary" id="uxvScriptWrite" ${busy || !groups ? 'disabled' : ''}>${busy ? 'Writing…' : script ? 'Write it again' : 'Write the script'}</button></footer></div>`;
+        ? 'Writing the script. This takes 3 to 4 minutes.' : `${script ? '' : `A rewrite later costs ${rewriteImages} Images. `}The finished video does not speak this script yet.`))}</span>
+        <button type="button" class="btn btn-primary" id="uxvScriptWrite" ${busy || !groups ? 'disabled' : ''}>${busy ? 'Writing…' : script ? `Write it again · ${rewriteImages} Images` : 'Write the script'}</button></footer></div>`;
     box.querySelector('.uxv-script-body').scrollTop = at;
     $('uxvScriptClose').onclick = close;
     $('uxvScriptWrite').onclick = write;

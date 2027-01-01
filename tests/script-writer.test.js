@@ -4,12 +4,19 @@ const assert = require("node:assert");
 const https = require("https");
 const { EventEmitter } = require("events");
 
-Object.assign(process.env, { SUPABASE_URL: "https://sb.test", SUPABASE_SERVICE_ROLE_KEY: "svc", INTERNAL_API_KEY: "int-key", ANTHROPIC_API_KEY: "k",
+Object.assign(process.env, { SITE_URL: "https://smartstagepro.com", SUPABASE_URL: "https://sb.test", SUPABASE_SERVICE_ROLE_KEY: "svc", INTERNAL_API_KEY: "int-key", ANTHROPIC_API_KEY: "k",
   S3_BUCKET_NAME: "bkt", S3_REGION: "us-west-1", URL: "https://smartstagepro.com" });
 const LISTING = "11111111-2222-3333-4444-555555555555";
+const ledger = [];
+let ledgerStatus = 200;
 https.request = (opts, cb) => {
   const req = new EventEmitter(); req.write = () => {}; req.setTimeout = () => {}; req.destroy = () => {};
-  req.end = () => {
+  req.end = (sent) => {
+    if (String(opts.path).includes("/debit-credit")) {
+      const body = JSON.parse(sent); ledger.push(body);
+      const res = new EventEmitter(); res.statusCode = body.isRefund ? 200 : ledgerStatus; res.setEncoding = () => {};
+      return process.nextTick(() => { cb(res); res.emit("data", JSON.stringify(res.statusCode === 402 ? { code: "NO_CREDITS", balance: 1 } : {})); res.emit("end"); });
+    }
     const p = decodeURIComponent(opts.path), who = String(opts.headers.Authorization).slice(7);
     let status = 200, data = [];
     if (p === "/auth/v1/user") { status = ["demo", "john"].includes(who) ? 200 : 401; data = { id: who }; }
@@ -107,4 +114,24 @@ test("write runs once, is saved for a reload, and refuses outside photo addresse
   assert.strictEqual(done.passages[1], "Hello there.");
   assert.strictEqual(done.photos[0], img("a").split("?")[0]);
   assert.strictEqual(JSON.parse((await post("demo", { action: "latest", listingId: LISTING })).body).status, "done");
+});
+
+test("the first script carries no charge; a rewrite costs 3 Images, only when shown, and is returned if it fails", async () => {
+  assert.deepStrictEqual(ledger, []);   // the first script above was not debited
+  global.fetch = async () => ({ ok: true });
+  const ask = { action: "write", listingId: LISTING, scenes: SCENES, intake: { mls: "Gated." } };
+  assert.strictEqual((await post("demo", ask)).statusCode, 409);
+  assert.deepStrictEqual(ledger, []);
+  ledgerStatus = 402;
+  const poor = await post("demo", { ...ask, acceptCharge: 3 });
+  assert.strictEqual(poor.statusCode, 402);
+  assert.match(JSON.parse(poor.body).error, /balance is 1\. Nothing was run/);
+  ledgerStatus = 200; ledger.length = 0;
+  const started = JSON.parse((await post("demo", { ...ask, acceptCharge: 3 })).body);
+  await post("demo", { ...ask, acceptCharge: 3 });   // a second press joins the run
+  assert.deepStrictEqual(ledger.map((l) => [l.cost, l.reason, l.isRefund]), [[3, "script_rewrite", false]]);
+  await background.run(started.jobId, async () => { throw new Error("model down"); });
+  assert.deepStrictEqual(ledger.map((l) => [l.cost, l.isRefund]), [[3, false], [3, true]]);
+  assert.strictEqual(JSON.parse((await post("demo", { action: "status", jobId: started.jobId })).body).refunded, true);
+  assert.strictEqual(JSON.parse((await post("demo", { action: "latest", listingId: LISTING })).body).passages[1], "Hello there.");   // the earlier script stays
 });

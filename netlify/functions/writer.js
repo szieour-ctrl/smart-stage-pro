@@ -1,6 +1,7 @@
 // writer.js — stage 1 of the listing video writer (demo account until released).
 //   POST {action:"plan", listingId, scenes}          groups and word limits. Free: no model call.
-//   POST {action:"write", listingId, scenes, intake} starts writer-background.js (one paid model call) and returns a jobId.
+//   POST {action:"write", listingId, scenes, intake, acceptCharge} starts writer-background.js (one paid model call) and returns a jobId.
+//        A rewrite costs 3 Images (lib/writer-charge.js) and runs only when acceptCharge says the caller was shown that.
 //   POST {action:"status", jobId}                    that job, for the account that started it.
 //   POST {action:"latest", listingId}                the account's last finished script for the listing, so a reload never pays twice.
 "use strict";
@@ -9,12 +10,22 @@ const { isDemoAccount } = require("./lib/demo-account");
 const { isReleased } = require("./lib/release-switch");
 const writer = require("./lib/script-writer");
 const store = require("./lib/writer-store");
+const charges = require("./lib/writer-charge");
 const { selfBase } = require("./lib/self-dispatch-lib");
 const { internalKey } = require("./lib/internal-call-lib");
 
 const headers = { "Content-Type": "application/json", "Cache-Control": "no-store" };
 const reply = (statusCode, body) => ({ statusCode, headers, body: JSON.stringify(body) });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DEAD_AFTER = 16 * 60 * 1000;   // the background function cannot live past 15 minutes
+
+// A run that died without reporting gives its Images back the next time anyone looks at it.
+async function settle(jobId, job) {
+  if (!job || job.status !== "processing" || Date.now() - job.startedAt < DEAD_AFTER) return job;
+  const ended = { status: "error", userId: job.userId, error: "The writer stopped before finishing.", refunded: await charges.refund(job.userId, job.charged, jobId) };
+  await store.set(jobId, ended);
+  return ended;
+}
 
 exports.handler = async (event) => {
   if (event.httpMethod !== "POST") return reply(405, { error: "Method not allowed" });
@@ -28,13 +39,17 @@ exports.handler = async (event) => {
     if (body.action === "status") {
       const job = /^wr-[a-z0-9-]{8,60}$/.test(String(body.jobId)) ? await store.get(body.jobId) : null;
       if (job && job.userId !== user.id) return reply(404, { error: "Not found" });
-      return reply(200, job || { status: "processing" });
+      return reply(200, (await settle(body.jobId, job)) || { status: "processing" });
     }
     if (!UUID.test(String(body.listingId))) return reply(400, { error: "Missing listing" });
     const owned = await getJson(`/rest/v1/listings?id=eq.${body.listingId}&select=user_id`);
     if (!(owned.status === 200 && owned.body && owned.body[0] && owned.body[0].user_id === user.id)) return reply(404, { error: "Listing not found" });
     const latestKey = `latest/${user.id}/${body.listingId}`;
-    if (body.action === "latest") return reply(200, (await store.get(latestKey)) || { status: "none" });
+    const runningKey = `running/${user.id}/${body.listingId}`;
+    const running = await store.get(runningKey);
+    const active = running && (await settle(running.jobId, await store.get(running.jobId)));
+    const latest = await store.get(latestKey);
+    if (body.action === "latest") return reply(200, { ...(latest || { status: "none" }), rewriteImages: charges.REWRITE_IMAGES });
 
     let scenes;
     try { scenes = writer.cleanScenes(body.scenes); } catch (e) { return reply(400, { error: e.message }); }
@@ -47,20 +62,28 @@ exports.handler = async (event) => {
     if (scenes.some((s) => !store.allowedImage(s.url))) return reply(400, { error: "A photo is still uploading. Try again in a moment." });
     if (!process.env.ANTHROPIC_API_KEY) return reply(500, { error: "The writer is not configured." });
     // One script at a time for a listing: a second press while one is running joins it instead of paying again.
-    const running = await store.get(`running/${user.id}/${body.listingId}`);
-    if (running && Date.now() - running.startedAt < 10 * 60 * 1000) {
-      const job = await store.get(running.jobId);
-      if (job && job.status === "processing") return reply(200, { jobId: running.jobId, groups: job.groups });
-    }
+    if (active && active.status === "processing") return reply(200, { jobId: running.jobId, groups: active.groups });
+    const charge = latest ? charges.REWRITE_IMAGES : 0;
+    if (charge && body.acceptCharge !== charge) return reply(409, { error: `This listing already has a script. Writing it again costs ${charge} Images.`, code: "CONFIRM_CHARGE", charge });
     const jobId = `wr-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
     const startedAt = Date.now();
-    await store.set(jobId, { status: "processing", userId: user.id, listingId: body.listingId, groups, scenes, intake, startedAt });
-    await store.set(`running/${user.id}/${body.listingId}`, { jobId, startedAt });
+    await store.set(jobId, { status: "processing", userId: user.id, listingId: body.listingId, groups, scenes, intake, startedAt, charged: charge });
+    await store.set(runningKey, { jobId, startedAt });
+    if (charge) {
+      const debit = await charges.debitCredit(user.id, charge, "script_rewrite");
+      if (debit.status !== 200) {
+        await store.set(jobId, { status: "error", userId: user.id, error: "Not charged." });
+        if (debit.status !== 402) return reply(502, { error: "The charge did not go through. Nothing was run." });
+        return reply(402, { error: debit.data.code === "NO_SUB" ? "Your subscription is not active. Nothing was run."
+          : `Writing it again costs ${charge} Images and your balance is ${debit.data.balance}. Nothing was run.`, code: debit.data.code });
+      }
+    }
     const url = `${selfBase(event, process.env.URL || `https://${event.headers.host}`)}/.netlify/functions/writer-background`;
-    const sent = await fetch(url, { method: "POST", redirect: "error", headers: { "Content-Type": "application/json", "x-internal-key": internalKey(url) }, body: JSON.stringify({ jobId }) });
-    if (!sent.ok) {
-      await store.set(jobId, { status: "error", userId: user.id, error: "The writer did not start. Nothing was run." });
-      return reply(502, { error: "The writer did not start. Nothing was run." });
+    const sent = await fetch(url, { method: "POST", redirect: "error", headers: { "Content-Type": "application/json", "x-internal-key": internalKey(url) }, body: JSON.stringify({ jobId }) }).catch((err) => { console.error("[writer] dispatch:", err.message); return null; });
+    if (!sent || !sent.ok) {
+      const refunded = await charges.refund(user.id, charge, jobId);
+      await store.set(jobId, { status: "error", userId: user.id, error: "The writer did not start. Nothing was run.", refunded });
+      return reply(502, { error: `The writer did not start. Nothing was run.${refunded ? ` Your ${charge} Images were returned.` : ""}` });
     }
     return reply(200, { jobId, groups });
   } catch (err) {

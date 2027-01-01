@@ -4,6 +4,7 @@ const https = require("https");
 const sharp = require("sharp");
 const writer = require("./lib/script-writer");
 const store = require("./lib/writer-store");
+const charges = require("./lib/writer-charge");
 
 const MAX_DIM = 1568;
 
@@ -42,12 +43,13 @@ async function run(jobId, call = callModel) {
     }));
     const data = await call(writer.buildRequest(images, job.groups, job.intake), process.env.ANTHROPIC_API_KEY);
     const answer = (data.content || []).filter((b) => b.type === "text").map((b) => b.text).join("\n").trim();
-    if (!answer) throw new Error(data.stop_reason === "max_tokens" ? "The writer ran out of room before finishing." : "The writer returned no script.");
+    const passages = writer.readStoryboard(answer, job.scenes.length);
+    if (!Object.keys(passages).length) throw new Error(data.stop_reason === "max_tokens" ? "The writer ran out of room before finishing." : "The writer returned no script.");
     await done({ status: "done", userId: job.userId, listingId: job.listingId, groups: job.groups, intake: job.intake,
-      photos: job.scenes.map((s) => String(s.url).split("?")[0]), passages: writer.readStoryboard(answer, job.scenes.length), answer, cutOff: data.stop_reason === "max_tokens", usage: data.usage || null, finishedAt: Date.now() });
+      photos: job.scenes.map((s) => String(s.url).split("?")[0]), passages, answer, cutOff: data.stop_reason === "max_tokens", usage: data.usage || null, finishedAt: Date.now() });
   } catch (err) {
     console.error(`[writer-background] ${jobId}: ${err.message}`);
-    await done({ status: "error", userId: job.userId, error: err.message });
+    await done({ status: "error", userId: job.userId, error: err.message, refunded: await charges.refund(job.userId, job.charged, jobId) });
   }
 }
 

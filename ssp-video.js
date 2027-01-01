@@ -45,12 +45,11 @@
       root.goToStep(2);
     };
     root.closeLightbox = () => { base.closeLightbox(); if (visible('stepUpload')) renderPicker(); };
-    // The voice picker on Format & audio is the one narration question; the Yes/No toggle on Photos is gone.
+    // Narration is asked once, on Format & audio (ssp-writer.js); the Yes/No toggle on Photos is gone.
     root.updateAudioSelection = () => {
       const voice = $('narrationSelect') && $('narrationSelect').value;
       window._narrationPreference = !!voice;
       base.updateAudioSelection();
-      if (!voice && $('narrationNote')) $('narrationNote').textContent = 'No narration. Pick a voice to add it.';
       if (root.uxvWriter) root.uxvWriter.sync();
     };
     root.renderReelPhotos = renderReelPicker;
@@ -441,7 +440,7 @@
     step.dataset.view = sub;
     step.querySelector('.eyebrow').textContent = sub === 'format' ? 'Step 4' : 'Step 3';
     step.querySelector('.panel-title').textContent = sub === 'format' ? 'Format and audio' : 'Choose motion';
-    step.querySelector('.panel-sub').textContent = sub === 'format' ? 'Choose the shapes to render, the music and the voice.' : 'Select a scene to preview it and set its movement.';
+    step.querySelector('.panel-sub').textContent = sub === 'format' ? 'Tell us about the home, choose narration and music, then the shapes to render.' : 'Select a scene to preview it and set its movement.';
     const actions = step.querySelector('.action-row').children;
     actions[0].onclick = () => { if (sub === 'format') { sub = 'motion'; renderMotion(); bar(3); } else root.goToStep(2); };
     actions[1].textContent = sub === 'format' ? 'Review Cost' : 'Next: Format and audio';

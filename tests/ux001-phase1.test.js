@@ -112,9 +112,9 @@ test("switching accounts in one tab clears the previous account's screen before 
 test("the feature switches live in app_metadata, which no site function writes", () => {
   const dir = path.join(__dirname, "..", "netlify", "functions");
   for (const f of fs.readdirSync(dir, { recursive: true }).filter((x) => String(x).endsWith(".js"))) {
-    // UX-001 Phase 3: the draft function READS the switch to stay demo-only, and (Dec 25, 2026) video-job READS it to limit 30 scenes
+    // UX-001 Phase 3: the draft function READS the switch to stay demo-only, and (Dec 25, 2026) the demo-account check READS it (30 scenes, and since Dec 31, 2026 the script writer)
     // to the demo account. Those two expressions are the only mentions allowed.
-    const readsSwitch = { "session-draft.js": "user.app_metadata && user.app_metadata.ux001 === true", "video-job.js": "u.app_metadata && u.app_metadata.ux001 === true" };
+    const readsSwitch = { "session-draft.js": "user.app_metadata && user.app_metadata.ux001 === true", "lib/demo-account.js": "u.app_metadata && u.app_metadata.ux001 === true" };
     const source = fs.readFileSync(path.join(dir, String(f)), "utf8").replace(readsSwitch[String(f)] || "", "");
     assert.doesNotMatch(source, /app_metadata|updateUserById|auth\/v1\/admin\/users\/[^"'`]*["'`],?\s*["'](PUT|PATCH)/, String(f));
   }

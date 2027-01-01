@@ -388,16 +388,7 @@ const BASE_VIDEO_COST = 1;
 const STANDARD_MAX_FRAMES = 20;
 // UX-001: 30 scenes is limited to the demo account until a full 30-scene render is validated in production (Sam, Dec 25, 2026).
 const MAX_FRAMES_PER_JOB = 30;
-const EXPANDED_FRAMES_ACCOUNT = "demo@smartstagepro.com";
-// The account is read from Supabase Auth, never from the request. Anything unreadable is not the demo account.
-async function isDemoAccount(userId) {
-  try {
-    const r = await require("./lib/hero-auth").getJson(`/auth/v1/admin/users/${encodeURIComponent(userId)}`);
-    const u = r.status === 200 && r.body;
-    return !!(u && u.email === EXPANDED_FRAMES_ACCOUNT && u.app_metadata && u.app_metadata.ux001 === true);
-  } catch (err) { console.error("demo account check failed:", err.message); }
-  return false;
-}
+const { isDemoAccount } = require("./lib/demo-account");
 // The 3 s AI Motion build (short prompts, 3 s clips): the demo account always, everyone once its release switch is 'live'.
 async function usesNewMotion(userId) {
   return (await isDemoAccount(userId)) || (await require("./lib/release-switch").isReleased("ai_motion_3s"));

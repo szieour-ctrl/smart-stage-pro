@@ -3,7 +3,7 @@
 // Anything unreadable (no table, no row, a failed request) means "not released", so subscribers keep what they have.
 const { getJson } = require("./hero-auth");
 
-const FEATURES = ["ai_motion_3s"];
+const FEATURES = ["ai_motion_3s", "script_writer"];
 
 async function isReleased(feature) {
   if (!FEATURES.includes(feature)) return false;

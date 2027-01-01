@@ -100,6 +100,13 @@
 [functions."check-autoSelect"]
   timeout = 10
 
+# Listing video script writer (demo account): one model call with extended thinking, 3 to 4 minutes.
+[functions."writer"]
+  timeout = 26
+
+[functions."writer-background"]
+  timeout = 900
+
 # NEW (this session) — same fix, same reason, same shape as the autoSelect
 # pair directly above: declutter-prompt.js's room analysis was upgraded from
 # Haiku to Sonnet (for AB 723-critical window/shutter accuracy) with a

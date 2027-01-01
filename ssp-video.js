@@ -51,6 +51,7 @@
       window._narrationPreference = !!voice;
       base.updateAudioSelection();
       if (!voice && $('narrationNote')) $('narrationNote').textContent = 'No narration. Pick a voice to add it.';
+      if (root.uxvWriter) root.uxvWriter.sync();
     };
     root.renderReelPhotos = renderReelPicker;
     root.reelAllPhotos = () => base.reelAllPhotos().map(p => {
@@ -451,6 +452,7 @@
     renderFormatRow();
     renderAudioPickers();
     updateKlingCountBar();
+    if (root.uxvWriter) root.uxvWriter.sync();
     if (sub === 'format') { closeSheet(); return; }
     if (!frames.some(f => f.id === sel)) sel = frames.length ? frames[0].id : null;
     $('uxvMotionTools').innerHTML = `<button type="button" class="btn btn-primary uxv-ai" id="uxvAiMotion" ${frames.length ? '' : 'disabled'}>&#10024; AI motion picks</button>

@@ -101,7 +101,7 @@ test("video: a Hero Shot can never reach AI Motion, AI Transformations, a reveal
   const normal = { isHeroShot: false, useAiMotion: true, motionPreset: "orbit_arc", isBeforeAfter: true };
   assert.deepStrictEqual(heroKenBurnsOnly([normal])[0], normal);
   const vj = fs.readFileSync(path.join(__dirname, "../netlify/functions/video-job.js"), "utf8");
-  assert.strictEqual((vj.match(/heroKenBurnsOnly\(/g) || []).length, 3, "create, regenerate and quote");
+  assert.strictEqual((vj.match(/heroKenBurnsOnly\(/g) || []).length, 4, "create, regenerate, quote and the demo voice check");
   assert.match(demo, /Hero Shots use Ken Burns motion/);
   assert.match(demo, /if \(f && f\.isHeroShot && motion !== "kenburns"\)/);
 });

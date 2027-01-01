@@ -44,7 +44,7 @@ test("Vision server path: a reveal returned for a Hero Shot is replaced by a sta
 });
 test("server job paths and the Reel path use the same rule", () => {
   const r = (f) => fs.readFileSync(path.join(__dirname, "..", "netlify/functions", f), "utf8");
-  assert.strictEqual((r("video-job.js").match(/stripRevealIneligible\(heroKenBurnsOnly\(/g) || []).length, 3);
+  assert.strictEqual((r("video-job.js").match(/stripRevealIneligible\(heroKenBurnsOnly\(/g) || []).length, 4); // quote, create, regenerate, demo voice check
   assert.match(r("reel-render.js"), /revealIneligible\(r\)/);
 });
 test("picker and manual controls: Pair-available badge and Room Reveal toggles refuse Hero Shots and AI Recomposed", () => {

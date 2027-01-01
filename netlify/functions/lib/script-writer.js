@@ -7,9 +7,10 @@ const MODEL = "claude-sonnet-4-6";
 const THINKING_BUDGET = 10000;
 const MAX_TOKENS = 16000;
 const WPM = 130, CLOSING_WPM = 115;
-// Screen time as the renderer builds a narrated video (renderPipeline.js / assemble.js): 0.8 s on every clip, 6 s on the opening
-// photo, 17 s on the closing photo, less the transition into the next photo (0.1 s after a scene that ends on a shutter, else 0.6 s).
-const PAD = 0.8, INTRO = 6, OUTRO = 17, CUT = 0.1, FADE = 0.6;
+// Screen time as the renderer builds the video (renderPipeline.js / assemble.js): narrated, 0.8 s on every clip, 6 s on the opening
+// photo and 17 s on the closing photo; every photo but the last then gives 0.6 s to the transition into the next. A scene that ends
+// on a shutter is joined by a 0.1 s cut but is rendered 0.5 s shorter first, so it also gives up 0.6 s.
+const PAD = 0.8, INTRO = 6, OUTRO = 17, FADE = 0.6;
 const MAX_IMAGES = 30;
 
 const text = (v, n) => String(v == null ? "" : v).replace(/\u0000/g, "").trim().slice(0, n);
@@ -39,8 +40,25 @@ function roomKeys(scenes) {
   return scenes.map((s, i) => (s.hero && parents.get(s.parent.toLowerCase())) || key(s) || `photo ${i}`);
 }
 
-const onScreen = (s, i, n) => s.seconds + PAD + (i === 0 ? INTRO : 0) + (i === n - 1 && n > 1 ? OUTRO : 0) - (i === n - 1 ? 0 : s.cut ? CUT : FADE);
+const onScreen = (s, i, n, narrated = true) => s.seconds + (narrated ? PAD + (i === 0 ? INTRO : 0) + (i === n - 1 && n > 1 ? OUTRO : 0) : 0) - (i === n - 1 ? 0 : FADE);
 const round1 = (v) => Math.round(v * 10) / 10;
+// Seconds each photo is on screen, in video order: the one figure the storyboard and Review cost both show.
+const screenSeconds = (scenes, narrated) => scenes.map((s, i) => round1(onScreen(s, i, scenes.length, narrated)));
+
+// A group's time and word limit from the scene lengths of its photos.
+function timed(number, key, closing, members) {
+  const available = round1(members.reduce((a, x) => a + x.on, 0)), wpm = closing ? CLOSING_WPM : WPM;
+  let elapsed = 0;
+  const images = members.map((x) => {
+    const startWord = Math.floor(elapsed * wpm / 60 + 1e-9) + 1;
+    elapsed += x.on;
+    return { n: x.n, seconds: Math.round(x.on), screen: round1(x.on), hero: x.hero, startWord };
+  });
+  return { number, key, closing, seconds: available, maxWords: Math.floor(available * wpm / 60 + 1e-9), images };
+}
+// A written script's own groups, timed as the video stands now (motions may have changed since it was written).
+const retime = (scenes, groups) => groups.map((g) => timed(g.number, g.key, g.closing,
+  g.images.map((x) => ({ n: x.n, hero: x.hero, on: onScreen(scenes[x.n - 1], x.n - 1, scenes.length) }))));
 
 // Neighbouring photos with the same key form a group, in the video's own order. The closing photo is always its own group.
 function plan(scenes) {
@@ -48,18 +66,9 @@ function plan(scenes) {
   scenes.forEach((s, i) => {
     const closing = n > 1 && i === n - 1, last = groups[groups.length - 1];
     if (!last || closing || keys[i] !== last.key) groups.push({ key: keys[i], closing, images: [] });
-    groups[groups.length - 1].images.push({ n: i + 1, seconds: onScreen(s, i, n), hero: s.hero });
+    groups[groups.length - 1].images.push({ n: i + 1, on: onScreen(s, i, n), hero: s.hero });
   });
-  return groups.map((g, i) => {
-    const total = g.images.reduce((a, x) => a + x.seconds, 0), available = round1(total), wpm = g.closing ? CLOSING_WPM : WPM;
-    let elapsed = 0;
-    const images = g.images.map((x) => {
-      const startWord = Math.floor(elapsed * wpm / 60 + 1e-9) + 1;
-      elapsed += x.seconds;
-      return { n: x.n, seconds: Math.round(x.seconds), hero: x.hero, startWord };
-    });
-    return { number: i + 1, key: g.key, closing: g.closing, seconds: available, maxWords: Math.floor(available * wpm / 60 + 1e-9), images };
-  });
+  return groups.map((g, i) => timed(i + 1, g.key, g.closing, g.images));
 }
 
 function suppliedInputs(groups, intake) {
@@ -132,4 +141,4 @@ function recover(script) {
   return { ...script, passages: readStoryboard(script.answer, (script.photos || []).length) };
 }
 
-module.exports = { hasWords, recover,  MODEL, THINKING_BUDGET, MAX_TOKENS, MAX_IMAGES, cleanScenes, cleanIntake, roomKeys, plan, suppliedInputs, buildRequest, readStoryboard, words };
+module.exports = { hasWords, recover,  MODEL, THINKING_BUDGET, MAX_TOKENS, MAX_IMAGES, cleanScenes, cleanIntake, roomKeys, plan, retime, screenSeconds, suppliedInputs, buildRequest, readStoryboard, words };

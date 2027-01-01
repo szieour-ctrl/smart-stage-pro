@@ -10,11 +10,23 @@
   let intake = null, groups = null, script = null, jobId = '', busy = false, message = '', listing = null, rewriteImages = 3, editing = null;   // editing: { id, text, note }
   let narrate = '', voice = '', music = '', seen = '';   // the subscriber's answers; nothing is chosen for them
   let asking = false, started = 0, ticker = 0;        // the regenerate confirmation, and when this run began
+  let current = null, screen = null;                  // the saved script's groups, and each photo's seconds, as the video stands now
   let view = 'intake', at = 0;                               // intake, read or board, and the group the storyboard is on
 
   const words = s => (String(s).match(/[A-Za-z0-9’'$]+(?:[-.,][A-Za-z0-9’']+)*\+?/g) || []).length;
   const pathOf = u => String(u || '').split('?')[0];
   const draftKey = () => 'ssp-writer-intake:' + REAL_LISTING_ID;
+  const choiceKey = () => 'ssp-writer-choices:' + REAL_LISTING_ID;
+  function keepChoices() { try { localStorage.setItem(choiceKey(), JSON.stringify({ narrate, voice, music })); } catch (e) { /* asked again */ } }
+  function restoreChoices() {
+    try {
+      const c = JSON.parse(localStorage.getItem(choiceKey()) || 'null') || {};
+      const has = (id, v) => [...$(id).options].some(o => o.value === v);
+      if (!narrate && (c.narrate === 'yes' || c.narrate === 'no')) narrate = c.narrate;
+      if (!voice && c.voice && has('narrationSelect', c.voice)) voice = c.voice;
+      if (!music && c.music && has('musicSelect', c.music)) music = c.music;
+    } catch (e) { /* asked again */ }
+  }
 
   function scenes() {
     return frames.map(f => {
@@ -57,20 +69,23 @@
       const last = await call({ action: 'latest', listingId: REAL_LISTING_ID });
       rewriteImages = last.rewriteImages || rewriteImages;
       if (last.status === 'done' && !script) {
-        script = last;
+        script = last; seen = '';
         ['mls', 'notes'].forEach(k => { if (!intake[k]) intake[k] = (last.intake || {})[k] || ''; });
         fill();
       }
+      // A script still being written is picked up where it is: no new request, no second charge.
+      if (last.running && !busy) { narrate = 'yes'; begin(last.running.startedAt); jobId = last.running.jobId; gate(); draw(); return finish(follow(jobId)); }
     } catch (e) { message = e.message; }
-    gate(); draw();
+    gate(); draw(); replan();
   }
 
-  // Ask how the video groups as it stands, again whenever the photos or motions have changed.
+  // Ask how the video groups and times as it stands, again whenever the photos, motions or narration choice have changed.
   async function replan() {
-    const now = JSON.stringify(scenes());
+    const body = { action: 'plan', listingId: REAL_LISTING_ID, scenes: scenes(), narrated: narrate !== 'no' };
+    const now = JSON.stringify(body);
     if (busy || now === seen || !frames.length || frames.some(f => !f.realUrl)) return;
     seen = now;
-    try { groups = (await call({ action: 'plan', listingId: REAL_LISTING_ID, scenes: scenes() })).groups; } catch (e) { seen = ''; message = e.message; }
+    try { const plan = await call(body); groups = plan.groups; current = plan.current || null; screen = plan.screen || null; } catch (e) { seen = ''; message = e.message; }
     draw();
   }
 
@@ -79,31 +94,47 @@
     if (!voice || !music) { message = 'Choose a voice and music first.'; return draw(); }
     if (!intake.mls.trim() && !intake.notes.trim()) { message = 'Paste the MLS remarks or add your notes first.'; return draw(); }
     if (frames.some(f => !f.realUrl)) { message = 'A photo is still uploading. Try again in a moment.'; return draw(); }
-    busy = true; message = ''; editing = null; asking = false; started = Date.now(); ticker = setInterval(tick, 1000); draw();
-    try {
-      const started = await call({ action: 'write', listingId: REAL_LISTING_ID, scenes: scenes(), intake, acceptCharge: script ? rewriteImages : 0 });
-      jobId = started.jobId; groups = started.groups; draw();
+    begin(Date.now()); draw();
+    finish((async () => {
+      const sent = await call({ action: 'write', listingId: REAL_LISTING_ID, scenes: scenes(), intake, acceptCharge: script ? rewriteImages : 0 });
+      jobId = sent.jobId; groups = sent.groups; draw();
+      await follow(jobId);
+    })());
+  }
+
+  function begin(since) { busy = true; message = ''; editing = null; asking = false; started = since; clearInterval(ticker); ticker = setInterval(tick, 1000); }
+
+  // Wait for one writer job. The draft on screen stays until its replacement has arrived.
+  async function follow(id) {
       const until = Date.now() + 13 * 60 * 1000;
       for (;;) {
         if (Date.now() > until) throw new Error('The writer is taking too long. Open this screen again in a few minutes.');
         await new Promise(r => setTimeout(r, 5000));
         let job;
-        try { job = await call({ action: 'status', jobId }); } catch (e) { continue; }   // a dropped check is not a failed script
-        if (job.status === 'done') { script = job; editing = null; view = 'read'; at = 0; break; }
+        try { job = await call({ action: 'status', jobId: id }); } catch (e) { continue; }   // a dropped check is not a failed script
+        if (job.status === 'done') { script = job; current = null; seen = ''; editing = null; view = 'read'; at = 0; break; }
         if (job.status === 'error') throw new Error((job.error || 'The writer could not finish.') + (job.refunded ? ` Your ${rewriteImages} Images were returned.` : ''));
       }
-    } catch (e) {
+  }
+
+  async function finish(work) {
+    try { await work; } catch (e) {
       message = e.message;
       // If a script exists that this screen had not loaded, show it, so the button shows the price.
       if (!script) { try { const last = await call({ action: 'latest', listingId: REAL_LISTING_ID }); if (last.status === 'done') script = last; } catch (x) { /* the message stands */ } }
     }
-    busy = false; jobId = ''; clearInterval(ticker); gate(); draw();
+    busy = false; jobId = ''; clearInterval(ticker); gate(); draw(); replan();
   }
 
   // Any wording with at least one word can be saved. The limit belongs to the group, and is checked at Review cost.
   const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
   const said = g => g.images.reduce((a, i) => a + words(script.passages[i.n] || ''), 0);
-  const over = () => (script && script.groups ? script.groups.findIndex(g => said(g) > g.maxWords) : -1);
+  // The photos, or their order, are no longer the ones the script was written over.
+  const stale = () => !!(script && script.photos && (script.photos.length !== frames.length || frames.some((f, i) => pathOf(f.realUrl) !== script.photos[i])));
+  // One timing source: the written groups as the video is timed today.
+  const timed = () => (current && !stale() && current.length === script.groups.length ? current : script.groups);
+  const over = () => (script && script.groups ? timed().findIndex(g => said(g) > g.maxWords) : -1);
+  const secs = v => Math.round(v * 10) / 10;
   const dirty = () => !!(editing && script && editing.text !== script.sentences[editing.id].text);
   // An unsaved change is never thrown away by moving somewhere else.
   function held() {
@@ -158,23 +189,24 @@
   const groupName = (g, i) => (g.closing ? 'Closing' : i === 0 && /^exterior/i.test(g.key || '') ? 'Opening' : title(g.key || `Group ${g.number}`));
 
   function board() {
-    const list = script.groups;
+    const list = timed();
     at = Math.min(at, list.length - 1);
     const g = list[at], one = g.images.length === 1;
     let clock = 0;
     const tiles = g.images.map(i => {
       const f = photo(i.n), line = script.passages[i.n], from = clock;
-      clock += i.seconds;
+      const on = i.screen || i.seconds;
+      clock = secs(clock + on);
       const name = f && root.displayRoomName ? root.displayRoomName(f) : '';
       return `<figure class="uxv-shot">${f ? `<img src="${esc(f.dataUrl || f.realUrl)}" alt="">` : ''}
-        <figcaption><b>Image ${i.n}${name ? ` · ${esc(name)}` : ''}</b><span>${one ? `${i.seconds} s` : `${from}–${clock} s · ${i.seconds} s`}${i.hero ? ' · Hero Shot' : ''}</span></figcaption>
+        <figcaption><b>Image ${i.n}${name ? ` · ${esc(name)}` : ''}</b><span>${one ? `${on} s` : `${from}–${clock} s · ${on} s`}${i.hero ? ' · Hero Shot' : ''}</span></figcaption>
         <p>${line ? (script.parts[i.n] || []).map(s => `<span class="uxv-sentence${editing && editing.id === s.id ? ' is-on' : ''}" data-s="${esc(s.id)}" role="button" tabindex="0">${esc(s.text)}</span>`).join(' ') : '<em>No words over this photo</em>'}</p></figure>`;
     }).join('');
     return `<p class="uxv-how">Select any sentence to edit it. Your changes are free.</p>
       <div class="uxv-nav"><span><b>Group ${at + 1} of ${list.length}</b></span>
         <div class="uxv-groups" role="tablist">${list.map((x, i) => `<button type="button" role="tab" class="uxv-btn${i === at ? ' is-on' : ''}${said(x) > x.maxWords ? ' is-over' : ''}" data-g="${i}" aria-selected="${i === at}">${esc(groupName(x, i))}</button>`).join('')}</div>
         <span><button type="button" class="uxv-btn" data-g="${at - 1}" ${at ? '' : 'disabled'}>← Previous group</button><button type="button" class="uxv-btn" data-g="${at + 1}" ${at < list.length - 1 ? '' : 'disabled'}>Next group →</button></span></div>
-      <section class="uxv-group"><h3 id="uxvMeter">${meter(g)}</h3><div class="uxv-shots${one ? ' is-one' : ''}">${tiles}</div>${editor(g)}</section>`;
+      <section class="uxv-group"><h3 id="uxvMeter">${meter(g)}</h3>${one ? '' : `<p class="uxv-swipe" id="uxvSwipe" aria-live="polite">Swipe sideways for more photos · Photo 1 of ${g.images.length}</p>`}<div class="uxv-shots${one ? ' is-one' : ''}">${tiles}</div>${editor(g)}</section>`;
   }
 
   function field(key, label, rows, hint) {
@@ -185,7 +217,7 @@
 
   // The whole script, in the order it is spoken. A sentence can run across photos, so the words are joined per group.
   function reading() {
-    return script.groups.map(g => {
+    return timed().map(g => {
       const text = g.images.map(i => script.passages[i.n] || '').filter(Boolean).join(' ');
       return text ? `<p>${esc(text)}</p>` : '';
     }).join('');
@@ -194,14 +226,14 @@
   const pickedName = id => { const el = $(id); return el && el.selectedIndex >= 0 ? el.options[el.selectedIndex].text : ''; };
   const formats = () => (root._selectedFormats || ['16x9']).map(f => f.replace('x', ':')).join(' + ');
   const runtime = list => { const t = Math.round(list.reduce((a, g) => a + g.seconds, 0)); return t < 60 ? `${t} s` : `${Math.floor(t / 60)} m ${t % 60} s`; };
-  const changed = () => !!(script && groups && shape(groups) !== shape(script.groups));
+  const changed = stale;
 
   // What is on the plan today, for the side of the full script.
   function facts() {
     const o = over();
-    const rows = [['Scenes', frames.length], ['Narrative groups', script.groups.length], changed() ? null : ['Narrated length', `about ${runtime(script.groups)}`], ['Voice', pickedName('narrationSelect')], ['Music', pickedName('musicSelect')], ['Output', formats()]].filter(Boolean);
+    const rows = [['Scenes', frames.length], ['Narrative groups', script.groups.length], changed() ? null : ['Video length', runtime(timed())], ['Voice', pickedName('narrationSelect')], ['Music', pickedName('musicSelect')], ['Output', formats()]].filter(Boolean);
     return `<aside class="uxv-facts"><h3>Your video</h3><dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
-      ${o < 0 ? '<p class="uxv-fits">Every group is within its word budget.</p>' : `<p class="uxv-over">${esc(groupName(script.groups[o], o))} is over by ${plural(said(script.groups[o]) - script.groups[o].maxWords, 'word')}.</p><button type="button" class="uxv-btn" data-fix="${o}">Fix in storyboard</button>`}
+      ${o < 0 ? '<p class="uxv-fits">Every group is within its word budget.</p>' : `<p class="uxv-over">${esc(groupName(timed()[o], o))} is over by ${plural(said(timed()[o]) - timed()[o].maxWords, 'word')}.</p><button type="button" class="uxv-btn" data-fix="${o}">Fix in storyboard</button>`}
       <p class="uxv-state">Edits are free. Review cost does not render or charge.</p></aside>`;
   }
 
@@ -232,10 +264,11 @@
     audio.previousElementSibling.classList.add('uxv-gone');
     audio.classList.add('uxv-gone');
     // "input" fires ahead of the page's own "change" handler, so the answer is held before anything reads it.
-    voiceSelect.addEventListener('input', () => { voice = voiceSelect.value; message = ''; });
-    musicSelect.addEventListener('input', () => { music = musicSelect.value; message = ''; });
+    voiceSelect.addEventListener('input', () => { voice = voiceSelect.value; message = ''; keepChoices(); });
+    musicSelect.addEventListener('input', () => { music = musicSelect.value; message = ''; keepChoices(); });
     box.querySelectorAll('[data-k]').forEach(el => { el.oninput = () => { if (intake && FIELDS.includes(el.dataset.k)) { intake[el.dataset.k] = el.value; keepDraft(); if (message) { message = ''; draw(); } } }; });
-    box.querySelectorAll('[data-narrate]').forEach(el => { el.onchange = () => { narrate = el.dataset.narrate; message = ''; editing = null; view = 'intake'; root.updateAudioSelection(); }; });
+    box.querySelectorAll('[data-narrate]').forEach(el => { el.onchange = () => { narrate = el.dataset.narrate; message = ''; editing = null; view = 'intake'; keepChoices(); root.updateAudioSelection(); }; });
+    restoreChoices();
     load();
     return box;
   }
@@ -299,17 +332,16 @@
     $('uxvScriptView').hidden = view === 'intake';
     const cost = primary => `<button type="button" class="btn ${primary ? 'btn-primary' : 'btn-ghost'}" data-cost ${busy ? 'disabled' : ''}>Review cost →</button>`;
     const again = `<div class="uxv-again"><button type="button" data-regen ${busy || !voice || !music ? 'disabled' : ''}>Regenerate script · ${rewriteImages} Images</button></div>`;
-    const note = changed() ? '<p class="uxv-note">The photos or motions changed since this script was written, so its groups and timings are out of date. Regenerate the script to match.</p>' : '';
-    const unspoken = '<span class="uxv-state">Demo: the finished video does not speak this script yet.</span>';
+    const note = changed() ? '<p class="uxv-note">The photos or their order changed since this script was written. Regenerate the script to match, or put the photos back.</p>' : '';
 
     let body = '';
     if (view === 'read') {
       body = `${note}<div class="uxv-readwrap"><div class="uxv-read" tabindex="0">${reading()}</div>${facts()}</div>
-        <div class="uxv-foot"><button type="button" class="btn btn-ghost" data-view="intake">← Details &amp; audio</button><span><button type="button" class="btn btn-ghost" data-view="board">Edit in storyboard · free</button>${cost(true)}</span></div>
-        <div class="uxv-under">${again}${unspoken}${status()}</div>`;
+        <div class="uxv-foot"><button type="button" class="btn btn-ghost" data-view="intake">← Details &amp; audio</button><span><button type="button" class="btn btn-ghost" data-view="board">Edit in storyboard — Free</button>${cost(true)}</span></div>
+        <div class="uxv-under">${again}${status()}</div>`;
     } else if (view === 'board') {
       body = `${note}${board()}<div class="uxv-foot"><button type="button" class="btn btn-ghost" data-view="read">← Back to full script</button><span>${cost(true)}</span></div>
-        <div class="uxv-under">${again}${unspoken}${status()}</div>`;
+        <div class="uxv-under">${again}${status()}</div>`;
     }
     if (asking) body += `<div class="uxv-pairbox"><div class="uxv-backdrop" data-no></div><div class="uxv-sheetbox uxv-confirm" role="dialog" aria-modal="true" aria-labelledby="uxvAsk">
       <h3 id="uxvAsk">Regenerate the script?</h3><p>This writes a new script for the whole video for <b>${rewriteImages} Images</b>. It replaces your current draft and any edits.</p><p class="uxv-state">You can edit sentences for free instead. Your current script stays until the new one is ready.</p>
@@ -336,6 +368,13 @@
     const on_tab = box.querySelector('.uxv-groups .is-on');
     if (on_tab) on_tab.parentNode.scrollLeft = on_tab.offsetLeft - on_tab.parentNode.offsetLeft - 40;
     if ($('uxvScriptWrite')) $('uxvScriptWrite').onclick = write;
+    const strip = box.querySelector('.uxv-shots'), swipe = $('uxvSwipe');
+    if (strip && swipe) strip.onscroll = () => {
+      const shots = [...strip.children], left = strip.getBoundingClientRect().left;
+      const near = shots.reduce((best, el, i) => (Math.abs(el.getBoundingClientRect().left - left) < Math.abs(shots[best].getBoundingClientRect().left - left) ? i : best), 0);
+      const at_end = strip.scrollLeft + strip.clientWidth >= strip.scrollWidth - 2;
+      swipe.textContent = `Swipe sideways for more photos · Photo ${(at_end ? shots.length - 1 : near) + 1} of ${shots.length}`;
+    };
     box.querySelectorAll('[data-s]').forEach(el => {
       const pick = () => {
         if (busy || (editing && editing.id !== el.dataset.s && held())) return;
@@ -351,7 +390,7 @@
       if (focused) $('uxvSentence').focus();
       $('uxvSentence').oninput = e => {
         editing.text = e.target.value; editing.note = '';
-        const g = script.groups[at], b = budget(g), count = $('uxvCount');
+        const g = timed()[at], b = budget(g), count = $('uxvCount');
         count.textContent = `${plural(words(editing.text), 'word')} in this sentence · ${b.text} in this group`;
         count.classList.toggle('uxv-over', b.left < 0);
         $('uxvMeter').innerHTML = meter(g);
@@ -363,11 +402,23 @@
     }
   }
 
+  // The script as reviewed, sent with the render request so the video is held to it.
+  function approval() {
+    if (narrate !== 'yes' || !script) return null;
+    return { groups: script.groups.map(g => g.images.map(i => script.passages[i.n] || '').filter(Boolean).join(' ')), scenes: scenes() };
+  }
+  // Scene seconds for Review cost, from the same plan the storyboard uses.
+  async function timing() {
+    seen = '';
+    await replan();
+    return screen;
+  }
+
   // What the cost screen needs to know about the script, and the way back to it.
   function summary() {
     if (narrate !== 'yes' || !script) return { narration: narrate === 'yes', script: false };
     const o = over();
-    return { narration: true, script: true, voice: pickedName('narrationSelect'), over: o < 0 ? null : { group: o, name: groupName(script.groups[o], o), words: said(script.groups[o]) - script.groups[o].maxWords } };
+    return { narration: true, script: true, voice: pickedName('narrationSelect'), stale: stale(), over: o < 0 ? null : { group: o, name: groupName(timed()[o], o), words: said(timed()[o]) - timed()[o].maxWords } };
   }
   function open(next, group) { view = next; if (group !== undefined) at = group; editing = null; asking = false; message = ''; }
 
@@ -377,8 +428,8 @@
     const step = $('stepMotion');
     if (!$('uxvNarration')) { if (step.dataset.view !== 'format') return; build(); }
     gate(); draw();
-    if (step.dataset.view === 'format' && narrate === 'yes') replan();
+    if (step.dataset.view === 'format' && narrate) replan();
   }
 
-  root.uxvWriter = { sync, scenes, summary, open };
+  root.uxvWriter = { sync, scenes, summary, open, approval, timing };
 })(window);

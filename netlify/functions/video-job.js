@@ -393,6 +393,12 @@ const { isDemoAccount } = require("./lib/demo-account");
 async function usesNewMotion(userId) {
   return (await isDemoAccount(userId)) || (await require("./lib/release-switch").isReleased("ai_motion_3s"));
 }
+// The subscriber's written script is what gets spoken (demo until released). Runs before any charge or database write.
+async function approvedScript({ userId, listingId, frames, wantsNarration, approved }) {
+  if (!wantsNarration || !(await usesNewMotion(userId))) return null;
+  if (!(await isDemoAccount(userId)) && !(await require("./lib/release-switch").isReleased("script_writer"))) return null;
+  return require("./lib/approved-narration").approve({ userId, listingId, frames, approved });
+}
 async function frameLimit(userId) {
   return (await isDemoAccount(userId)) ? MAX_FRAMES_PER_JOB : STANDARD_MAX_FRAMES;
 }
@@ -1209,7 +1215,7 @@ async function validateFormatChoiceForAiMotion(frames, formats, listingId) {
 const { heroKenBurnsOnly } = require("./lib/hero-kenburns");
 const { stripRevealIneligible } = require("./lib/motion-eligibility");
 
-async function createVideoJob({ listingId, projectId, userId, frames, formats, musicStyle, wantsNarration, voiceKey, endCardVariant, callerId }) {
+async function createVideoJob({ listingId, projectId, userId, frames, formats, musicStyle, wantsNarration, voiceKey, endCardVariant, callerId, approved }) {
   if (!frames || frames.length === 0) throw new Error("No frames provided");
   frames = stripRevealIneligible(heroKenBurnsOnly(frames)); // Hero Shots are Ken Burns only; neither Hero Shots nor AI Recomposed photos use Room Reveal
 
@@ -1239,6 +1245,7 @@ async function createVideoJob({ listingId, projectId, userId, frames, formats, m
   }
 
   // GAP-001: saved Camera Ready photos are validated for ownership (against the SIGNED-IN caller) and stored by stable id, never by signed URL. Called once.
+  const requested = frames;   // the photos as the subscriber's screen named them, for the script check
   frames = await prepareInventoryFrames(frames, listingId, userId, invGet, callerId);
 
   // Reject oversized jobs before anything else touches Supabase, Railway,
@@ -1269,6 +1276,9 @@ async function createVideoJob({ listingId, projectId, userId, frames, formats, m
   // it can show "video #6 of 5 included" type messaging) — it no longer
   // gates anything. consumeVideoQuotaSlot below still runs unconditionally
   // after a successful create, so the used/limit numbers stay accurate.
+  const script = await approvedScript({ userId, listingId, frames: requested, wantsNarration, approved });
+  if (script && script.error) return script;
+
   // Sep 24, 2026: trial/package window + trial Ken-Burns-only gate —
   // before anything is charged, created, or dispatched.
   const planCtx = await getPlanContext(userId);
@@ -1557,6 +1567,7 @@ async function createVideoJob({ listingId, projectId, userId, frames, formats, m
       // pass anymore because none exists yet at this point.
       wantsNarration: !!wantsNarration,
       voiceKey: voiceKey || null,
+      ...(script ? { approvedNarration: script.payload } : {}),
       address: listingAddress,
       frames: frameRows.map(f => ({
         // Clean-copy mode: presigned UNBADGED image + badgeType (Railway overlays the badge).
@@ -1730,7 +1741,7 @@ async function createVideoJob({ listingId, projectId, userId, frames, formats, m
 // times as their Kling pool + Image balance allow without using up
 // another one of their plan's monthly video-creation slots.
 
-async function regenerateVideoJob({ jobId, userId, frames, formats, musicStyle, wantsNarration, voiceKey, endCardVariant, callerId }) {
+async function regenerateVideoJob({ jobId, userId, frames, formats, musicStyle, wantsNarration, voiceKey, endCardVariant, callerId, approved }) {
   if (!jobId || !userId) throw new Error("Missing jobId or userId");
   if (!frames || frames.length === 0) throw new Error("No frames provided");
   frames = stripRevealIneligible(heroKenBurnsOnly(frames)); // Hero Shots are Ken Burns only; neither Hero Shots nor AI Recomposed photos use Room Reveal
@@ -1749,6 +1760,7 @@ async function regenerateVideoJob({ jobId, userId, frames, formats, musicStyle, 
   if (!existing) return { error: "job_not_found" };
   if (existing.user_id !== userId) return { error: "forbidden" };
 
+  const requested = frames;
   frames = await prepareInventoryFrames(frames, existing.listing_id, userId, invGet, callerId);   // GAP-001: stable id, ownership re-validated
   validateAiMotionEligibility(frames);
   await validateFormatChoiceForAiMotion(frames, formats, existing.listing_id);
@@ -1756,6 +1768,9 @@ async function regenerateVideoJob({ jobId, userId, frames, formats, musicStyle, 
   // Sep 24, 2026: same plan gate as createVideoJob.
   const regenGateErr = planGateError(await getPlanContext(userId), frames);
   if (regenGateErr) return regenGateErr;
+
+  const script = await approvedScript({ userId, listingId: existing.listing_id, frames: requested, wantsNarration, approved });
+  if (script && script.error) return script;
 
   const nextGenerationCount = (existing.generation_count || 1) + 1;
 
@@ -1973,6 +1988,7 @@ async function regenerateVideoJob({ jobId, userId, frames, formats, musicStyle, 
       musicStyle: musicStyle || "default",
       wantsNarration: !!wantsNarration,
       voiceKey: voiceKey || null,
+      ...(script ? { approvedNarration: script.payload } : {}),
       address: listingAddress,
       frames: frameRows.map(f => ({
         // Clean-copy mode: presigned UNBADGED image + badgeType (Railway overlays the badge).
@@ -2743,7 +2759,7 @@ exports.handler = async (event) => {
 
     if (action === "create") {
       const body = JSON.parse(event.body || "{}");
-      const { listingId, projectId, userId, frames, formats, musicStyle, wantsNarration, voiceKey, endCardVariant } = body;
+      const { listingId, projectId, userId, frames, formats, musicStyle, wantsNarration, voiceKey, endCardVariant, approvedScript: approved } = body;
       if (!listingId || !userId || !frames) {
         return { statusCode: 400, headers, body: JSON.stringify({ error: "Missing required fields" }) };
       }
@@ -2756,7 +2772,7 @@ exports.handler = async (event) => {
         callerId = me.id;
       }
       const result = await createVideoJob({
-        listingId, projectId, userId, frames, endCardVariant, callerId,
+        listingId, projectId, userId, frames, endCardVariant, callerId, approved,
         formats: formats || ["16x9", "9x16"],
         musicStyle,
         wantsNarration: !!wantsNarration,
@@ -2771,6 +2787,7 @@ exports.handler = async (event) => {
         no_active_subscription: 402,
         ai_motion_not_in_trial: 403,
         dispatch_failed:        500,
+        script_review:          409,
       };
       const statusCode = result.error ? (CREATE_STATUS_CODES[result.error] || 500) : 200;
       return { statusCode, headers, body: JSON.stringify(result) };
@@ -2778,7 +2795,7 @@ exports.handler = async (event) => {
 
     if (action === "regenerate") {
       const body = JSON.parse(event.body || "{}");
-      const { jobId, userId, frames, formats, musicStyle, wantsNarration, voiceKey, endCardVariant } = body;
+      const { jobId, userId, frames, formats, musicStyle, wantsNarration, voiceKey, endCardVariant, approvedScript: approved } = body;
       if (!jobId || !userId || !frames) {
         return { statusCode: 400, headers, body: JSON.stringify({ error: "Missing required fields" }) };
       }
@@ -2791,7 +2808,7 @@ exports.handler = async (event) => {
         callerId = me.id;
       }
       const result = await regenerateVideoJob({
-        jobId, userId, frames, endCardVariant, callerId,
+        jobId, userId, frames, endCardVariant, callerId, approved,
         formats: formats || ["16x9", "9x16"],
         musicStyle,
         wantsNarration: !!wantsNarration,
@@ -2804,6 +2821,7 @@ exports.handler = async (event) => {
         no_active_subscription:  402,
         ai_motion_not_in_trial:  403,
         dispatch_failed:          500,
+        script_review:            409,
       };
       const statusCode = result.error ? (REGENERATE_STATUS_CODES[result.error] || 500) : 200;
       return { statusCode, headers, body: JSON.stringify(result) };

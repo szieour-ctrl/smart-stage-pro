@@ -3618,6 +3618,8 @@ async function handleGenerate() {
 
   const realFrames = frames.map(buildRealFrame);
   const isIteration = !!window._currentJobId;
+  // The script the subscriber reviewed travels with the request, so the server can hold the video to it (demo).
+  const approvedScript = window.uxvWriter ? window.uxvWriter.approval() || undefined : undefined;
 
   try {
     const usesSaved = realFrames.some(f => f.assetId);
@@ -3625,8 +3627,8 @@ async function handleGenerate() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(isIteration
-        ? { jobId: window._currentJobId, userId: REAL_USER_ID, frames: realFrames, formats: window._selectedFormats || ["16x9"], musicStyle: window._musicStyle || "default", wantsNarration: !!window._voiceKey, voiceKey: window._voiceKey || undefined }
-        : { listingId: REAL_LISTING_ID, projectId: REAL_PROJECT_ID || undefined, userId: REAL_USER_ID, frames: realFrames, formats: window._selectedFormats || ["16x9"], musicStyle: window._musicStyle || "default", wantsNarration: !!window._voiceKey, voiceKey: window._voiceKey || undefined }
+        ? { jobId: window._currentJobId, userId: REAL_USER_ID, frames: realFrames, formats: window._selectedFormats || ["16x9"], musicStyle: window._musicStyle || "default", wantsNarration: !!window._voiceKey, voiceKey: window._voiceKey || undefined, approvedScript }
+        : { listingId: REAL_LISTING_ID, projectId: REAL_PROJECT_ID || undefined, userId: REAL_USER_ID, frames: realFrames, formats: window._selectedFormats || ["16x9"], musicStyle: window._musicStyle || "default", wantsNarration: !!window._voiceKey, voiceKey: window._voiceKey || undefined, approvedScript }
       ),
     });
     const data = await res.json();
@@ -3641,6 +3643,7 @@ async function handleGenerate() {
         no_active_subscription: "This account doesn't have an active subscription, trial, or Listing Package.",
         ai_motion_not_in_trial: AI_MOTION_LOCKED_MSG,
         dispatch_failed: "Couldn't start the render job — Images were not charged.",
+        script_review: data.message,
       };
       throw new Error(MESSAGES[data.error] || data.error || "Failed to start render");
     }
@@ -3669,7 +3672,7 @@ async function handleGenerate() {
     // succeeded is only known once the video finishes (showRenderComplete
     // shows the real script, or its absence, then).
     const narrationLine = data.narrationRequested
-      ? `Narration requested${data.narrationImagesCharged > 0 ? ` (${data.narrationImagesCharged} Images charged)` : " (free)"} — generated from the real footage during rendering.<br>`
+      ? `Narration requested${data.narrationImagesCharged > 0 ? ` (${data.narrationImagesCharged} Images charged)` : " (free)"} — ${approvedScript ? "your approved script, recorded during rendering" : "generated from the real footage during rendering"}.<br>`
       : "";
 
     document.getElementById("resultContent").innerHTML = `

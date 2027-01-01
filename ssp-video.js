@@ -610,20 +610,22 @@
 
   // ── 5. Review cost & confirm. The page's own quote, charges and buttons; this adds the scene order, lengths and the way back. ──
   function toScript(view, group) { root.uxvWriter.open(view, group); sub = 'format'; root.goToStep(3); bar(4); $('stepMotion').scrollIntoView({ block: 'start' }); }
-  function costReview() {
+  async function costReview() {
     const list = $('frameList'), rows = list.querySelectorAll('.frame-row');
     if (!rows.length) return;                                    // no quote: the page's message stands
+    let times = null;
+    try { times = root.uxvWriter ? await root.uxvWriter.timing() : null; } catch (e) { /* rows show without seconds */ }
     list.classList.add('uxv-costlist');
     list.tabIndex = 0;
     rows.forEach((row, i) => {
-      const f = frames[i], seconds = f && demoSceneSeconds(f), tag = row.querySelector('.frame-tag'), name = row.querySelector('.frame-name');
+      const f = frames[i], seconds = times && times[i], tag = row.querySelector('.frame-tag'), name = row.querySelector('.frame-name');
       if (name) name.textContent = `${i + 1}. ${name.textContent}`;
-      if (tag && seconds) tag.textContent += ` · ${seconds + (f.addContinuationMotion ? 3 : 0)} s${f.isHeroShot ? ' · Hero Shot' : ''}`;
+      if (tag && seconds) tag.textContent += ` · ${seconds} s${f.isHeroShot ? ' · Hero Shot' : ''}`;
     });
     $('stepConfirm').querySelector('.panel-title').textContent = 'Review cost & confirm';
     const info = (root.uxvWriter && root.uxvWriter.summary()) || {};
     $('panelSub').textContent = [`${frames.length} scene${frames.length === 1 ? '' : 's'} in order`, (window._selectedFormats || ['16x9']).map(x => x.replace('x', ':')).join(' + '),
-      info.script ? `${info.voice} narration` : window._voiceKey ? 'with narration' : 'no narration'].join(' · ') + '. No render charge until you generate the video.';
+      info.script ? `${info.voice} narration` : window._voiceKey ? 'with narration' : 'no narration'].join(' · ') + '. No render charge until you accept.';
     const actions = $('actionRow'), back = actions.querySelector('.btn-ghost');
     if (info.script && back) {
       back.textContent = '← Back to script';
@@ -631,8 +633,15 @@
       back.insertAdjacentHTML('afterend', '<button type="button" class="btn btn-ghost" id="uxvToBoard">Edit in storyboard</button>');
       $('uxvToBoard').onclick = () => toScript('board');
     }
-    if (info.over) {
-      const go = actions.querySelector('.btn-primary');
+    const go = actions.querySelector('.btn-primary');
+    if (go) go.textContent = 'Accept & render';
+    $('stepConfirm').querySelectorAll('span, div').forEach(el => { if (!el.children.length && el.textContent === 'Charged now, on Generate') el.textContent = 'Charged now, on Accept & render'; });
+    if (info.stale) {
+      if (go) go.disabled = true;
+      $('consentSlot').innerHTML = '';
+      $('warnSlot').innerHTML = '<div class="warn-box"><strong>The photos changed since this script was written</strong>Regenerate the script, or put the photos back in their order. <button type="button" class="uxv-btn" id="uxvFix">Go to the script</button></div>';
+      $('uxvFix').onclick = () => toScript('read');
+    } else if (info.over) {
       if (go) go.disabled = true;
       $('consentSlot').innerHTML = '';
       $('warnSlot').innerHTML = `<div class="warn-box"><strong>The script is too long for ${esc(info.over.name)}</strong>Reduce that group by ${info.over.words} word${info.over.words === 1 ? '' : 's'} before rendering. <button type="button" class="uxv-btn" id="uxvFix">Fix in storyboard</button></div>`;

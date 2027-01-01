@@ -13,6 +13,7 @@ const writer = require("./lib/script-writer");
 const store = require("./lib/writer-store");
 const charges = require("./lib/writer-charge");
 const sentences = require("./lib/script-sentences");
+const { samePhotos } = require("./lib/approved-narration");
 const { selfBase } = require("./lib/self-dispatch-lib");
 const { internalKey } = require("./lib/internal-call-lib");
 
@@ -52,7 +53,9 @@ exports.handler = async (event) => {
     const running = await store.get(runningKey);
     const active = running && (await settle(running.jobId, await store.get(running.jobId)));
     const latest = writer.recover(await store.get(latestKey));
-    if (body.action === "latest") return reply(200, { ...(latest ? sentences.view(latest) : { status: "none" }), rewriteImages: charges.REWRITE_IMAGES });
+    // running: a script being written right now, so a reloaded screen picks it up instead of asking for another.
+    const writing = active && active.status === "processing" ? { jobId: running.jobId, startedAt: active.startedAt } : null;
+    if (body.action === "latest") return reply(200, { ...(latest ? sentences.view(latest) : { status: "none" }), rewriteImages: charges.REWRITE_IMAGES, running: writing });
     if (body.action === "edit") {
       if (!latest) return reply(404, { error: "There is no script to edit yet." });
       const text = body.text === null ? null : String(body.text || "").slice(0, 1000);
@@ -65,7 +68,12 @@ exports.handler = async (event) => {
     let scenes;
     try { scenes = writer.cleanScenes(body.scenes); } catch (e) { return reply(400, { error: e.message }); }
     const groups = writer.plan(scenes);
-    if (body.action === "plan") return reply(200, { groups });
+    // current: the saved script's groups timed as the video stands now, when it was written for these photos in this order.
+    if (body.action === "plan") {
+      const same = latest && samePhotos(latest, scenes.map((s) => ({ imageUrl: s.url })));
+      return reply(200, { groups, current: same ? writer.retime(scenes, latest.groups) : null,
+        screen: writer.screenSeconds(scenes, body.narrated !== false) });
+    }
     if (body.action !== "write") return reply(400, { error: "Unknown action" });
 
     const intake = writer.cleanIntake(body.intake);

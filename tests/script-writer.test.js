@@ -95,6 +95,11 @@ test("a bolded photo label keeps its words, and a script saved blank is read aga
   assert.deepStrictEqual(w.recover(saved).passages, { 1: "Welcome home.", 2: "The kitchen" });
 });
 
+test("a storyboard laid out as a table keeps its words", () => {
+  const answer = "## B. Storyboard\n| Marker | Narration |\n|---|---|\n| [Image 1] | Welcome home. |\n| **[Image 2]** | The kitchen |\n| [Image 3] | 5 s | keeps going. |\n\n**Spoken word count:** 6\n## C. Clean";
+  assert.deepStrictEqual(w.readStoryboard(answer, 3), { 1: "Welcome home.", 2: "The kitchen", 3: "keeps going." });
+});
+
 test("only the demo account can plan or write, and only for its own listing", async () => {
   assert.strictEqual((await post("nobody", { action: "plan" })).statusCode, 401);
   assert.strictEqual((await post("john", { action: "plan", listingId: LISTING, scenes: SCENES })).statusCode, 403);

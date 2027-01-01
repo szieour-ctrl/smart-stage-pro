@@ -111,7 +111,10 @@ function readStoryboard(answer, imageCount) {
     if (n < 1 || n > imageCount || out[n] !== undefined) continue;
     const kept = [];
     // A bolded marker ("**[Image 1]** Welcome") leaves its closing asterisks in front of the words.
-    for (const raw of parts[i + 1].replace(/^[*_]+(?=[\s:]|$)[ \t]*:?/, "").split("\n")) {
+    const after = parts[i + 1].replace(/^[*_]+(?=[\s:|]|$)[ \t]*:?/, "");
+    // In a table the words are in the cell beside the marker: "| [Image 1] | Welcome |". The longest cell of that row is the narration.
+    const row = after.match(/^[ \t]*\|([^\n]*)/);
+    for (const raw of row ? [row[1].split("|").map((c) => c.trim()).sort((a, b) => b.length - a.length)[0]] : after.split("\n")) {
       const line = raw.trim();
       if (!line) { if (kept.length) break; continue; }
       if (/^(\*\*|#|---|\||[-•]\s|group\b|actual\b|maximum\b|main\b|spoken\b|word\b)/i.test(line)) break;

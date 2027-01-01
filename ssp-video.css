@@ -187,3 +187,17 @@ body.uxv .uxv-note{font-size:.84rem;background:var(--warm);border-radius:4px;pad
 body.uxv .uxv-answer{font-size:.84rem;}
 body.uxv .uxv-answer pre{white-space:pre-wrap;font:inherit;line-height:1.5;}
 @media (max-width:700px){body.uxv .uxv-script{padding:0;}body.uxv .uxv-script-panel{height:100%;border-radius:0;}body.uxv .uxv-intake{grid-template-columns:repeat(2,1fr);}}
+
+.uxv-sentence { cursor: pointer; border-radius: 3px; box-shadow: inset 0 -1px 0 rgba(0,0,0,.18); }
+.uxv-sentence:hover, .uxv-sentence:focus-visible { background: #f6ecd2; }
+.uxv-sentence.is-on { background: #f0dfae; box-shadow: none; }
+.uxv-edit { padding: 0 12px 12px; }
+.uxv-edit textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 10px; border: 1px solid #c9a961; border-radius: 6px; resize: vertical; }
+.uxv-edit .uxv-count { margin: 6px 0; font-size: 13px; }
+.uxv-edit > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.uxv-again { text-align: right; }
+.uxv-again button { background: none; border: 0; padding: 0; font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; color: inherit; }
+.uxv-again button:disabled { opacity: .5; cursor: default; }
+.uxv-again small { display: block; font-size: 11px; opacity: .65; }
+.uxv-edit .uxv-count.uxv-over { color: #a8321f; font-weight: 600; }
+.uxv-shots > .uxv-edit { grid-column: 1 / -1; padding: 0; }

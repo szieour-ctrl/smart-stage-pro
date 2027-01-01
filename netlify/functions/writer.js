@@ -2,6 +2,7 @@
 //   POST {action:"plan", listingId, scenes}          groups and word limits. Free: no model call.
 //   POST {action:"write", listingId, scenes, intake, acceptCharge} starts writer-background.js (one paid model call) and returns a jobId.
 //        A rewrite costs 3 Images (lib/writer-charge.js) and runs only when acceptCharge says the caller was shown that.
+//   POST {action:"edit", listingId, id, text}       saves one edited sentence (text null restores it). Free: no model call.
 //   POST {action:"status", jobId}                    that job, for the account that started it.
 //   POST {action:"latest", listingId}                the account's last finished script for the listing, so a reload never pays twice.
 "use strict";
@@ -11,6 +12,7 @@ const { isReleased } = require("./lib/release-switch");
 const writer = require("./lib/script-writer");
 const store = require("./lib/writer-store");
 const charges = require("./lib/writer-charge");
+const sentences = require("./lib/script-sentences");
 const { selfBase } = require("./lib/self-dispatch-lib");
 const { internalKey } = require("./lib/internal-call-lib");
 
@@ -39,7 +41,8 @@ exports.handler = async (event) => {
     if (body.action === "status") {
       const job = /^wr-[a-z0-9-]{8,60}$/.test(String(body.jobId)) ? await store.get(body.jobId) : null;
       if (job && job.userId !== user.id) return reply(404, { error: "Not found" });
-      return reply(200, (await settle(body.jobId, job)) || { status: "processing" });
+      const now = await settle(body.jobId, job);
+      return reply(200, now ? (now.status === "done" ? sentences.view(now) : now) : { status: "processing" });
     }
     if (!UUID.test(String(body.listingId))) return reply(400, { error: "Missing listing" });
     const owned = await getJson(`/rest/v1/listings?id=eq.${body.listingId}&select=user_id`);
@@ -49,7 +52,15 @@ exports.handler = async (event) => {
     const running = await store.get(runningKey);
     const active = running && (await settle(running.jobId, await store.get(running.jobId)));
     const latest = await store.get(latestKey);
-    if (body.action === "latest") return reply(200, { ...(latest || { status: "none" }), rewriteImages: charges.REWRITE_IMAGES });
+    if (body.action === "latest") return reply(200, { ...(latest ? sentences.view(latest) : { status: "none" }), rewriteImages: charges.REWRITE_IMAGES });
+    if (body.action === "edit") {
+      if (!latest) return reply(404, { error: "There is no script to edit yet." });
+      const text = body.text === null ? null : String(body.text || "").slice(0, 1000);
+      const result = sentences.edit(latest, String(body.id), text);
+      if (result.error) return reply(400, { error: result.error });
+      await store.set(latestKey, result.script);
+      return reply(200, sentences.view(result.script));
+    }
 
     let scenes;
     try { scenes = writer.cleanScenes(body.scenes); } catch (e) { return reply(400, { error: e.message }); }

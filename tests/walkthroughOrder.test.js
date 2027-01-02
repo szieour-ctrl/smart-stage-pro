@@ -68,3 +68,18 @@ test("a Hero Shot with no recorded source follows its parent when the parent mov
   const out = ids(applyWalkthrough(plan, unrecorded));
   assert.deepStrictEqual(out.slice(out.indexOf("dining"), out.indexOf("dining") + 2), ["dining", "door"]);
 });
+
+test("an unlabeled kitchen photo still follows the first view, with its Hero Shot (Sam's 15 photos, Jan 1)", () => {
+  const picked = [F("front", "Exterior Front / Front Porch"), F("op1", OPEN), hero("bar", OPEN, "op1"), F("op3", OPEN),
+    F("dining", "Dining Zone (Informal / Breakfast Nook)"), F("table", "Dining Zone — Dining Table", { isHeroShot: true, parentPhotoId: "dining" }),
+    F("pro", "Professional Photography"), F("cooktop", "Kitchen — Cooktop", { isHeroShot: true, parentRoomLabel: "Kitchen" }),
+    F("suite", "Primary Suite / Bedroom"), F("yard", "Backyard / Back Porch")];
+  // Vision put every main-living photo in one group.
+  const g = (id, roomType, extra = {}) => E(id, "group_open_plan", { roomType, ...extra });
+  const plan = [g("front", "Exterior"), g("op1", "Open Plan"), g("bar", "Open Plan"), g("op3", "Open Plan"),
+    g("dining", "Dining", { partOfOpenPlan: "op3" }), g("table", "Dining"), g("pro", "Kitchen", { partOfOpenPlan: "op1" }),
+    g("cooktop", "Kitchen"), g("suite", "Bedroom"), g("yard", "Backyard")];
+  const out = applyWalkthrough(plan, picked);
+  assert.deepStrictEqual(ids(out), ["front", "op1", "bar", "pro", "cooktop", "op3", "dining", "table", "suite", "yard"]);
+  assert.deepStrictEqual(ids(out.filter((e) => e.openPlanTour)), ["op1", "bar", "pro", "cooktop", "op3", "dining", "table"]);
+});

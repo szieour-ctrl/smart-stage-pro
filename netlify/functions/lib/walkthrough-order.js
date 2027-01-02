@@ -6,9 +6,14 @@
 const OPEN = /open[ -]?(plan|concept)|great room/i;
 // Only a room that can be part of an open plan is ever moved next to a view.
 const PART = /kitchen|dining|breakfast|nook|living|family|flex|office|den\b/i;
+// Words that name a room. A label without one ("Professional Photography") says nothing, so what Vision saw is used.
+const NAMED = /kitchen|dining|breakfast|nook|living|family|flex|office|den\b|bed|suite|bath|closet|mud|laundry|garage|hall|entry|foyer|exterior|yard|patio|porch|pool|garden|view/i;
 const ZONES = [["kitchen", /kitchen/i], ["dining", /dining/i], ["living", /living|family/i], ["flex", /flex/i]];
 
 const labelOf = (f) => String((f && f.userProvidedRoomLabel) || "");
+const roomName = (f, e) => (NAMED.test(labelOf(f)) ? labelOf(f) : String((e && e.roomType) || ""));
+// "dining", "kitchen"… for a room that can be part of an open plan, otherwise "".
+const partName = (name) => { const m = PART.exec(name); return m ? (ZONES.find(([, re]) => re.test(m[0])) || [/breakfast|nook/i.test(m[0]) ? "dining" : m[0].toLowerCase()])[0] : ""; };
 const isView = (f) => !!f && !f.isHeroShot && OPEN.test(labelOf(f));
 // The zones written into a label such as "Open Plan (Kitchen / Dining)".
 function zonesIn(label) {
@@ -22,6 +27,7 @@ const PROMPT = `
 - The Open Plan views are the parents of the main living space. Order them as a walkthrough that progresses through the space, so narration can move forward without repeating. Compare furnishings, fixtures, cabinets, counters, appliances, chandeliers and windows to work out which photos show the same space.
 - A single-room photo (kitchen, dining, living room, flex) that shows part of that same open plan belongs right after the one Open Plan view that features it most. When two views feature it equally, use the earlier one. A separate room, such as a formal dining room with different furnishings, does not belong to any view.
 - A HERO SHOT belongs right after the exact photo it was cut from.
+- Only a photo labeled Open Plan is a view. Every other photo, including one whose label names no room, is a single-room photo: judge it by its main subject, even when other rooms show beyond it, and always give its room in "roomType".
 - Zones written in a label are the subscriber's hint and can be incomplete or too broad; what the photo shows decides.
 Add these two fields to EVERY object in your JSON array:
 - "partOfOpenPlan": for a single-room photo that is part of the open plan, the Frame ID of that Open Plan view; otherwise null.
@@ -39,7 +45,7 @@ function applyWalkthrough(plan, frames) {
   const byId = new Map(frames.map((f) => [f.frameId, f]));
   const movable = plan.slice(1, -1);
   const inPlan = new Map(plan.map((e) => [e.frameId, e]));
-  const frameOf = (e) => byId.get(e.frameId);
+  const frameOf = (e) => byId.get(e && e.frameId);
 
   // A Hero Shot's parent: the recorded source photo first, then what Vision matched.
   const heroOf = new Map();
@@ -47,7 +53,10 @@ function applyWalkthrough(plan, frames) {
     const f = frameOf(e);
     if (!f || !f.isHeroShot) continue;
     // Last resort for a Hero Shot saved with no source photo: the last photo carrying its parent's room name.
-    const named = movable.map(frameOf).filter((p) => p && !p.isHeroShot && f.parentRoomLabel && labelOf(p) === f.parentRoomLabel).pop();
+    const rooms = movable.filter((x) => frameOf(x) && !frameOf(x).isHeroShot);
+    const named = frameOf(rooms.filter((x) => f.parentRoomLabel && labelOf(frameOf(x)) === f.parentRoomLabel).pop()
+      // …or, for an unlabeled photo, the one Vision saw as that room.
+      || rooms.filter((x) => partName(String(f.parentRoomLabel || "")) && !isView(frameOf(x)) && partName(roomName(frameOf(x), x)) === partName(String(f.parentRoomLabel))).pop() || {});
     const parent = [f.parentPhotoId, e.heroParentId, named && named.frameId].find((id) => id && inPlan.has(id) && byId.get(id) && !byId.get(id).isHeroShot);
     if (parent) heroOf.set(e.frameId, parent);
   }
@@ -56,10 +65,10 @@ function applyWalkthrough(plan, frames) {
   const attached = new Map(), roomView = new Map();
   for (const e of movable) {
     const f = frameOf(e);
-    if (!f || f.isHeroShot || isView(f) || !PART.test(`${labelOf(f)} ${labelOf(f) ? "" : e.roomType || ""}`)) continue;
+    const room = f && !f.isHeroShot && !isView(f) ? partName(roomName(f, e)) : "";
+    if (!room) continue;
     const view = e.partOfOpenPlan;
     if (!view || !isView(byId.get(view)) || !inPlan.has(view)) continue;
-    const room = e.roomGroup || e.frameId;
     if (!roomView.has(room)) roomView.set(room, view);
     attached.set(e.frameId, roomView.get(room));
   }

@@ -102,7 +102,17 @@
     })());
   }
 
-  function begin(since) { busy = true; message = ''; editing = null; asking = false; started = since; clearInterval(ticker); ticker = setInterval(tick, 1000); }
+  function begin(since) { busy = true; message = ''; editing = null; asking = false; started = since; clearInterval(ticker); ticker = setInterval(tick, 1000); toast(true); }
+  // The same pop-up notice as AI Auto Order, on screen for as long as the script is being written.
+  function toast(on) {
+    const old = $('uxvWriting');
+    if (old) old.remove();
+    if (!on) return;
+    const el = Object.assign(document.createElement('div'), { id: 'uxvWriting', className: 'uxv-wait', textContent: 'Generating your script, narration and storyboard. This can take 2–3 minutes.' });
+    el.setAttribute('role', 'status');
+    el.insertAdjacentHTML('afterbegin', '<span class="uxv-spin" aria-hidden="true"></span>');
+    document.body.appendChild(el);
+  }
 
   // Wait for one writer job. The draft on screen stays until its replacement has arrived.
   async function follow(id) {
@@ -123,7 +133,7 @@
       // If a script exists that this screen had not loaded, show it, so the button shows the price.
       if (!script) { try { const last = await call({ action: 'latest', listingId: REAL_LISTING_ID }); if (last.status === 'done') script = last; } catch (x) { /* the message stands */ } }
     }
-    busy = false; jobId = ''; clearInterval(ticker); gate(); draw(); replan();
+    busy = false; jobId = ''; clearInterval(ticker); toast(false); gate(); draw(); replan();
   }
 
   // Any wording with at least one word can be saved. The limit belongs to the group, and is checked at Review cost.
@@ -314,7 +324,7 @@
     goToConfirmStep();
   }
 
-  const progress = () => { const t = Math.round((Date.now() - started) / 1000); return `Writing the script… ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')} so far. It usually takes 3 to 4 minutes. Your details are kept.`; };
+  const progress = () => { const t = Math.round((Date.now() - started) / 1000); return `Writing the script… ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')} so far. It usually takes 2 to 3 minutes. Your details are kept.`; };
   function tick() { const el = $('uxvProgress'); if (el) el.textContent = progress(); }
   const status = () => (busy ? `<span class="uxv-state uxv-busy" role="status"><span class="uxv-spin" aria-hidden="true"></span><span id="uxvProgress">${progress()}</span></span>`
     : message ? `<span class="uxv-error" role="alert">${esc(message)}</span>` : '');

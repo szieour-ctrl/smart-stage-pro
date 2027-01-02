@@ -5,6 +5,12 @@
 const { words } = require("./script-writer");
 
 const ABBREVIATION = /\b(?:St|Ct|Dr|Ln|Rd|Ave|Blvd|Mt|Mr|Mrs|sq|ft|approx)\.$/i;
+// "BBQ" is read out as three letters by the voice, so the script itself says the word (Sam, Jan 1 2027). Applied wherever the
+// script is read, so what the subscriber sees is what is spoken. Pasted listing notes are left as pasted.
+const spoken = (text) => String(text || "")
+  .replace(/\bB\.\s?B\.\s?Q\.(?=\s+[A-Z]|\s*$)/g, "BBQ.")
+  .replace(/\b(?:B\.\s?B\.\s?Q\.|B\.\s?B\.\s?Q\b|(?:bar[- ]?b[- ]?(?:que|q)|bbq)(?=s?\b))/gi, (m, at, all) =>
+    (/(^|[.!?…]["”’')\]]*\s+)$/.test(all.slice(0, at)) && /^B/.test(m) ? "Barbecue" : "barbecue"));
 const tokens = (text) => String(text || "").split(/\s+/).filter(Boolean);
 const endsSentence = (token) => /[.!?…]["”’')\]]*$/.test(token) && !ABBREVIATION.test(token);
 
@@ -14,7 +20,7 @@ function sentences(script) {
   for (const g of script.groups) {
     let open = [], k = 0;
     const end = () => { if (open.length) out.push({ id: `${g.number}.${++k}`, group: g.number, words: open }); open = []; };
-    for (const img of g.images) for (const t of tokens((script.passages || {})[img.n])) { open.push({ t, n: img.n }); if (endsSentence(t)) end(); }
+    for (const img of g.images) for (const t of tokens(spoken((script.passages || {})[img.n]))) { open.push({ t, n: img.n }); if (endsSentence(t)) end(); }
     end();
   }
   return out;
@@ -51,7 +57,7 @@ const problem = (edited) => (words(edited) ? "" : "Type at least one word, or pr
 function view(script) {
   const edits = script.edits || {}, parts = {}, passages = {}, list = {};
   for (const s of sentences(script)) {
-    const original = textOf(s.words), placed = edits[s.id] ? place(s.words, edits[s.id]) : s.words;
+    const original = textOf(s.words), placed = edits[s.id] ? place(s.words, spoken(edits[s.id])) : s.words;
     list[s.id] = { text: textOf(placed), original, edited: !!edits[s.id] };
     for (const w of placed) {
       const over = (parts[w.n] = parts[w.n] || []);
@@ -68,7 +74,7 @@ function edit(script, id, text) {
   const s = sentences(script).find((x) => x.id === id);
   if (!s) return { error: "That sentence is no longer in the script. Reload the screen." };
   const edits = { ...(script.edits || {}) }, original = textOf(s.words);
-  const next = text === null ? original : tokens(text).join(" ");
+  const next = text === null ? original : tokens(spoken(text)).join(" ");
   const bad = problem(next);
   if (bad) return { error: bad };
   if (next === original) delete edits[id]; else edits[id] = next;

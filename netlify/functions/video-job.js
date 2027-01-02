@@ -2742,6 +2742,9 @@ exports.handler = async (event) => {
         }
       }
 
+      // Demo account: the Open Plan walkthrough order. Decided here from the signed-in account, never by the page.
+      const walkthrough = !!userId && await isDemoAccount(userId);
+
       const jobId = `as-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       const siteUrl = selfBase(event, process.env.URL || `https://${event.headers.host}`);
 
@@ -2754,7 +2757,7 @@ exports.handler = async (event) => {
         await fetch(`${siteUrl}/.netlify/functions/autoSelect-background`, {
           method: "POST", redirect: "error",
           headers: { "Content-Type": "application/json", "x-internal-key": require("./lib/internal-call-lib").internalKey(`${siteUrl}/.netlify/functions/autoSelect-background`) },
-          body: JSON.stringify({ jobId, frames, narrationEnabled, hasExteriorEnhancement, poolRemaining }),
+          body: JSON.stringify({ jobId, frames, narrationEnabled, hasExteriorEnhancement, poolRemaining, walkthrough }),
         });
       } catch (err) {
         console.error("autoSelect dispatch failed:", err.message);

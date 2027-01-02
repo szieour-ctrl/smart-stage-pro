@@ -79,6 +79,7 @@
 const https = require("https");
 const motionElig = require("./lib/motion-eligibility");
 
+const walk = require("./lib/walkthrough-order");
 const MODEL = "claude-sonnet-4-6";
 // CHANGED (this session — real bug, strongly suspected root cause: a
 // 13-photo listing failed after the background function ran a full 80s
@@ -476,7 +477,7 @@ async function fetchAndResizeForVision(url, maxDim) {
 // here since this project calls api.anthropic.com directly) — no need to
 // fetch-then-base64-encode inside the function at all.
 // frame.stagedImageUrl / frame.beforeImageUrl are remote URLs, not paths.
-async function buildUserContent(frames) {
+async function buildUserContent(frames, walkthrough) {
   // Fetch + resize every staged image in parallel — sequential would add
   // a real network round-trip + Sharp resize per frame on top of an
   // already timing-sensitive function (see the MAX_TOKENS comment above
@@ -511,7 +512,7 @@ async function buildUserContent(frames) {
       : "";
     content.push({
       type: "text",
-      text: `Frame ID: ${frame.frameId}. ${pairNote}${frame.userProvidedRoomLabel ? ` User-provided label: "${frame.userProvidedRoomLabel}".` : ""}${heroNote} AI Motion choices for this photo: ${aiMotionChoices(frame).join(", ") || "none"}.`,
+      text: `Frame ID: ${frame.frameId}. ${pairNote}${frame.userProvidedRoomLabel ? ` User-provided label: "${frame.userProvidedRoomLabel}".` : ""}${heroNote}${walkthrough ? walk.frameNote(frame) : ""} AI Motion choices for this photo: ${aiMotionChoices(frame).join(", ") || "none"}.`,
     });
   });
   content.push({
@@ -592,7 +593,7 @@ function callClaudeVision(systemPrompt, userContent, anthropicKey) {
   });
 }
 
-async function generateAutoSelection({ frames, narrationEnabled, hasExteriorEnhancement, anthropicKey, poolRemaining }) {
+async function generateAutoSelection({ frames, narrationEnabled, hasExteriorEnhancement, anthropicKey, poolRemaining, walkthrough }) {
   if (!frames || frames.length === 0) {
     throw new Error("generateAutoSelection: no frames provided");
   }
@@ -608,8 +609,8 @@ async function generateAutoSelection({ frames, narrationEnabled, hasExteriorEnha
     typeof poolRemaining === "number" ? poolRemaining : MAX_AUTO_SELECTED_AI_MOTION_FRAMES
   ));
 
-  const systemPrompt = buildSystemPrompt({ narrationEnabled, hasExteriorEnhancement, aiMotionCap });
-  const userContent = await buildUserContent(frames);
+  const systemPrompt = buildSystemPrompt({ narrationEnabled, hasExteriorEnhancement, aiMotionCap }) + (walkthrough ? walk.PROMPT : "");
+  const userContent = await buildUserContent(frames, walkthrough);
   const text = await callClaudeVision(systemPrompt, userContent, anthropicKey);
   const plan = extractJsonArray(text);
 
@@ -621,7 +622,9 @@ async function generateAutoSelection({ frames, narrationEnabled, hasExteriorEnha
   }
 
   const enforced = enforceAutoSelectionRules(plan, frames, { narrationEnabled, hasExteriorEnhancement });
-  const grouped = applyHeroShotGrouping(enforced, frames);
+  // Demo account: Heroes with no matched parent keep the room-name rule; the walkthrough then places the rest.
+  const byRoom = applyHeroShotGrouping(enforced, frames);
+  const grouped = walkthrough ? walk.applyWalkthrough(byRoom, frames) : byRoom;
   // Re-run AFTER reordering: applyHeroShotGrouping can move array elements
   // (splice a hero shot next to its parent group), which stales the
   // `position` field every entry already has, and — in the rare case a

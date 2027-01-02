@@ -23,13 +23,14 @@ function cleanScenes(list) {
   return list.map((s) => {
     const seconds = Number(s && s.seconds);
     if (!(seconds > 0 && seconds <= 60)) throw new Error("A photo has no scene length.");
-    return { url: String(s.url || ""), seconds, cut: !!s.cut, room: text(s.room, 80), group: text(s.group, 80), hero: !!s.hero, parent: text(s.parent, 80), exterior: !!s.exterior };
+    return { url: String(s.url || ""), seconds, cut: !!s.cut, room: text(s.room, 80), group: text(s.group, 80), hero: !!s.hero, parent: text(s.parent, 80), exterior: !!s.exterior, tour: !!s.tour };
   });
 }
 
 // Which photos belong together. Open-plan views share one key, the primary bed and bath share one, a Hero Shot takes its parent's.
 function roomKeys(scenes) {
   const key = (s) => {
+    if (s.tour) return "open plan";   // Auto Order joined these into one Open Plan walkthrough: one continuous passage
     const label = `${s.room} ${s.group}`.toLowerCase().replace(/_/g, " ");
     if (/primary|master/.test(label) && /bed|bath|suite|closet/.test(label)) return "primary suite";
     if (/open[ -]?(plan|concept)|great room/.test(label)) return "open plan";
@@ -38,7 +39,7 @@ function roomKeys(scenes) {
   };
   const parents = new Map();
   scenes.forEach((s) => { if (!s.hero && s.room) parents.set(s.room.toLowerCase(), key(s)); });
-  return scenes.map((s, i) => (s.hero && parents.get(s.parent.toLowerCase())) || key(s) || `photo ${i}`);
+  return scenes.map((s, i) => (s.tour && "open plan") || (s.hero && parents.get(s.parent.toLowerCase())) || key(s) || `photo ${i}`);
 }
 
 const onScreen = (s, i, n, narrated = true) => s.seconds + (narrated ? PAD + (i === 0 ? INTRO : 0) + (i === n - 1 && n > 1 ? OUTRO : 0) : 0) - (i === n - 1 ? 0 : FADE);

@@ -101,7 +101,13 @@ test("detector pixel boxes: engine for every signed-in subscriber, converted to 
 test("Use As-Is picker: separate Interior and Exterior drop-downs, Open Plan label, either one counts", () => {
   assert.match(html, /class="uai-room"[^>]*>\$\{interiorOptionsHtml\}/);
   assert.match(html, /class="uai-ext"[^>]*>\$\{exteriorOptionsHtml\}/);
-  assert.match(html, /Open Plan \(Kitchen \/ Dining \/ Living\) \|\| greatroom/);
+  // Every other account keeps its one Open Plan choice; the demo account (ux001) gets Sam's five zone choices.
+  assert.match(html, /\['Open Plan \(Kitchen \/ Dining \/ Living\)'\]\)\.map\(n => `\$\{n\} \|\| greatroom`\)/);
+  const src = html.slice(html.indexOf("const OPEN_PLAN_NAMES"), html.indexOf("function openUseAsIsPicker"));
+  const choices = (demo) => new Function("isZoneDemo", `${src}; return openPlanLabelOptions();`)(() => demo);
+  assert.deepStrictEqual(choices(false), ["Open Plan (Kitchen / Dining / Living) || greatroom"]);
+  assert.deepStrictEqual(choices(true).map((c) => c.split(" || ")[0]), ["Open Plan (Kitchen / Dining / Living / Flex)",
+    "Open Plan (Kitchen / Dining / Living)", "Open Plan (Kitchen / Dining)", "Open Plan (Dining / Living / Flex)", "Open Plan (Dining / Living)"]);
   assert.match(html, /\.uai-room\[data-id="\$\{id\}"\]`\)\?\.value \|\| document\.querySelector\(`#use-as-is-modal \.uai-ext/);
 });
 

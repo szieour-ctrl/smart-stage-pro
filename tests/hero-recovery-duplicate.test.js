@@ -81,7 +81,7 @@ function world(state = "pending") {
     const res = (json) => ({ ok: true, status: 200, json: async () => json, text: async () => JSON.stringify(json), arrayBuffer: async () => new ArrayBuffer(4) });
     const ctx = {
       console: { log() {}, warn() {}, error() {} }, Uint8Array, String, btoa, setTimeout,
-      SESSION: { rooms: [], originals: [] }, _heroAdminFlagValue: false,
+      SESSION: { rooms: [], originals: [] }, _heroAdminFlagValue: false, savedRoomName: (r) => r.roomName,
       HeroSub: { post: w.post, refresh() {}, roomFor: () => ({ heroDetailShots: { 1: entry } }) },
       renderRoomQueue() {}, showToast() {}, readStoredSessionDirect: () => ({ user: { id: USER } }), base64ToBlob: () => ({}), uploadCleanCopyForVideo: async () => {},
       fetch: async (url) => {

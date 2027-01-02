@@ -362,13 +362,14 @@
   }
 
   function applyOrder(p) {
-    before = frames.map(f => ({ f, group: f.roomGroupLabel, order: f.groupOrder }));
+    before = frames.map(f => ({ f, group: f.roomGroupLabel, order: f.groupOrder, tour: f.openPlanTour }));
     const byId = new Map(frames.map(f => [String(f.id), f])), next = [];
     p.forEach(e => {
       const f = byId.get(String(e.frameId));
       if (!f || next.includes(f)) return;
       f.roomGroupLabel = e.roomGroup || null;
       f.groupOrder = e.groupOrder ?? 0;
+      f.openPlanTour = !!e.openPlanTour;
       next.push(f);
     });
     frames = next.concat(frames.filter(f => !next.includes(f)));
@@ -423,7 +424,7 @@
     if ($('uxvKeep')) $('uxvKeep').onclick = () => { orderNote = 'accepted'; before = null; renderOrder(); };
     if ($('uxvUndo')) $('uxvUndo').onclick = () => {
       const now = new Set(frames), saved = before.filter(x => now.has(x.f));
-      saved.forEach(x => { x.f.roomGroupLabel = x.group; x.f.groupOrder = x.order; });
+      saved.forEach(x => { x.f.roomGroupLabel = x.group; x.f.groupOrder = x.order; x.f.openPlanTour = x.tour; });
       frames = saved.map(x => x.f).concat(frames.filter(f => !saved.some(x => x.f === f)));
       enforceBookendRuleClientSide(); orderNote = ''; before = null; renderOrder();
     };

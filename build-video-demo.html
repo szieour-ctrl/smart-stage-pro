@@ -1433,6 +1433,18 @@ function setNarrationPreference(wantsNarration) {
 }
 
 // The AI's proposal for this set of photos: order, room grouping and a motion per photo. Callers decide which part to apply.
+// Demo: what the walkthrough order needs beyond the room name — the zones saved with an Open Plan photo, and the
+// photo a Hero Shot was cut from. The server ignores both for any other account.
+function walkthroughFacts(f) {
+  const items = [...galleryStagedFrames, ...galleryExternalFrames, ...galleryInventoryFrames];
+  const item = items.find(x => x.id === f.galleryId) || {};
+  const label = String(item.roomType || item.roomLabel || "");
+  const inside = /^open[ -]?plan[^(]*\(([^)]*)\)/i.exec(label);
+  const zones = inside ? ["kitchen", "dining", "living", "flex"].filter(z => inside[1].toLowerCase().includes(z)) : [];
+  const parent = f.isHeroShot && item.sourceAssetId ? frames.find(x => !x.isHeroShot && x.assetId === item.sourceAssetId) : null;
+  return { openPlanZones: zones.length ? zones : undefined, parentPhotoId: parent ? String(parent.id) : undefined };
+}
+
 async function requestAutoSelectPlan(narrationEnabled, hasExteriorEnhancement, btn, original) {
   const dispatchRes = await fetch(`${API_BASE}?action=autoSelect`, {
     method: "POST",
@@ -1455,6 +1467,7 @@ async function requestAutoSelectPlan(narrationEnabled, hasExteriorEnhancement, b
         // autoSelect.js's applyHeroShotGrouping()).
         isHeroShot: !!f.isHeroShot,
         parentRoomLabel: f.isHeroShot ? (f.parentRoomLabel || undefined) : undefined,
+        ...(isDemoViewer() ? walkthroughFacts(f) : {}),
       })),
     }),
   });
@@ -1694,6 +1707,7 @@ function applyAutoSelectionPlanClient(plan) {
       entry.motionPreset = "feature_four";
     }
     autoSelectPlan.set(f.id, entry);
+    f.openPlanTour = !!entry.openPlanTour;
     applyPlanEntryToFrame(f, entry);
     reordered.push(f);
   });

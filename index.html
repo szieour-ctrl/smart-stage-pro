@@ -3128,6 +3128,15 @@ function toggleSmartCorrectPresetSelection(imageId, checked) {
 // Camera-ready uploads go straight to the Room Queue as corrected-only rooms:
 // Presets (interior / exterior Sky), Hero Shots, then Generate Final, which adds
 // the generative result to the compliance page. No Smart Correct run, no charge.
+// Demo account: the Open Plan name carries its zones, so staging, Hero Shots and video all know what the view shows.
+const isZoneDemo = () => !!(window.sspUX && window.sspUX.isOn());
+const OPEN_PLAN_NAMES = { kitchen: 'Kitchen', dining: 'Dining', living: 'Living', flex: 'Flex' };
+const openPlanName = zones => { const names = (zones || []).map(z => OPEN_PLAN_NAMES[z]).filter(Boolean); return names.length ? `Open Plan (${names.join(' / ')})` : 'Open Plan'; };
+// A staged Open Plan room keeps the name "Open Plan" for staging itself; only the saved record carries the zones.
+const savedRoomName = r => (isZoneDemo() && r.roomName === 'Open Plan' && (r.zoneList || []).length ? openPlanName(r.zoneList) : r.roomName);
+const openPlanLabelOptions = () => (isZoneDemo()
+  ? [['kitchen','dining','living','flex'], ['kitchen','dining','living'], ['kitchen','dining'], ['dining','living','flex'], ['dining','living']].map(openPlanName)
+  : ['Open Plan (Kitchen / Dining / Living)']).map(n => `${n} || greatroom`);
 function openUseAsIsPicker() {
   const photos = SESSION.originals.filter(isStagingCandidate);
   if (!photos.length) { showToast('Upload photos first.', 'error'); return; }
@@ -3136,7 +3145,7 @@ function openUseAsIsPicker() {
   // Dec 15, 2026 (Sam): interior and exterior labels are two separate drop-downs, and Open Plan is a label.
   // Open Plan is read as a great room by the Presets (these photos are not staged, so no zone logic applies).
   const interiorOptionsHtml = `<option value="">Interior room…</option>` +
-    optHtml(["Open Plan (Kitchen / Dining / Living) || greatroom", ...SINGLE_ROOM_OPTIONS.filter(v => !v.endsWith('|| __fp__'))]);
+    optHtml([...openPlanLabelOptions(), ...SINGLE_ROOM_OPTIONS.filter(v => !v.endsWith('|| __fp__'))]);
   const exteriorOptionsHtml = `<option value="">Exterior area…</option>` + optHtml(EXTERIOR_ROOM_OPTIONS);
   const rows = photos.map(o => `<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #eee;">
       <input type="checkbox" class="uai-check" data-id="${o.id}" />
@@ -5821,7 +5830,7 @@ async function attachFinalToProject(finalBase64, room, orig, enhId) {
           projectId: SESSION.projectId,
           userId: _sbUserForAttach?.id || null,
           imageData: {
-            roomName: room.roomName || 'Room',
+            roomName: savedRoomName(room) || 'Room',
             tier: enhId ? 'final-enhanced' : 'final', // quality label — Blobs/compliance-page display only
             mode: dbMode,                              // NEW — the real staged_images.mode value
             enhanced: (dbMode === 'exterior_enhancement' || dbMode === 'photo_enhancement'), // compliance page wording: Digitally Enhanced vs Virtually Staged
@@ -7589,7 +7598,7 @@ async function attachHeroShotToProject(finalBase64, room, shot, shotId) {
   const pid = C ? C.projectId : SESSION.projectId;
   const paddr = C ? C.projectAddress : SESSION.projectAddress;
   const prospecting = C ? !!C.prospecting : SESSION.isProspecting;
-  const R = C ? { roomName: C.roomName, roomMode: C.roomMode, correctedOnly: !!C.correctedOnly } : { roomName: room.roomName, roomMode: room.roomMode, correctedOnly: !!room.correctedOnly, originalId: room.originalId };
+  const R = C ? { roomName: C.roomName, zoneList: C.zoneList, roomMode: C.roomMode, correctedOnly: !!C.correctedOnly } : { roomName: room.roomName, zoneList: room.zoneList, roomMode: room.roomMode, correctedOnly: !!room.correctedOnly, originalId: room.originalId };
   const heroSubDraft = (!_heroAdminFlagValue && /^[^:]+:[a-z_]+$/.test(String(shot.draftUid || ''))) ? shot.draftUid : null;
   const report = (state, error) => { if (heroSubDraft) HeroSub.post('compliance', { draftId: heroSubDraft, state, error: error || null }).catch(() => {}); };
   if (!pid) {
@@ -7752,7 +7761,7 @@ async function attachHeroShotToProject(finalBase64, room, shot, shotId) {
             // autoSelect.js, where parentRoomLabel drives deterministic
             // room-group merging (not a Claude Vision guess).
             isHeroShot: true,
-            parentRoomLabel: R.roomName || 'Room',
+            parentRoomLabel: savedRoomName(R) || 'Room',
             sourceAssetId: orig?.savedAssetId || null,   // GAP-001: verified server-side
             sourceSha256: orig?.sourceSha || null,        // GAP-001: if the save is still running, the server keeps the claim as 'pending' and completes it
             heroFraming: shot.framing || null, // Vision coordinates and subscriber framing, kept separately
